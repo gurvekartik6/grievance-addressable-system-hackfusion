@@ -1,18 +1,19 @@
+from datetime import datetime, timezone
 
-from datetime import UTC, datetime
-from typing import Literal
-
-from fastapi import APIRouter
+from fastapi import APIRouter, status
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from backend.app.core.config import settings
+from backend.app.infrastructure.database.engine import (
+    check_database_connection,
+)
 
-
-router = APIRouter(tags=["Health"])
+router = APIRouter()
 
 
 class HealthResponse(BaseModel):
-    status: Literal["ok"]
+    status: str
     application: str
     version: str
     timestamp: datetime
@@ -21,30 +22,45 @@ class HealthResponse(BaseModel):
 @router.get(
     "/live",
     response_model=HealthResponse,
-    summary="Application liveness check",
+    status_code=status.HTTP_200_OK,
 )
 async def liveness_check() -> HealthResponse:
-    """Confirm that the application process is running."""
+    """
+    Check whether the application process is alive.
+
+    This endpoint does not depend on database availability.
+    """
 
     return HealthResponse(
         status="ok",
         application=settings.app_name,
         version=settings.app_version,
-        timestamp=datetime.now(UTC),
+        timestamp=datetime.now(timezone.utc),
     )
 
 
-@router.get(
-    "/ready",
-    response_model=HealthResponse,
-    summary="Application readiness check",
-)
-async def readiness_check() -> HealthResponse:
-    """Check whether the application can accept requests."""
+@router.get("/ready")
+async def readiness_check():
+    """
+    Check whether the application is ready to serve requests.
 
-    return HealthResponse(
-        status="ok",
-        application=settings.app_name,
-        version=settings.app_version,
-        timestamp=datetime.now(UTC),
-    )
+    Readiness requires a successful PostgreSQL connection.
+    """
+
+    database_available = await check_database_connection()
+
+    if not database_available:
+        return JSONResponse(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            content={
+                "status": "not_ready",
+                "application": settings.app_name,
+                "database": "unavailable",
+            },
+        )
+
+    return {
+        "status": "ready",
+        "application": settings.app_name,
+        "database": "connected",
+    }

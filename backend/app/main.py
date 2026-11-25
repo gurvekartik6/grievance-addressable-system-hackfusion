@@ -1,54 +1,104 @@
-
 from contextlib import asynccontextmanager
-from collections.abc import AsyncIterator
 
 from fastapi import FastAPI
 
-from backend.app.api.v1.router import api_router
+from backend.app.api.v1.router import router as api_router
 from backend.app.core.config import settings
 from backend.app.core.error_handlers import register_exception_handlers
 from backend.app.core.logging import configure_logging, get_logger
+from backend.app.infrastructure.database.engine import (
+    dispose_database_engine,
+)
 from backend.app.middleware.request_context import RequestContextMiddleware
 
 
+# --------------------------------------------------
+# Logging
+# --------------------------------------------------
+
 configure_logging()
+
 logger = get_logger(__name__)
 
 
-@asynccontextmanager
-async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    """Manage application startup and shutdown."""
+# --------------------------------------------------
+# Application Lifecycle
+# --------------------------------------------------
 
-    logger.info("JanSahayak AI application starting")
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """
+    Manage application startup and shutdown resources.
+    """
+
+    logger.info(
+        "Starting %s version %s",
+        settings.app_name,
+        settings.app_version,
+    )
 
     yield
 
-    logger.info("JanSahayak AI application shutting down")
+    logger.info("Shutting down application resources")
 
+    await dispose_database_engine()
+
+    logger.info("Application shutdown completed")
+
+
+# --------------------------------------------------
+# FastAPI Application
+# --------------------------------------------------
 
 app = FastAPI(
     title=settings.app_name,
     version=settings.app_version,
-    description="Agentic AI-powered public service operations platform",
+    description=(
+        "Agentic AI-powered public service "
+        "and grievance operations platform."
+    ),
     debug=settings.debug,
     lifespan=lifespan,
 )
 
+
+# --------------------------------------------------
+# Middleware
+# --------------------------------------------------
+
 app.add_middleware(RequestContextMiddleware)
+
+
+# --------------------------------------------------
+# Exception Handlers
+# --------------------------------------------------
+
+register_exception_handlers(app)
+
+
+# --------------------------------------------------
+# API Routes
+# --------------------------------------------------
 
 app.include_router(
     api_router,
     prefix=settings.api_v1_prefix,
 )
 
-register_exception_handlers(app)
 
+# --------------------------------------------------
+# Root Endpoint
+# --------------------------------------------------
 
-@app.get("/", tags=["Root"])
-async def root() -> dict[str, str]:
+@app.get("/", tags=["Application"])
+async def root():
+    """
+    Return basic application information.
+    """
+
     return {
         "application": settings.app_name,
+        "version": settings.app_version,
         "status": "running",
         "docs": "/docs",
     }
-

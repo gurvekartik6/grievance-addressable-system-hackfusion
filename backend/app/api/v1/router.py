@@ -1,12 +1,11 @@
-
 from fastapi import APIRouter
 
 from backend.app.api.v1.endpoints import health
 
+router = APIRouter()
 
-api_router = APIRouter()
-
-api_router.include_router(
+router.include_router(
     health.router,
     prefix="/health",
+    tags=["Health"],
 )
