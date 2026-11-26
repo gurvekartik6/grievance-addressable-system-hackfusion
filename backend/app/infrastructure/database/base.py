@@ -1,5 +1,3 @@
-from sqlalchemy.orm import DeclarativeBase
+from backend.app.models.base import Base
 
-
-class Base(DeclarativeBase):
-    """Base class for all SQLAlchemy ORM models."""
+__all__ = ["Base"]
