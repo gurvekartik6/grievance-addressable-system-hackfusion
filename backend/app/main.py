@@ -11,7 +11,6 @@ from backend.app.infrastructure.database.engine import (
 )
 from backend.app.middleware.request_context import RequestContextMiddleware
 
-
 # --------------------------------------------------
 # Logging
 # --------------------------------------------------

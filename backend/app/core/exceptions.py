@@ -43,12 +43,13 @@ class ConflictException(AppException):
         )
 
 
+
 class BusinessRuleViolationException(AppException):
     """Raised when a business rule prevents an operation."""
 
     def __init__(
         self,
-        message: str,
+        message: str = "Business rule violation",
         details: dict[str, Any] | None = None,
     ) -> None:
         super().__init__(
