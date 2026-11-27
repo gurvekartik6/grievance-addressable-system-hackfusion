@@ -1,0 +1,147 @@
+import hashlib
+import json
+from datetime import datetime, timezone, timedelta
+from uuid import uuid4
+from fastapi import HTTPException
+from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert
+from backend.app.models.registry import (Citizen, GrievanceDraft, Grievance, GrievanceCategory, Department,
+    GrievanceDepartment, GrievanceStatusHistory, SLARecord, AuditLog, OutboxEvent, IdempotencyRecord)
+from backend.app.domain.grievance import missing_fields, sla_due, validate_transition
+
+class CitizenService:
+    def __init__(self, session, user_id):
+        self.db = session
+        self.user_id = user_id
+
+    async def profile(self):
+        return await self.db.scalar(select(Citizen).where(Citizen.user_id == self.user_id))
+
+    async def save_profile(self, data):
+        async with self.db.begin():
+            stmt = insert(Citizen).values(user_id=self.user_id, citizen_reference=uuid4().hex, **data.model_dump())
+            await self.db.execute(stmt.on_conflict_do_update(index_elements=[Citizen.user_id], set_=data.model_dump()))
+            return await self.profile()
+
+    async def owned_draft(self, draft_id, lock=False):
+        q = select(GrievanceDraft).where(GrievanceDraft.id == draft_id, GrievanceDraft.citizen_user_id == self.user_id)
+        row = await self.db.scalar(q.with_for_update() if lock else q)
+        if row is None:
+            raise HTTPException(404, 'Draft not found')
+        return row
+
+    @staticmethod
+    def draft_view(row):
+        fields = row.draft_payload['fields']
+        return dict(draft_id=str(row.id), version=row.version, status=row.draft_status, draft_fields=fields, missing_fields=missing_fields(fields))
+
+    async def create_draft(self, data):
+        fields = data.draft_fields.model_dump(mode='json')
+        async with self.db.begin():
+            row = GrievanceDraft(citizen_user_id=self.user_id, language=data.language,
+                draft_payload={'schema_version':1,'fields':fields}, version=1,
+                draft_status='needs_clarification' if missing_fields(fields) else 'awaiting_citizen_confirmation',
+                expires_at=datetime.now(timezone.utc)+timedelta(days=7))
+            self.db.add(row)
+            await self.db.flush()
+            return self.draft_view(row)
+
+    @staticmethod
+    def check_editable(row, version):
+        if row.draft_status not in ('needs_clarification','awaiting_citizen_confirmation') or row.version != version:
+            raise HTTPException(409, 'Draft state or version conflict')
+        if row.expires_at and row.expires_at <= datetime.now(timezone.utc):
+            raise HTTPException(409, 'Draft expired')
+
+    async def update_draft(self, draft_id, data):
+        async with self.db.begin():
+            row = await self.owned_draft(draft_id, True)
+            self.check_editable(row, data.expected_draft_version)
+            fields = {**row.draft_payload['fields'], **data.draft_fields.model_dump(mode='json', exclude_unset=True)}
+            row.draft_payload = {'schema_version':1,'fields':fields}
+            row.version += 1
+            row.draft_status = 'needs_clarification' if missing_fields(fields) else 'awaiting_citizen_confirmation'
+            return self.draft_view(row)
+
+    async def confirm(self, draft_id, data, key):
+        scope = f'citizen:{self.user_id}:confirm'
+        digest = hashlib.sha256(json.dumps({'draft':str(draft_id), 'body':data.model_dump(mode='json')}, sort_keys=True).encode()).hexdigest()
+        async with self.db.begin():
+            # Unique key serializes concurrent retries, including different drafts.
+            stmt = insert(IdempotencyRecord).values(scope=scope,idempotency_key=key,request_hash=digest,status='in_progress').on_conflict_do_nothing(index_elements=['scope','idempotency_key']).returning(IdempotencyRecord.id)
+            record_id = await self.db.scalar(stmt)
+            if record_id is None:
+                old = await self.db.scalar(select(IdempotencyRecord).where(IdempotencyRecord.scope==scope,IdempotencyRecord.idempotency_key==key))
+                if old.request_hash != digest or old.status != 'completed':
+                    raise HTTPException(409,'Idempotency conflict')
+                return old.response_snapshot
+            row = await self.owned_draft(draft_id, True)
+            self.check_editable(row, data.expected_draft_version)
+            fields = {**row.draft_payload['fields'], **data.confirmed_fields.model_dump(mode='json',exclude_unset=True)}
+            if missing_fields(fields):
+                raise HTTPException(422,'Required grievance fields missing')
+            citizen = await self.profile()
+            if citizen is None:
+                raise HTTPException(409,'Complete citizen profile first')
+            from uuid import UUID
+            category = await self.db.get(GrievanceCategory, UUID(fields['category_candidate']))
+            if category is None or category.responsible_department_id is None:
+                raise HTTPException(422,'Category routing unavailable')
+            department = await self.db.get(Department, category.responsible_department_id)
+            if department is None or not department.is_active:
+                raise HTTPException(409,'Department unavailable')
+            now = datetime.now(timezone.utc)
+            try:
+                due = sla_due(now, category.sla_days)
+            except ValueError as exc:
+                raise HTTPException(409,'SLA configuration unavailable') from exc
+            g = Grievance(id=uuid4(),public_reference=uuid4().hex,citizen_id=citizen.id,category_id=category.id,
+                title=fields['description'][:240],description=fields['description'],language=row.language,
+                locality_code=fields['locality_reference'],status='submitted',submitted_at=now,due_at=due,
+                is_sensitive=category.sensitive,identity_hidden=category.identity_hiding,version=1)
+            self.db.add(g)
+            await self.db.flush()
+            self.db.add_all([
+                GrievanceDepartment(grievance_id=g.id,department_id=department.id,involvement_type='primary',confirmation_status='suggested'),
+                SLARecord(grievance_id=g.id,target_at=due,calculation_snapshot={'sla_days':category.sla_days,'basis':'calendar_days'}),
+                GrievanceStatusHistory(grievance_id=g.id,new_status='submitted',changed_by_user_id=self.user_id),
+                AuditLog(actor_user_id=self.user_id,actor_type='citizen',action='grievance.submitted',subject_type='grievance',subject_id=g.id),
+                OutboxEvent(aggregate_type='grievance',aggregate_id=g.id,event_type='grievance.submitted',payload={'grievance_id':str(g.id),'version':1}),
+            ])
+            row.draft_status='submitted'; row.version+=1; row.grievance_id=g.id
+            row.draft_payload={'schema_version':1,'fields':fields}
+            response=dict(grievance_id=str(g.id),tracking_reference=g.public_reference,status=g.status,submitted_at=now.isoformat(),enrichment_status='pending')
+            record=await self.db.get(IdempotencyRecord,record_id)
+            record.status='completed'; record.response_snapshot=response; record.resource_type='grievance'; record.resource_id=g.id
+            return response
+
+    @staticmethod
+    def grievance_view(g):
+        return dict(grievance_id=str(g.id),tracking_reference=g.public_reference,status=g.status,description=g.description,submitted_at=g.submitted_at,due_at=g.due_at,version=g.version)
+
+    async def grievances(self, reference=None, offset=0, limit=50):
+        q=select(Grievance).join(Citizen,Grievance.citizen_id==Citizen.id).where(Citizen.user_id==self.user_id)
+        if reference is not None:
+            row=await self.db.scalar(q.where(Grievance.public_reference==reference))
+            if row is None: raise HTTPException(404,'Grievance not found')
+            return self.grievance_view(row)
+        return [self.grievance_view(g) for g in (await self.db.scalars(q.order_by(Grievance.submitted_at.desc(),Grievance.id).offset(offset).limit(limit))).all()]
+
+async def advance_enrichment(session, grievance_id, expected_version, target, actor):
+    """Internal command only; no public bypass of policy/human review."""
+    if actor.user_id is None or not actor.allows('grievance:enrich'):
+        raise HTTPException(403, 'Enrichment permission required')
+    async with session.begin():
+        g = await session.scalar(select(Grievance).where(Grievance.id == grievance_id).with_for_update())
+        if g is None: raise HTTPException(404, 'Grievance not found')
+        if g.version != expected_version: raise HTTPException(409, 'Version conflict')
+        try: validate_transition(g.status, target)
+        except ValueError as exc: raise HTTPException(409, 'Transition not enabled') from exc
+        previous = g.status
+        g.status = target
+        g.version += 1
+        session.add_all([
+            GrievanceStatusHistory(grievance_id=g.id, previous_status=previous, new_status=target, changed_by_user_id=actor.user_id),
+            AuditLog(actor_user_id=actor.user_id, actor_type='user', action='grievance.status_changed', subject_type='grievance', subject_id=g.id, before_snapshot={'status':previous}, after_snapshot={'status':target}),
+            OutboxEvent(aggregate_type='grievance', aggregate_id=g.id, event_type='grievance.status_changed', payload={'grievance_id':str(g.id),'status':target,'version':g.version})])
+        return {'status':g.status,'version':g.version}

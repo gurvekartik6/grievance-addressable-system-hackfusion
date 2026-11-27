@@ -2,7 +2,7 @@
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -26,6 +26,24 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
 
     database_url: str | None = None
+
+    database_ssl: Literal["require", "verify-full", "disable"] = "require"
+    oidc_issuer: str = ""
+    oidc_audience: str = ""
+    oidc_public_key: str = ""
+    oidc_jwks_url: str = ""
+    oidc_provider: str = "oidc"
+
+    @model_validator(mode="after")
+    def validate_security(self):
+        if self.environment == "production" and (self.database_ssl != "verify-full" or self.debug):
+            raise ValueError("Production requires database TLS and debug disabled")
+        if self.environment == "production":
+            if not (self.oidc_issuer.startswith("https://") and self.oidc_audience and self.oidc_jwks_url.startswith("https://")):
+                raise ValueError("Production requires HTTPS OIDC issuer and JWKS configuration")
+            if any(not origin.startswith("https://") for origin in self.cors_origins):
+                raise ValueError("Production requires HTTPS origins")
+        return self
 
     cors_origins: list[str] = Field(
         default_factory=lambda: ["http://localhost:3000"]

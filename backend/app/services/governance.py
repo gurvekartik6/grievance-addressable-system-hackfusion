@@ -1,0 +1,83 @@
+from datetime import datetime, timezone
+from uuid import uuid4
+from fastapi import HTTPException
+from sqlalchemy import select, or_
+from backend.app.models.registry import (Grievance, GrievanceCategory, GrievanceDepartment, PolicyVersion, HumanReview, AuditLog, OutboxEvent, GrievanceStatusHistory)
+from backend.app.domain.policy import evaluate
+
+async def active_policy(db, category_id):
+    now = datetime.now(timezone.utc)
+    rows = (await db.scalars(select(PolicyVersion).where(PolicyVersion.policy_key==f'category:{category_id}', PolicyVersion.status=='active', PolicyVersion.effective_from<=now, or_(PolicyVersion.effective_until.is_(None),PolicyVersion.effective_until>now)).limit(2))).all()
+    if len(rows)!=1: raise HTTPException(409,'Policy unavailable or ambiguous')
+    return rows[0]
+
+async def context(db, grievance_id):
+    g=await db.scalar(select(Grievance).where(Grievance.id==grievance_id).with_for_update())
+    if g is None: raise HTTPException(404,'Case unavailable')
+    c=await db.get(GrievanceCategory,g.category_id)
+    if c is None: raise HTTPException(409,'Category unavailable')
+    d=c.responsible_department_id
+    if d is None or not await db.scalar(select(GrievanceDepartment.id).where(GrievanceDepartment.grievance_id==g.id,GrievanceDepartment.department_id==d,GrievanceDepartment.involvement_type=='primary')): raise HTTPException(409,'Routing unavailable')
+    return g,c,d
+
+def authorize(actor, department, sensitive):
+    if actor.user_id is None or not actor.allows('review:decide',department) or (sensitive and not actor.allows('review:sensitive',department)):
+        raise HTTPException(403,'Review permission required')
+
+def transition(db,g,target,actor,policy,event):
+    previous=g.status; g.status=target; g.version+=1
+    correlation=str(uuid4())
+    db.add_all([GrievanceStatusHistory(grievance_id=g.id,previous_status=previous,new_status=target,changed_by_user_id=actor.user_id),AuditLog(actor_user_id=actor.user_id,actor_type='user',action=event,subject_type='grievance',subject_id=g.id,policy_reference=str(policy.id),correlation_id=correlation,before_snapshot={'status':previous},after_snapshot={'status':target,'version':g.version}),OutboxEvent(aggregate_type='grievance',aggregate_id=g.id,event_type=event,payload={'grievance_id':str(g.id),'version':g.version,'status':target})])
+    return correlation
+
+async def open_review(db, grievance_id, version, actor):
+    async with db.begin():
+        g,c,d=await context(db,grievance_id)
+        authorize(actor,d,bool(g.is_sensitive or g.identity_hidden or c.sensitive or c.identity_hiding))
+        if g.status!='triage' or g.version!=version: raise HTTPException(409,'Case state or version conflict')
+        p=await active_policy(db,c.id)
+        try: result=evaluate(p.rules,g,c)
+        except ValueError as e: raise HTTPException(409,str(e)) from e
+        transition(db,g,'human_review',actor,p,'review.requested')
+        r=HumanReview(id=uuid4(),subject_type='grievance',subject_id=g.id,review_type='assignment',evidence_snapshot={**result,'policy_id':str(p.id),'policy_version':p.version,'department_id':str(d),'grievance_version':g.version})
+        db.add(r)
+        return {'review_id':str(r.id),'version':g.version}
+
+def snapshot_matches(snapshot, policy, department, evaluation):
+    return (snapshot.get('policy_id') == str(policy.id)
+            and snapshot.get('policy_version') == policy.version
+            and snapshot.get('department_id') == str(department)
+            and all(snapshot.get(key) == value for key, value in evaluation.items()))
+
+async def decide(db, review_id, data, actor):
+    async with db.begin():
+        r=await db.scalar(select(HumanReview).where(HumanReview.id==review_id,HumanReview.subject_type=='grievance',HumanReview.review_type=='assignment').with_for_update())
+        if r is None: raise HTTPException(404,'Review unavailable')
+        g,c,d=await context(db,r.subject_id)
+        authorize(actor,d,bool(g.is_sensitive or g.identity_hidden or c.sensitive or c.identity_hiding))
+        if r.assigned_reviewer_id not in (None,actor.user_id): raise HTTPException(403,'Review assigned to another reviewer')
+        if r.status!='pending' or g.status!='human_review' or g.version!=data.expected_grievance_version or r.evidence_snapshot.get('grievance_version')!=g.version: raise HTTPException(409,'Review state or version conflict')
+        p=await active_policy(db,c.id)
+        try: result=evaluate(p.rules,g,c)
+        except ValueError as e: raise HTTPException(409,str(e)) from e
+        if not snapshot_matches(r.evidence_snapshot,p,d,result): raise HTTPException(409,'Policy or routing changed; review blocked')
+        r.status='completed'; r.decision=data.decision; r.decision_reason=data.reason_code; r.assigned_reviewer_id=actor.user_id; r.reviewed_at=datetime.now(timezone.utc)
+        target='assignment_pending' if data.decision=='approve_for_assignment' else 'triage'
+        correlation=transition(db,g,target,actor,p,'review.decision_recorded')
+        return {'decision_id':str(r.id),'status':target,'version':g.version,'audit_correlation_id':correlation}
+
+async def queue(db,actor,review_id=None):
+    q=select(HumanReview,Grievance,GrievanceCategory).join(Grievance,HumanReview.subject_id==Grievance.id).join(GrievanceCategory,Grievance.category_id==GrievanceCategory.id).where(HumanReview.subject_type=='grievance',HumanReview.review_type=='assignment',HumanReview.status=='pending',Grievance.status=='human_review')
+    if review_id: q=q.where(HumanReview.id==review_id)
+    result=[]
+    for r,g,c in (await db.execute(q.order_by(HumanReview.created_at).limit(200))).all():
+        d=c.responsible_department_id
+        if d is None or r.evidence_snapshot.get('department_id')!=str(d): continue
+        if r.assigned_reviewer_id not in (None,actor.user_id): continue
+        try: authorize(actor,d,bool(g.is_sensitive or g.identity_hidden or c.sensitive or c.identity_hiding))
+        except HTTPException: continue
+        result.append({'review_id':str(r.id),'grievance_id':str(g.id),'version':g.version,'evidence':r.evidence_snapshot})
+    if review_id:
+        if not result: raise HTTPException(404,'Review unavailable')
+        return result[0]
+    return result

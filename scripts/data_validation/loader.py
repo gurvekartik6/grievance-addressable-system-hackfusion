@@ -32,12 +32,15 @@ def load_csv(schema: DatasetSchema) -> list[dict[str, str]]:
             encoding="utf-8-sig",
             newline="",
         ) as csv_file:
-            reader = csv.DictReader(csv_file)
+            reader = csv.DictReader(csv_file, strict=True)
 
             if reader.fieldnames is None:
                 raise DatasetLoadError(
                     f"Dataset has no header: {schema.filename}"
                 )
+
+            if len(reader.fieldnames) != len(set(reader.fieldnames)):
+                raise DatasetLoadError(f"Duplicate headers: {schema.filename}")
 
             actual_columns = set(reader.fieldnames)
             required_columns = set(schema.required_columns)
@@ -50,7 +53,12 @@ def load_csv(schema: DatasetSchema) -> list[dict[str, str]]:
                     f"{sorted(missing_columns)}"
                 )
 
-            return list(reader)
+            records = []
+            for row in reader:
+                if None in row or any(v is None for v in row.values()):
+                    raise DatasetLoadError(f"Malformed row {reader.line_num}: {schema.filename}")
+                records.append(row)
+            return records
 
     except UnicodeDecodeError as exc:
         raise DatasetLoadError(

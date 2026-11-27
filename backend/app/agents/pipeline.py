@@ -1,0 +1,18 @@
+"""Bounded synthetic pipeline. Provider failures stop the proposal; no domain writes."""
+import asyncio
+from backend.app.agents.intelligence import assess_demo
+from backend.app.agents.orchestration import semantic_demo
+from scripts.data_validation.validate import validate
+
+async def run_synthetic(db, gemini, datasets, source_id, *, external_processing_allowed=False):
+    if external_processing_allowed is not True or validate(datasets):
+        raise ValueError('Validated synthetic data and explicit consent required')
+    row = next((r for r in datasets['mock_grievance_history.csv'] if r['grievance_id']==source_id), None)
+    if not row or row['data_origin']!='SYNTHETIC_DEMO' or row['sensitive']!='FALSE' or row['identity_hiding']!='FALSE':
+        raise ValueError('Source unavailable')
+    proposal = await asyncio.to_thread(assess_demo, row['complaint_text'], datasets, gemini, external_processing_allowed=True)
+    # Retrieval remains anchored to the trusted source category, never a model-selected route.
+    semantic = await semantic_demo(db, gemini, source_id, datasets)
+    return {'source_id':source_id, 'classification':proposal, 'semantic':semantic,
+            'category_agreement': proposal['draft']['category_id']==row['category_id'],
+            'outcome':'human_review_required', 'execution_authorized':False}

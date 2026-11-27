@@ -30,7 +30,7 @@ if settings.database_url:
         max_overflow=2,
         pool_timeout=30,
         pool_recycle=1800,
-        connect_args={"ssl": "require"},
+        connect_args={"ssl": False if settings.database_ssl == "disable" else settings.database_ssl},
     )
 
 
@@ -48,7 +48,7 @@ async def check_database_connection() -> bool:
         return True
 
     except Exception:
-        logger.exception("Database connectivity check failed.")
+        logger.warning("Database connectivity check failed.")
         return False
 
 

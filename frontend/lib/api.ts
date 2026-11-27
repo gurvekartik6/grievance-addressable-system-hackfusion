@@ -1,0 +1,18 @@
+export class ApiError extends Error { constructor(public status:number){super(status===409?'State changed. Reload the record before retrying.':`Request failed (${status}).`)} }
+export async function request<T>(token:string,path:string,method='GET',body?:unknown,key?:string):Promise<T>{
+ if(!path.startsWith('/')||path.startsWith('//')||path.includes('\\'))throw new Error('Invalid API path');
+ const base=process.env.NEXT_PUBLIC_API_BASE || 'http://localhost:8000/api/v1';
+ const configured=new URL(base);
+ if(configured.username||configured.password||configured.hash||configured.search)throw new Error('Invalid API base');
+ const url=new URL(base.replace(/\/$/,'')+path);
+ if(url.protocol!=='https:' && !(process.env.NODE_ENV!=='production' && url.protocol==='http:' && ['localhost','127.0.0.1'].includes(url.hostname))) throw new Error('HTTPS required');
+ const headers:Record<string,string>={Authorization:`Bearer ${token}`,'Content-Type':'application/json'}; if(key)headers['Idempotency-Key']=key;
+ const response=await fetch(url,{method,headers,body:body===undefined?undefined:JSON.stringify(body),cache:'no-store',redirect:'error',credentials:'omit',signal:AbortSignal.timeout(15000)});
+ if(!response.ok)throw new ApiError(response.status); return response.json() as Promise<T>;
+}
+export type Draft={draft_id:string;version:number;status:string;draft_fields:Fields;missing_fields:string[]};
+export type Fields={description:string;locality_reference:string;category_candidate:string};
+export type Category={id:string;name:string;code:string};
+export type Case={grievance_id:string;tracking_reference:string;status:string;description:string;submitted_at:string;due_at:string;version:number};
+export type Review={review_id:string;grievance_id:string;version:number;evidence:Record<string,unknown>};
+export type Report={hotspots:{area:string;category:string;count:number;start:string;end:string;recurrence_candidate:boolean}[];graph:{source:string;target:string;count:number}[];historical_unresolved_workload:Record<string,number>;recommendations:{action:string;area:string;category:string;approval:string}[];limitations:string[]};

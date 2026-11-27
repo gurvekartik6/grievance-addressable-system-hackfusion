@@ -48,7 +48,7 @@ async def validation_exception_handler(
     response = ErrorResponse(
         code="REQUEST_VALIDATION_ERROR",
         message="The request contains invalid data.",
-        details={"errors": exc.errors()},
+        details={"errors": [{"loc": e["loc"], "type": e["type"]} for e in exc.errors()]},
         request_id=request_id,
     )
 

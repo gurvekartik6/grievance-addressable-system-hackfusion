@@ -1,0 +1,57 @@
+"""Read-only workspace projections; never return internal notes or notification payloads."""
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import select, or_, and_, false
+from sqlalchemy.orm import aliased
+from backend.app.core.auth import principal
+from backend.app.infrastructure.database.session import get_db_session
+from backend.app.models.registry import (Citizen, Grievance, GrievanceCategory, GrievanceStatusHistory, Notification, WorkOrder, WorkOrderDependency)
+
+router = APIRouter()
+
+def capabilities(actor):
+    codes = {code for code, scope in actor.grants}
+    return {'citizen': actor.allows('citizen:self'), 'officer': 'review:decide' in codes,
+            'department': 'execution:write' in codes, 'admin': actor.allows('intelligence:admin')}
+
+def scope_filter(actor, capability):
+    if actor.allows(capability):
+        return True
+    return WorkOrder.department_id.in_([scope for code, scope in actor.grants if code == capability and scope is not None])
+
+@router.get('/workspace/access')
+async def access(actor=Depends(principal)):
+    return capabilities(actor)
+
+PUBLIC_STATES = {'submitted','enrichment_pending','enrichment_delayed','triage','awaiting_clarification','human_review','assignment_pending','assigned','in_progress','awaiting_dependency','resolution_proposed','resolved','disputed','reopened','closed'}
+
+@router.get('/citizen/grievances/{reference}/timeline')
+async def timeline(reference: str, actor=Depends(principal), db=Depends(get_db_session)):
+    if not actor.user_id or not actor.allows('citizen:self'):
+        raise HTTPException(403, 'Forbidden')
+    gid = await db.scalar(select(Grievance.id).join(Citizen, Grievance.citizen_id == Citizen.id).where(Citizen.user_id == actor.user_id, Grievance.public_reference == reference))
+    if gid is None:
+        raise HTTPException(404, 'Grievance not found')
+    rows = (await db.execute(select(GrievanceStatusHistory.new_status, GrievanceStatusHistory.created_at).where(GrievanceStatusHistory.grievance_id == gid, GrievanceStatusHistory.new_status.in_(PUBLIC_STATES)).order_by(GrievanceStatusHistory.created_at, GrievanceStatusHistory.id).limit(200))).all()
+    return [{'status': s, 'at': at} for s, at in rows]
+
+@router.get('/workspace/notifications')
+async def notifications(actor=Depends(principal), db=Depends(get_db_session)):
+    if not actor.user_id:
+        raise HTTPException(403, 'Forbidden')
+    citizen_ids = select(Citizen.id).where(Citizen.user_id == actor.user_id)
+    owned = Notification.recipient_user_id == actor.user_id
+    if actor.allows('citizen:self'):
+        owned = or_(owned, and_(Notification.recipient_user_id.is_(None), Notification.citizen_id.in_(citizen_ids)))
+    rows = (await db.scalars(select(Notification).where(owned, Notification.channel == 'in_app').order_by(Notification.created_at.desc(), Notification.id).limit(100))).all()
+    return [{'id': str(n.id), 'event': n.template_key, 'status': n.status, 'at': n.created_at} for n in rows]
+
+@router.get('/officer/work-orders')
+async def queue(offset: int=Query(0,ge=0), limit: int=Query(50,ge=1,le=100), actor=Depends(principal), db=Depends(get_db_session)):
+    if not actor.user_id or not capabilities(actor)['department']:
+        raise HTTPException(403,'Forbidden')
+    q = select(WorkOrder, Grievance.version).join(Grievance, WorkOrder.grievance_id == Grievance.id).join(GrievanceCategory, Grievance.category_id == GrievanceCategory.id).where(scope_filter(actor,'execution:write'), or_(and_(Grievance.is_sensitive.is_(False), Grievance.identity_hidden.is_(False), GrievanceCategory.sensitive.is_(False), GrievanceCategory.identity_hiding.is_(False)), scope_filter(actor,'review:sensitive'))).order_by(WorkOrder.created_at.desc(),WorkOrder.id).offset(offset).limit(limit)
+    rows = (await db.execute(q)).all()
+    ids = [o.id for o,_ in rows]
+    prerequisite = aliased(WorkOrder)
+    blocked = set((await db.scalars(select(WorkOrderDependency.work_order_id).join(prerequisite, prerequisite.id == WorkOrderDependency.depends_on_work_order_id).where(WorkOrderDependency.work_order_id.in_(ids), prerequisite.status != 'completed'))).all())
+    return [{'id':str(o.id),'grievance_id':str(o.grievance_id),'department_id':str(o.department_id),'title':o.title,'status':o.status,'due_at':o.due_at,'version':o.version,'grievance_version':v,'blocked':o.id in blocked} for o,v in rows]

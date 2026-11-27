@@ -16,3 +16,27 @@ router.include_router(
     prefix="/departments",
     tags=["Departments"],
 )
+
+from backend.app.api.v1.endpoints import categories
+router.include_router(categories.router, prefix='/categories', tags=['Categories'])
+
+from backend.app.api.v1.endpoints import citizen
+router.include_router(citizen.router, tags=['Citizen'])
+
+from backend.app.api.v1.endpoints import reviews
+router.include_router(reviews.router, tags=["Review"])
+
+from backend.app.api.v1.endpoints import intelligence
+router.include_router(intelligence.router,tags=['Intelligence'])
+
+from backend.app.api.v1.endpoints import execution
+router.include_router(execution.router,tags=['Execution'])
+
+from backend.app.api.v1.endpoints import civic
+router.include_router(civic.router,tags=['Civic intelligence'])
+
+from backend.app.api.v1.endpoints import workspace
+router.include_router(workspace.router,tags=['Workspace'])
+
+from backend.app.api.v1.endpoints import lifecycle
+router.include_router(lifecycle.router,tags=['Lifecycle'])

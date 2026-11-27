@@ -1,39 +1,51 @@
+"""Read-only comparison of live public tables, columns, types and nullability."""
 import asyncio
-
-from sqlalchemy import text
-
+from sqlalchemy import inspect
+from sqlalchemy.dialects import postgresql
+from backend.app.models.registry import ALL_MODELS
+from backend.app.models.base import Base
 from backend.app.infrastructure.database.engine import engine
 
+def compare(connection):
+    inspector = inspect(connection)
+    expected = Base.metadata.tables
+    actual = set(inspector.get_table_names(schema='public')) - {'alembic_version', 'synthetic_evidence_embeddings'}
+    issues = [f'missing table: {t}' for t in sorted(set(expected)-actual)]
+    issues += [f'extra table: {t}' for t in sorted(actual-set(expected))]
+    for name in sorted(actual & set(expected)):
+        columns = {c['name']: c for c in inspector.get_columns(name,schema='public')}
+        for col in expected[name].columns:
+            other = columns.pop(col.name,None)
+            if other is None: issues.append(f'missing column: {name}.{col.name}'); continue
+            if col.nullable != other['nullable']: issues.append(f'nullability: {name}.{col.name}')
+            if col.type.compile(dialect=postgresql.dialect()) != other['type'].compile(dialect=postgresql.dialect()): issues.append(f'type: {name}.{col.name}')
+        issues.extend(f'extra column: {name}.{c}' for c in columns)
+    if not inspector.has_table("synthetic_evidence_embeddings", schema="public"):
+        issues.append("missing table: synthetic_evidence_embeddings")
+    else:
+        cols = {c["name"]: c for c in inspector.get_columns("synthetic_evidence_embeddings", schema="public")}
+        if set(cols) != {"evidence_id", "model", "content_hash", "embedding"} or any(c["nullable"] for c in cols.values()):
+            issues.append("embedding columns or nullability mismatch")
+        if inspector.get_pk_constraint("synthetic_evidence_embeddings", schema="public")["constrained_columns"] != ["evidence_id", "model"]:
+            issues.append("embedding primary key mismatch")
+        fk = inspector.get_foreign_keys("synthetic_evidence_embeddings", schema="public")
+        if not any(f["constrained_columns"] == ["evidence_id"] and f["referred_table"] == "evidence_records" and f["referred_columns"] == ["id"] and f.get("options", {}).get("ondelete") == "CASCADE" for f in fk):
+            issues.append("embedding foreign key mismatch")
+        from sqlalchemy import text
+        vector_type = connection.scalar(text("SELECT format_type(atttypid, atttypmod) FROM pg_attribute WHERE attrelid = 'public.synthetic_evidence_embeddings'::regclass AND attname = 'embedding'"))
+        if vector_type != "vector(768)": issues.append("embedding dimension mismatch")
+    return issues
 
 async def main():
-    async with engine.connect() as connection:
-        result = await connection.execute(
-            text("""
-                SELECT COUNT(*)
-                FROM information_schema.tables
-                WHERE table_schema = 'public'
-                AND table_type = 'BASE TABLE'
-            """)
-        )
+    from backend.app.core.config import settings
+    from scripts.isolated_target import require_isolated_target
+    require_isolated_target(settings.database_url)
+    if engine is None: raise RuntimeError('DATABASE_URL required')
+    try:
+        async with engine.connect() as connection:
+            issues = await connection.run_sync(compare)
+        print('\n'.join(issues) if issues else 'Table and column comparison passed')
+        if issues: raise SystemExit(1)
+    finally: await engine.dispose()
 
-        table_count = result.scalar_one()
-
-        print(f"Tables found in Neon: {table_count}")
-
-        result = await connection.execute(
-            text("""
-                SELECT tablename
-                FROM pg_tables
-                WHERE schemaname = 'public'
-                ORDER BY tablename
-            """)
-        )
-
-        for row in result:
-            print(row.tablename)
-
-    await engine.dispose()
-
-
-if __name__ == "__main__":
-    asyncio.run(main())
+if __name__ == '__main__': asyncio.run(main())

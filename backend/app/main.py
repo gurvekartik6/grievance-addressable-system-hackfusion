@@ -1,3 +1,4 @@
+from fastapi.middleware.cors import CORSMiddleware
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -65,6 +66,10 @@ app = FastAPI(
 # Middleware
 # --------------------------------------------------
 
+app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins,
+                   allow_methods=["GET", "POST", "PATCH", "PUT"],
+                   allow_headers=["Authorization", "Content-Type", "Idempotency-Key"],
+                   expose_headers=["X-Request-ID"])
 app.add_middleware(RequestContextMiddleware)
 
 

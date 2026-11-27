@@ -1,0 +1,134 @@
+"""Human-operated execution. All case mutations serialize on the grievance row."""
+from datetime import datetime, timezone, timedelta
+from uuid import uuid4
+from fastapi import HTTPException
+from sqlalchemy import select
+from backend.app.models.registry import (Assignment, WorkOrder, WorkOrderDependency, Department, GrievanceCategory, GrievanceDepartment, HumanReview, AuditLog, OutboxEvent, SLARecord, Grievance, Notification)
+from backend.app.services.governance import context, active_policy, snapshot_matches, transition
+from backend.app.domain.policy import evaluate
+
+
+def deny(message='Execution conflict'):
+    raise HTTPException(409, message)
+
+
+def authorize(actor, department, g, c):
+    if not actor.user_id or not actor.allows('execution:write', department) or ((g.is_sensitive or g.identity_hidden or c.sensitive or c.identity_hiding) and not actor.allows('review:sensitive', department)):
+        raise HTTPException(403, 'Execution permission required')
+
+
+async def approved(db, g, c, d):
+    p = await active_policy(db, c.id)
+    try:
+        result = evaluate(p.rules, g, c)
+    except ValueError:
+        deny('Unsupported policy')
+    r = await db.scalar(select(HumanReview).where(HumanReview.subject_id==g.id, HumanReview.subject_type=='grievance', HumanReview.review_type=='assignment', HumanReview.status=='completed').order_by(HumanReview.reviewed_at.desc(), HumanReview.id.desc()).limit(1))
+    if r is None or r.decision!='approve_for_assignment' or not snapshot_matches(r.evidence_snapshot,p,d,result):
+        deny('Current human approval required')
+    if g.status=='assignment_pending' and r.evidence_snapshot.get('grievance_version') != g.version-1:
+        deny('Stale approval')
+    return p
+
+
+async def recommendation(db, gid, actor):
+    async with db.begin():
+        g,c,d=await context(db,gid)
+        authorize(actor,d,g,c)
+        dep=await db.get(Department,d)
+        if not dep or not dep.is_active: deny('Department unavailable')
+        return {'department_id':str(d),'version':g.version,'advisory':True}
+
+
+def check_edges(edges):
+    graph={}
+    for a,b in edges:
+        graph.setdefault(a,set()).add(b)
+    seen=set(); active=set()
+    def visit(a):
+        if a in active: deny('Dependency cycle')
+        if a in seen: return
+        active.add(a)
+        for b in graph.get(a,()): visit(b)
+        active.remove(a); seen.add(a)
+    for a in graph: visit(a)
+
+
+def record(db,g,actor,p,event,details):
+    db.add_all([AuditLog(actor_user_id=actor.user_id,actor_type='user',action=event,subject_type='grievance',subject_id=g.id,policy_reference=str(p.id),correlation_id=str(uuid4()),after_snapshot=details),OutboxEvent(aggregate_type='grievance',aggregate_id=g.id,event_type=event,payload={'grievance_id':str(g.id),**details})])
+
+
+async def assign(db,gid,version,actor):
+    async with db.begin():
+        g,c,d=await context(db,gid); authorize(actor,d,g,c)
+        if g.status!='assignment_pending' or g.version!=version: deny()
+        p=await approved(db,g,c,d)
+        dep=await db.get(Department,d)
+        if not dep or not dep.is_active: deny('Department unavailable')
+        route=await db.scalar(select(GrievanceDepartment).where(GrievanceDepartment.grievance_id==gid,GrievanceDepartment.department_id==d))
+        route.confirmation_status='confirmed'
+        a=Assignment(id=uuid4(),grievance_id=gid,department_id=d,assigned_by_user_id=actor.user_id,assignment_reason='Human approved routing')
+        db.add(a)
+        transition(db,g,'assigned',actor,p,'execution.assigned')
+        return {'assignment_id':str(a.id),'version':g.version}
+
+
+async def create_order(db,gid,data,actor):
+    async with db.begin():
+        g,c,d=await context(db,gid); authorize(actor,d,g,c)
+        if g.status not in ('assigned','in_progress') or g.version!=data.version: deny()
+        p=await approved(db,g,c,d)
+        target=data.department_id; authorize(actor,target,g,c)
+        dep=await db.get(Department,target)
+        route=await db.scalar(select(GrievanceDepartment).where(GrievanceDepartment.grievance_id==gid,GrievanceDepartment.department_id==target,GrievanceDepartment.confirmation_status=='confirmed'))
+        if not dep or not dep.is_active or not route: deny('Confirmed active routing required')
+        a=await db.scalar(select(Assignment).where(Assignment.grievance_id==gid,Assignment.department_id==d,Assignment.status=='assigned'))
+        if not a: deny('Assignment unavailable')
+        orders=(await db.scalars(select(WorkOrder).where(WorkOrder.grievance_id==gid))).all()
+        if len(orders)>=100 or not set(data.dependencies)<= {o.id for o in orders}: deny('Invalid dependencies or order limit')
+        oid=uuid4()
+        db.add(WorkOrder(id=oid,grievance_id=gid,department_id=target,assignment_id=a.id if target==d else None,work_order_number=str(oid),title=data.title,instructions=data.instructions,due_at=g.due_at))
+        await db.flush()
+        for depid in set(data.dependencies): db.add(WorkOrderDependency(work_order_id=oid,depends_on_work_order_id=depid))
+        g.version+=1
+        record(db,g,actor,p,'execution.order_created',{'order_id':str(oid),'version':g.version})
+        return {'order_id':str(oid),'version':g.version}
+
+
+async def update_order(db,gid,oid,data,actor):
+    async with db.begin():
+        g,c,d=await context(db,gid)
+        o=await db.scalar(select(WorkOrder).where(WorkOrder.id==oid,WorkOrder.grievance_id==gid).with_for_update())
+        if not o: raise HTTPException(404,'Order unavailable')
+        authorize(actor,o.department_id,g,c)
+        if g.status not in ('assigned','in_progress') or o.version!=data.version: deny()
+        p=await approved(db,g,c,d)
+        if (o.status,data.status) not in {('created','in_progress'),('in_progress','completed')}: deny('Invalid order transition')
+        pending=await db.scalar(select(WorkOrder.id).join(WorkOrderDependency,WorkOrderDependency.depends_on_work_order_id==WorkOrder.id).where(WorkOrderDependency.work_order_id==oid,WorkOrder.status!='completed').limit(1))
+        if pending: deny('Mandatory dependency incomplete')
+        o.status=data.status; o.version+=1
+        if o.status=='completed': o.completed_at=datetime.now(timezone.utc)
+        if g.status=='assigned': transition(db,g,'in_progress',actor,p,'execution.started')
+        record(db,g,actor,p,'execution.order_updated',{'order_id':str(oid),'status':o.status,'version':o.version})
+        return {'version':o.version,'status':o.status}
+
+
+async def monitor_one(db):
+    now=datetime.now(timezone.utc)
+    async with db.begin():
+        row=(await db.execute(select(Grievance,SLARecord).join(SLARecord,SLARecord.grievance_id==Grievance.id).where(Grievance.status.in_(['assigned','in_progress','assignment_pending']), SLARecord.target_at<=now+timedelta(hours=24), SLARecord.status.not_in(['breached']), ((SLARecord.target_at<=now)|(SLARecord.status!='warning'))).order_by(SLARecord.target_at).limit(1).with_for_update(skip_locked=True,of=Grievance))).first()
+        if not row: return False
+        g,s=row; breached=s.target_at<=now; s.status='breached' if breached else 'warning'
+        if breached: s.breached_at=now
+        db.add(OutboxEvent(aggregate_type='grievance',aggregate_id=g.id,event_type='execution.sla_alert',payload={'grievance_id':str(g.id),'status':s.status}))
+        return True
+
+
+async def notify(db,event):
+    g=await db.get(Grievance,event.aggregate_id)
+    c=await db.get(GrievanceCategory,g.category_id) if g else None
+    if g and c and g.citizen_id and not (g.is_sensitive or g.identity_hidden or c.sensitive or c.identity_hiding):
+        db.add(Notification(citizen_id=g.citizen_id,channel='in_app',template_key=event.event_type,payload={'reference':g.public_reference},status='pending'))
+
+HANDLERS={name:notify for name in ('execution.assigned','execution.started','execution.order_created','execution.order_updated','execution.sla_alert')}
+HANDLERS.update({name:notify for name in ('lifecycle.clarification_requested','lifecycle.clarification_answered')})

@@ -98,10 +98,12 @@ def do_run_migrations(connection):
 async def run_async_migrations():
     """Connect to Neon and execute database migrations."""
 
+    from scripts.isolated_target import require_isolated_target
+    require_isolated_target(settings.database_url)
     connectable = create_async_engine(
         get_database_url(),
         poolclass=pool.NullPool,
-        connect_args={"ssl": "require"},
+        connect_args={"ssl": False if settings.database_ssl == "disable" else settings.database_ssl},
     )
 
     try:

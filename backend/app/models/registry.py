@@ -505,3 +505,12 @@ ALL_MODELS = [
     GraphNode, GraphEdge, SimulationRun, SimulationResult,
     Notification, CitizenDispute,
 ]
+
+GrievanceDraft = _model("GrievanceDraft", "grievance_drafts", [
+    _fk("citizen_user_id", "users.id", nullable=False, ondelete="CASCADE", index=True),
+    S("language", 12, nullable=False), J("draft_payload", nullable=False),
+    J("evidence_manifest"), S("draft_status", 40, nullable=False),
+    I("version", nullable=False, default=1), D("expires_at"),
+    _fk("grievance_id", "grievances.id", unique=True, ondelete="RESTRICT"),
+])
+ALL_MODELS.append(GrievanceDraft)

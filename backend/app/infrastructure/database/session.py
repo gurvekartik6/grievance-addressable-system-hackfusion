@@ -1,3 +1,4 @@
+from fastapi import HTTPException
 from collections.abc import AsyncGenerator
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -20,7 +21,7 @@ async def get_db_session() -> AsyncGenerator[AsyncSession, None]:
     """Provide a database session to API endpoints."""
 
     if AsyncSessionFactory is None:
-        raise RuntimeError("Database is not configured.")
+        raise HTTPException(503, "Database is not configured.")
 
     async with AsyncSessionFactory() as session:
         yield session

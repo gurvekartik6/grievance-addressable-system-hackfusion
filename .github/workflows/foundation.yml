@@ -1,0 +1,58 @@
+name: Backend foundation
+on: [push, pull_request]
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install '.[dev,ai]'
+      - run: python -m scripts.data_validation.validate
+      - run: pytest -q
+      - run: alembic upgrade head --sql > migration.sql
+        env:
+          DATABASE_URL: postgresql://demo:demo@localhost/demo
+  postgres:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: test
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd 'pg_isready -U test'
+          --health-interval 5s --health-timeout 5s --health-retries 15
+    env:
+      DATABASE_URL: postgresql://test:test@localhost:5432/test
+      DATABASE_SSL: disable
+      RUN_DB_INTEGRATION: '1'
+      ENVIRONMENT: testing
+      JANSAHAYAK_TEST_DB_HOST: localhost
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install '.[dev,ai]'
+      - run: alembic upgrade head
+      - run: pytest -q
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install
+      - run: node --experimental-strip-types --test tests/*.cjs
+      - run: npx tsc --noEmit
+      - run: npm run build

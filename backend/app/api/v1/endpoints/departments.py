@@ -2,7 +2,7 @@
 from math import ceil
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, Query, status, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.infrastructure.database.session import get_db_session
@@ -14,6 +14,8 @@ from backend.app.schemas.department import (
 )
 from backend.app.services.department_service import DepartmentService
 
+from backend.app.core.auth import require, department_write
+
 router = APIRouter()
 
 
@@ -21,6 +23,7 @@ router = APIRouter()
     "",
     response_model=DepartmentResponse,
     status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require("department:write"))],
 )
 async def create_department(
     payload: DepartmentCreate,
@@ -35,6 +38,7 @@ async def create_department(
 @router.get(
     "",
     response_model=DepartmentListResponse,
+    dependencies=[Depends(require("department:read"))],
 )
 async def list_departments(
     page: int = Query(default=1, ge=1),
@@ -66,6 +70,7 @@ async def list_departments(
 
 @router.get(
     "/{department_id}",
+    dependencies=[Depends(require("department:read"))],
     response_model=DepartmentResponse,
 )
 async def get_department(
@@ -80,6 +85,7 @@ async def get_department(
 
 @router.patch(
     "/{department_id}",
+    dependencies=[Depends(department_write)],
     response_model=DepartmentResponse,
 )
 async def update_department(

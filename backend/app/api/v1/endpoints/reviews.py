@@ -1,0 +1,26 @@
+from uuid import UUID
+from typing import Literal
+from fastapi import APIRouter, Depends
+from pydantic import BaseModel, Field
+from backend.app.core.auth import principal
+from backend.app.infrastructure.database.session import get_db_session
+from backend.app.services import governance
+router=APIRouter()
+class Version(BaseModel):
+    expected_grievance_version:int=Field(ge=1)
+class Decision(Version):
+    decision:Literal['approve_for_assignment','reject']
+    reason_code:Literal['EVIDENCE_SUFFICIENT','EVIDENCE_INSUFFICIENT','ROUTING_INCORRECT','OTHER']
+    reason_summary:str=Field(min_length=1,max_length=1000)
+@router.post('/officer/grievances/{grievance_id}/review')
+async def open_task(grievance_id:UUID, data:Version,actor=Depends(principal),db=Depends(get_db_session)):
+    return await governance.open_review(db,grievance_id,data.expected_grievance_version,actor)
+@router.get('/officer/review-tasks')
+async def tasks(actor=Depends(principal),db=Depends(get_db_session)):
+    return await governance.queue(db,actor)
+@router.get('/review-tasks/{review_id}')
+async def task(review_id:UUID,actor=Depends(principal),db=Depends(get_db_session)):
+    return await governance.queue(db,actor,review_id)
+@router.post('/review-tasks/{review_id}/decisions')
+async def decision(review_id:UUID,data:Decision,actor=Depends(principal),db=Depends(get_db_session)):
+    return await governance.decide(db,review_id,data,actor)

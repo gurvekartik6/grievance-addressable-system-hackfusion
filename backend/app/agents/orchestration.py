@@ -1,0 +1,55 @@
+"""Read-only proposals. Live complaint text never leaves the application."""
+from datetime import datetime, timezone
+from hashlib import sha256
+import json
+from fastapi import HTTPException
+from sqlalchemy import select
+from backend.app.models.registry import Grievance, GrievanceCategory, GrievanceDepartment
+from backend.app.services.governance import active_policy
+from backend.app.domain.policy import evaluate
+from backend.app.agents.retrieval import retrieve
+from backend.app.agents.vector_search import search
+from backend.app.agents.tracing import trace_step
+
+
+def risk(due, now):
+    if due is None or due.tzinfo is None:
+        return 'unknown'
+    seconds = (due-now).total_seconds()
+    return 'overdue' if seconds <= 0 else 'due_soon' if seconds <= 86400 else 'within_sla'
+
+
+def verify_refs(refs, rows, category):
+    allowed = {r['grievance_id']: sha256(json.dumps(r,sort_keys=True).encode()).hexdigest() for r in rows if r['category_id']==category and r['data_origin']=='SYNTHETIC_DEMO' and r['sensitive']==r['identity_hiding']=='FALSE'}
+    return [r for r in refs if allowed.get(r['source_reference']) == r['content_hash'] and r['source_reference'] in allowed]
+
+
+async def preview_case(db, actor, case_id, datasets):
+    g = await db.get(Grievance, case_id)
+    if actor.user_id is None: raise HTTPException(403,'Review permission required')
+    if g is None: raise HTTPException(404,'Case unavailable')
+    c = await db.get(GrievanceCategory,g.category_id)
+    if c is None or c.responsible_department_id is None: raise HTTPException(404,'Case unavailable')
+    dept = c.responsible_department_id
+    if not actor.allows('review:decide',dept) or not await db.scalar(select(GrievanceDepartment.id).where(GrievanceDepartment.grievance_id==g.id,GrievanceDepartment.department_id==dept,GrievanceDepartment.involvement_type=='primary')): raise HTTPException(404,'Case unavailable')
+    protected = bool(g.is_sensitive or g.identity_hidden or c.sensitive or c.identity_hiding)
+    if protected and not actor.allows('review:sensitive',dept): raise HTTPException(404,'Case unavailable')
+    p = await active_policy(db,c.id)
+    try: decision = evaluate(p.rules,g,c)
+    except ValueError: raise HTTPException(409,'Unsupported policy') from None
+    rows = datasets['mock_grievance_history.csv']
+    refs = [] if protected else retrieve(g.description,rows,c.source_category_id)
+    return {'case_id':str(g.id),'version':g.version,'policy_id':str(p.id),'policy_version':p.version,'outcome':decision['outcome'],'sla':risk(g.due_at,datetime.now(timezone.utc)),'missing_fields':[k for k,v in [('description',g.description),('locality',g.locality_code)] if not v or not v.strip()],'evidence':[{'source_reference':r.source_id,'content_hash':r.content_hash,'lexical_score':r.score} for r in refs],'duplicate_candidates':[r.source_id for r in refs if r.score>=.5],'verification':'historical references only; current conditions unverified'}
+
+
+async def semantic_demo(db, gemini, source_id, datasets):
+    rows=datasets['mock_grievance_history.csv']
+    row=next((r for r in rows if r['grievance_id']==source_id),None)
+    if not row or row['data_origin']!='SYNTHETIC_DEMO' or row['sensitive']!='FALSE' or row['identity_hiding']!='FALSE': raise ValueError('Source unavailable')
+    import asyncio
+    vector=await asyncio.to_thread(gemini.embed,row['complaint_text'])
+    with trace_step("retrieval"):
+        raw = await search(db,vector,row['category_id'],gemini.embedding_model)
+    with trace_step("verification"):
+        refs=verify_refs(raw,rows,row['category_id'])
+    return {'evidence':refs,'duplicate_candidates':[r['source_reference'] for r in refs if r['source_reference']!=source_id and r['similarity']>=.85],'verification':'synthetic historical references only'}
