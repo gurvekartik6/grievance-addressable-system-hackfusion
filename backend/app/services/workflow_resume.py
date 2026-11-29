@@ -17,9 +17,9 @@ def checkpoint_operation(thread, case_id, version, resume):
     mode = settings.database_ssl
     if mode == "verify-full":
         import certifi
-        query = {"sslmode":mode,"sslrootcert":certifi.where()}
+        query = {"sslmode":mode,"sslrootcert":certifi.where(),"connect_timeout":"10","options":"-c statement_timeout=15000 -c lock_timeout=5000"}
     else:
-        query = {"sslmode":mode}
+        query = {"sslmode":mode,"connect_timeout":"10","options":"-c statement_timeout=15000 -c lock_timeout=5000"}
     conn = url.set(drivername="postgresql",host=url.host.replace("-pooler.", "."),query=query).render_as_string(hide_password=False)
     config = {"configurable":{"thread_id":thread}}
     with durable_reference_graph(conn) as graph:
@@ -62,4 +62,13 @@ async def operate(db, review_id, version, actor, resume):
             raise HTTPException(409,"Policy or routing changed; review blocked")
         key = json.dumps([str(r.id),str(g.id),version,str(p.id),p.version,str(d),p.rules],sort_keys=True)
         thread = "review-v1-"+hashlib.sha256(key.encode()).hexdigest()
-        return await asyncio.to_thread(checkpoint_operation,thread,str(g.id),version,resume)
+        task = asyncio.create_task(asyncio.to_thread(checkpoint_operation,thread,str(g.id),version,resume))
+        try:
+            return await asyncio.shield(task)
+        except asyncio.CancelledError:
+            await task
+            raise
+        except HTTPException:
+            raise
+        except Exception:
+            raise HTTPException(503,"Checkpoint operation unavailable; reconcile before retrying") from None
