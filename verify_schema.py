@@ -9,7 +9,9 @@ from backend.app.infrastructure.database.engine import engine
 def compare(connection):
     inspector = inspect(connection)
     expected = Base.metadata.tables
-    actual = set(inspector.get_table_names(schema='public')) - {'alembic_version', 'synthetic_evidence_embeddings'}
+    tables = set(inspector.get_table_names(schema='public'))
+    checkpoints = {'checkpoints', 'checkpoint_blobs', 'checkpoint_writes', 'checkpoint_migrations'}
+    actual = tables - {'alembic_version', 'synthetic_evidence_embeddings'} - checkpoints
     issues = [f'missing table: {t}' for t in sorted(set(expected)-actual)]
     issues += [f'extra table: {t}' for t in sorted(actual-set(expected))]
     for name in sorted(actual & set(expected)):
@@ -34,6 +36,13 @@ def compare(connection):
         from sqlalchemy import text
         vector_type = connection.scalar(text("SELECT format_type(atttypid, atttypmod) FROM pg_attribute WHERE attrelid = 'public.synthetic_evidence_embeddings'::regclass AND attname = 'embedding'"))
         if vector_type != "vector(768)": issues.append("embedding dimension mismatch")
+    present = tables & checkpoints
+    if present and present != checkpoints:
+        issues.append('Incomplete LangGraph checkpoint schema')
+    if present == checkpoints:
+        for name, keys in {'checkpoints': ['thread_id', 'checkpoint_ns', 'checkpoint_id'], 'checkpoint_blobs': ['thread_id', 'checkpoint_ns', 'channel', 'version'], 'checkpoint_writes': ['thread_id', 'checkpoint_ns', 'checkpoint_id', 'task_id', 'idx'], 'checkpoint_migrations': ['v']}.items():
+            if inspector.get_pk_constraint(name, schema='public')['constrained_columns'] != keys:
+                issues.append(f'Checkpoint primary key mismatch: {name}')
     return issues
 
 async def main():
