@@ -42,6 +42,10 @@ async def preview_case(db, actor, case_id, datasets):
     return {'case_id':str(g.id),'version':g.version,'policy_id':str(p.id),'policy_version':p.version,'outcome':decision['outcome'],'sla':risk(g.due_at,datetime.now(timezone.utc)),'missing_fields':[k for k,v in [('description',g.description),('locality',g.locality_code)] if not v or not v.strip()],'evidence':[{'source_reference':r.source_id,'content_hash':r.content_hash,'lexical_score':r.score} for r in refs],'duplicate_candidates':[r.source_id for r in refs if r.score>=.5],'verification':'historical references only; current conditions unverified'}
 
 
+# Provisional synthetic candidate threshold; not a confirmed duplicate decision.
+SEMANTIC_DUPLICATE_THRESHOLD = 0.98
+
+
 async def semantic_demo(db, gemini, source_id, datasets):
     rows=datasets['mock_grievance_history.csv']
     row=next((r for r in rows if r['grievance_id']==source_id),None)
@@ -54,7 +58,7 @@ async def semantic_demo(db, gemini, source_id, datasets):
         refs=verify_refs(raw,rows,row['category_id'])
     lexical = retrieve(row['complaint_text'], rows, row['category_id'], limit=10)
     hybrid = fuse_refs(refs, lexical, source_id)
-    return {'hybrid_evidence':hybrid,'evidence':refs,'duplicate_candidates':[r['source_reference'] for r in refs if r['source_reference']!=source_id and r['similarity']>=.85],'verification':'synthetic historical references only'}
+    return {'hybrid_evidence':hybrid,'evidence':refs,'duplicate_candidates':[r['source_reference'] for r in refs if r['source_reference']!=source_id and r['similarity']>=SEMANTIC_DUPLICATE_THRESHOLD],'verification':'synthetic historical references only'}
 
 
 def fuse_refs(semantic, lexical, source_id, limit=5):
