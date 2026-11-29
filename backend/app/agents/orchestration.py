@@ -52,4 +52,25 @@ async def semantic_demo(db, gemini, source_id, datasets):
         raw = await search(db,vector,row['category_id'],gemini.embedding_model)
     with trace_step("verification"):
         refs=verify_refs(raw,rows,row['category_id'])
-    return {'evidence':refs,'duplicate_candidates':[r['source_reference'] for r in refs if r['source_reference']!=source_id and r['similarity']>=.85],'verification':'synthetic historical references only'}
+    lexical = retrieve(row['complaint_text'], rows, row['category_id'], limit=10)
+    hybrid = fuse_refs(refs, lexical, source_id)
+    return {'hybrid_evidence':hybrid,'evidence':refs,'duplicate_candidates':[r['source_reference'] for r in refs if r['source_reference']!=source_id and r['similarity']>=.85],'verification':'synthetic historical references only'}
+
+
+def fuse_refs(semantic, lexical, source_id, limit=5):
+    """Reciprocal rank fusion of verified references; exclude the query itself."""
+    if not 1 <= limit <= 10:
+        raise ValueError('Invalid retrieval limit')
+    merged = {}
+    for ranking in (semantic, [{'source_reference':r.source_id,'content_hash':r.content_hash} for r in lexical]):
+        seen = set()
+        for rank, ref in enumerate(ranking, 1):
+            key = ref['source_reference']
+            if key == source_id or key in seen:
+                continue
+            seen.add(key)
+            entry = merged.setdefault(key, {'source_reference':key,'content_hash':ref['content_hash'],'fusion_score':0.0})
+            if entry['content_hash'] != ref['content_hash']:
+                raise ValueError('Conflicting evidence hashes')
+            entry['fusion_score'] += 1 / (60 + rank)
+    return sorted(merged.values(), key=lambda r:(-r['fusion_score'],r['source_reference']))[:limit]
