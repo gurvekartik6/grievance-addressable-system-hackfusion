@@ -1,1 +1,106 @@
-IiIiUnVuIGFnYWluc3QgYSBkaXNwb3NhYmxlLCBtaWdyYXRlZCBQb3N0Z3JlU1FMIGRhdGFiYXNlIG9ubHkuIiIiCmltcG9ydCBvcwppbXBvcnQgYXN5bmNpbwppbXBvcnQgcHl0ZXN0CmZyb20gc3FsYWxjaGVteSBpbXBvcnQgc2VsZWN0LCBmdW5jLCB0ZXh0CgpAcHl0ZXN0Lm1hcmsuc2tpcGlmKG9zLmdldGVudignUlVOX0RCX0lOVEVHUkFUSU9OJykgIT0gJzEnLCByZWFzb249J1JlcXVpcmVzIGRpc3Bvc2FibGUgbWlncmF0ZWQgUG9zdGdyZVNRTC9wZ3ZlY3RvciBkYXRhYmFzZScpCmRlZiB0ZXN0X2luZ2VzdGlvbl90d2ljZSgpOgogICAgZnJvbSBiYWNrZW5kLmFwcC5pbmZyYXN0cnVjdHVyZS5kYXRhYmFzZS5zZXNzaW9uIGltcG9ydCBBc3luY1Nlc3Npb25GYWN0b3J5CiAgICBmcm9tIGJhY2tlbmQuYXBwLmluZnJhc3RydWN0dXJlLmRhdGFiYXNlLmVuZ2luZSBpbXBvcnQgZGlzcG9zZV9kYXRhYmFzZV9lbmdpbmUKICAgIGZyb20gYmFja2VuZC5hcHAubW9kZWxzLnJlZ2lzdHJ5IGltcG9ydCBEZXBhcnRtZW50LCBHcmlldmFuY2VDYXRlZ29yeSwgRXZpZGVuY2VSZWNvcmQKICAgIGZyb20gc2NyaXB0cy5pbmdlc3QgaW1wb3J0IGluZ2VzdCwgc3RhYmxlX2lkCiAgICBmcm9tIHNjcmlwdHMuZGF0YV92YWxpZGF0aW9uLmxvYWRlciBpbXBvcnQgbG9hZF9hbGxfZGF0YXNldHMKICAgIGFzeW5jIGRlZiBydW4oKToKICAgICAgICB0cnk6CiAgICAgICAgICAgIGFzeW5jIHdpdGggQXN5bmNTZXNzaW9uRmFjdG9yeSgpIGFzIHNlc3Npb246CiAgICAgICAgICAgICAgICBkYXRhc2V0cyA9IGxvYWRfYWxsX2RhdGFzZXRzKCkKICAgICAgICAgICAgICAgIGF3YWl0IGluZ2VzdChzZXNzaW9uLGRhdGFzZXRzKQogICAgICAgICAgICAgICAgYXdhaXQgaW5nZXN0KHNlc3Npb24sZGF0YXNldHMpCiAgICAgICAgICAgICAgICBhc3NlcnQgYXdhaXQgc2Vzc2lvbi5zY2FsYXIoc2VsZWN0KGZ1bmMuY291bnQoKSkuc2VsZWN0X2Zyb20oRGVwYXJ0bWVudCkud2hlcmUoRGVwYXJ0bWVudC5pZC5pbl8oW3N0YWJsZV9pZCgiZGVwYXJ0bWVudCIsIHJvd1siZGVwYXJ0bWVudF9pZCJdKSBmb3Igcm93IGluIGRhdGFzZXRzWyJkZXBhcnRtZW50X2RpcmVjdG9yeS5jc3YiXV0pKSk9PTIwCiAgICAgICAgICAgICAgICBhc3NlcnQgYXdhaXQgc2Vzc2lvbi5zY2FsYXIoc2VsZWN0KGZ1bmMuY291bnQoKSkuc2VsZWN0X2Zyb20oR3JpZXZhbmNlQ2F0ZWdvcnkpLndoZXJlKEdyaWV2YW5jZUNhdGVnb3J5LmlkLmluXyhbc3RhYmxlX2lkKCJjYXRlZ29yeSIsIHJvd1siY2F0ZWdvcnlfaWQiXSkgZm9yIHJvdyBpbiBkYXRhc2V0c1siZ3JpZXZhbmNlX2NhdGVnb3J5X21hc3Rlci5jc3YiXV0pKSk9PTMwCiAgICAgICAgICAgICAgICBhc3NlcnQgYXdhaXQgc2Vzc2lvbi5zY2FsYXIoc2VsZWN0KGZ1bmMuY291bnQoKSkuc2VsZWN0X2Zyb20oRXZpZGVuY2VSZWNvcmQpLndoZXJlKEV2aWRlbmNlUmVjb3JkLmlkLmluXyhbc3RhYmxlX2lkKCJoaXN0b3J5Iiwgcm93WyJncmlldmFuY2VfaWQiXSkgZm9yIHJvdyBpbiBkYXRhc2V0c1sibW9ja19ncmlldmFuY2VfaGlzdG9yeS5jc3YiXV0pKSk9PTgwMAogICAgICAgICAgICAgICAgZnJvbSBzY3JpcHRzLnZlcmlmeV9pbXBvcnQgaW1wb3J0IGNvbXBhcmUKICAgICAgICAgICAgICAgIGFzc2VydCBhd2FpdCBjb21wYXJlKHNlc3Npb24sIGRhdGFzZXRzKSA9PSBbXQogICAgICAgICAgICAgICAgYXNzZXJ0IGF3YWl0IHNlc3Npb24uc2NhbGFyKHRleHQoIlNFTEVDVCBjb3VudCgqKSBGUk9NIHBnX2V4dGVuc2lvbiBXSEVSRSBleHRuYW1lPSd2ZWN0b3InIikpPT0xCiAgICAgICAgZmluYWxseToKICAgICAgICAgICAgYXdhaXQgZGlzcG9zZV9kYXRhYmFzZV9lbmdpbmUoKQogICAgYXN5bmNpby5ydW4ocnVuKCkpCgpAcHl0ZXN0Lm1hcmsuc2tpcGlmKG9zLmdldGVudignUlVOX0RCX0lOVEVHUkFUSU9OJykgIT0gJzEnLCByZWFzb249J1JlcXVpcmVzIGRpc3Bvc2FibGUgbWlncmF0ZWQgUG9zdGdyZVNRTC9wZ3ZlY3RvciBkYXRhYmFzZScpCmRlZiB0ZXN0X2NpdGl6ZW5fcmVnaXN0cmF0aW9uKCk6CiAgICBmcm9tIHV1aWQgaW1wb3J0IHV1aWQ0CiAgICBmcm9tIGZhc3RhcGkgaW1wb3J0IEhUVFBFeGNlcHRpb24KICAgIGZyb20gYmFja2VuZC5hcHAuaW5mcmFzdHJ1Y3R1cmUuZGF0YWJhc2Uuc2Vzc2lvbiBpbXBvcnQgQXN5bmNTZXNzaW9uRmFjdG9yeQogICAgZnJvbSBiYWNrZW5kLmFwcC5pbmZyYXN0cnVjdHVyZS5kYXRhYmFzZS5lbmdpbmUgaW1wb3J0IGRpc3Bvc2VfZGF0YWJhc2VfZW5naW5lCiAgICBmcm9tIGJhY2tlbmQuYXBwLm1vZGVscy5yZWdpc3RyeSBpbXBvcnQgVXNlciwgR3JpZXZhbmNlQ2F0ZWdvcnksIEdyaWV2YW5jZSwgT3V0Ym94RXZlbnQsIEdyaWV2YW5jZVN0YXR1c0hpc3RvcnkKICAgIGZyb20gYmFja2VuZC5hcHAuc2VydmljZXMuY2l0aXplbl9zZXJ2aWNlIGltcG9ydCBDaXRpemVuU2VydmljZQogICAgZnJvbSBiYWNrZW5kLmFwcC5zY2hlbWFzLmNpdGl6ZW4gaW1wb3J0IFByb2ZpbGUsIERyYWZ0Q3JlYXRlLCBDb25maXJtCiAgICBmcm9tIHNjcmlwdHMuaW5nZXN0IGltcG9ydCBpbmdlc3QKICAgIGZyb20gc2NyaXB0cy5kYXRhX3ZhbGlkYXRpb24ubG9hZGVyIGltcG9ydCBsb2FkX2FsbF9kYXRhc2V0cwogICAgYXN5bmMgZGVmIHJ1bigpOgogICAgICAgIHRyeToKICAgICAgICAgICAgYXN5bmMgd2l0aCBBc3luY1Nlc3Npb25GYWN0b3J5KCkgYXMgZGI6CiAgICAgICAgICAgICAgICBhd2FpdCBpbmdlc3QoZGIsbG9hZF9hbGxfZGF0YXNldHMoKSkKICAgICAgICAgICAgICAgIGFzeW5jIHdpdGggZGIuYmVnaW4oKToKICAgICAgICAgICAgICAgICAgICB1c2VyLCBvdGhlciA9IFVzZXIoaWQ9dXVpZDQoKSxkaXNwbGF5X25hbWU9J1Rlc3QnKSwgVXNlcihpZD11dWlkNCgpLGRpc3BsYXlfbmFtZT0nT3RoZXInKQogICAgICAgICAgICAgICAgICAgIGRiLmFkZF9hbGwoW3VzZXIsb3RoZXJdKQogICAgICAgICAgICAgICAgICAgIGNhdD1hd2FpdCBkYi5zY2FsYXIoc2VsZWN0KEdyaWV2YW5jZUNhdGVnb3J5KS53aGVyZShHcmlldmFuY2VDYXRlZ29yeS5zbGFfZGF5cy5pc19ub3QoTm9uZSksR3JpZXZhbmNlQ2F0ZWdvcnkucmVzcG9uc2libGVfZGVwYXJ0bWVudF9pZC5pc19ub3QoTm9uZSkpLmxpbWl0KDEpKQogICAgICAgICAgICAgICAgc3ZjPUNpdGl6ZW5TZXJ2aWNlKGRiLHVzZXIuaWQpCiAgICAgICAgICAgICAgICBhd2FpdCBzdmMuc2F2ZV9wcm9maWxlKFByb2ZpbGUoZnVsbF9uYW1lPSdUZXN0IENpdGl6ZW4nKSkKICAgICAgICAgICAgICAgIGRyYWZ0PWF3YWl0IHN2Yy5jcmVhdGVfZHJhZnQoRHJhZnRDcmVhdGUoZHJhZnRfZmllbGRzPXsnZGVzY3JpcHRpb24nOidUZXN0IGlzc3VlJywnbG9jYWxpdHlfcmVmZXJlbmNlJzonVGVzdCBsb2NhbGl0eScsJ2NhdGVnb3J5X2NhbmRpZGF0ZSc6Y2F0LmlkfSkpCiAgICAgICAgICAgICAgICBmcm9tIHV1aWQgaW1wb3J0IFVVSUQKICAgICAgICAgICAgICAgIGRpZD1VVUlEKGRyYWZ0WydkcmFmdF9pZCddKQogICAgICAgICAgICAgICAgYXN5bmMgd2l0aCBkYi5iZWdpbigpOgogICAgICAgICAgICAgICAgICAgIHdpdGggcHl0ZXN0LnJhaXNlcyhIVFRQRXhjZXB0aW9uKSBhcyBlOiBhd2FpdCBDaXRpemVuU2VydmljZShkYixvdGhlci5pZCkub3duZWRfZHJhZnQoZGlkKQogICAgICAgICAgICAgICAgICAgIGFzc2VydCBlLnZhbHVlLnN0YXR1c19jb2RlPT00MDQKICAgICAgICAgICAgICAgIGJvZHk9Q29uZmlybShleHBlY3RlZF9kcmFmdF92ZXJzaW9uPTEsY2l0aXplbl9jb25maXJtZWQ9VHJ1ZSxjb25maXJtZWRfZmllbGRzPXt9KQogICAgICAgICAgICAgICAga2V5PXV1aWQ0KCkuaGV4CiAgICAgICAgICAgICAgICByZXN1bHQ9YXdhaXQgc3ZjLmNvbmZpcm0oZGlkLGJvZHksa2V5KQogICAgICAgICAgICAgICAgYXNzZXJ0IHJlc3VsdD09YXdhaXQgc3ZjLmNvbmZpcm0oZGlkLGJvZHksa2V5KQogICAgICAgICAgICAgICAgZ2lkPVVVSUQocmVzdWx0WydncmlldmFuY2VfaWQnXSkKICAgICAgICAgICAgICAgIGFzeW5jIHdpdGggZGIuYmVnaW4oKToKICAgICAgICAgICAgICAgICAgICBhc3NlcnQgYXdhaXQgZGIuZ2V0KEdyaWV2YW5jZSxnaWQpIGlzIG5vdCBOb25lCiAgICAgICAgICAgICAgICAgICAgYXNzZXJ0IGF3YWl0IGRiLnNjYWxhcihzZWxlY3QoZnVuYy5jb3VudCgpKS5zZWxlY3RfZnJvbShPdXRib3hFdmVudCkud2hlcmUoT3V0Ym94RXZlbnQuYWdncmVnYXRlX2lkPT1naWQpKT09MQogICAgICAgICAgICAgICAgICAgIGFzc2VydCBhd2FpdCBkYi5zY2FsYXIoc2VsZWN0KGZ1bmMuY291bnQoKSkuc2VsZWN0X2Zyb20oR3JpZXZhbmNlU3RhdHVzSGlzdG9yeSkud2hlcmUoR3JpZXZhbmNlU3RhdHVzSGlzdG9yeS5ncmlldmFuY2VfaWQ9PWdpZCkpPT0xCiAgICAgICAgZmluYWxseToKICAgICAgICAgICAgYXdhaXQgZGlzcG9zZV9kYXRhYmFzZV9lbmdpbmUoKQogICAgYXN5bmNpby5ydW4ocnVuKCkpCgoKQHB5dGVzdC5tYXJrLnNraXBpZihvcy5nZXRlbnYoJ1JVTl9EQl9JTlRFR1JBVElPTicpICE9ICcxJywgcmVhc29uPSdSZXF1aXJlcyBkaXNwb3NhYmxlIG1pZ3JhdGVkIFBvc3RncmVTUUwnKQpkZWYgdGVzdF9vaWRjX2NpdGl6ZW5fcHJvdmlzaW9uaW5nKG1vbmtleXBhdGNoKToKICAgIGZyb20gdXVpZCBpbXBvcnQgdXVpZDQKICAgIGZyb20gZmFzdGFwaSBpbXBvcnQgSFRUUEV4Y2VwdGlvbgogICAgZnJvbSBiYWNrZW5kLmFwcC5jb3JlIGltcG9ydCBhdXRoCiAgICBmcm9tIGJhY2tlbmQuYXBwLmluZnJhc3RydWN0dXJlLmRhdGFiYXNlLnNlc3Npb24gaW1wb3J0IEFzeW5jU2Vzc2lvbkZhY3RvcnkKICAgIGZyb20gYmFja2VuZC5hcHAuaW5mcmFzdHJ1Y3R1cmUuZGF0YWJhc2UuZW5naW5lIGltcG9ydCBkaXNwb3NlX2RhdGFiYXNlX2VuZ2luZQogICAgZnJvbSBiYWNrZW5kLmFwcC5tb2RlbHMucmVnaXN0cnkgaW1wb3J0IFVzZXIsIFJvbGUsIFBlcm1pc3Npb24sIFJvbGVQZXJtaXNzaW9uLCBFeHRlcm5hbElkZW50aXR5CiAgICBtb25rZXlwYXRjaC5zZXRhdHRyKGF1dGguc2V0dGluZ3MsICdvaWRjX2F1dG9fcHJvdmlzaW9uX2NpdGl6ZW5zJywgVHJ1ZSkKICAgIGFzeW5jIGRlZiBydW4oKToKICAgICAgICB0cnk6CiAgICAgICAgICAgIGFzeW5jIHdpdGggQXN5bmNTZXNzaW9uRmFjdG9yeSgpIGFzIGRiOgogICAgICAgICAgICAgICAgYXN5bmMgd2l0aCBkYi5iZWdpbigpOgogICAgICAgICAgICAgICAgICAgIHAgPSBhd2FpdCBkYi5zY2FsYXIoc2VsZWN0KFBlcm1pc3Npb24pLndoZXJlKFBlcm1pc3Npb24uY29kZSA9PSAnY2l0aXplbjpzZWxmJykpCiAgICAgICAgICAgICAgICAgICAgaWYgcCBpcyBOb25lOgogICAgICAgICAgICAgICAgICAgICAgICBwID0gUGVybWlzc2lvbihjb2RlPSdjaXRpemVuOnNlbGYnKQogICAgICAgICAgICAgICAgICAgICAgICBkYi5hZGQocCkKICAgICAgICAgICAgICAgICAgICByb2xlID0gUm9sZShjb2RlPSdzZWxmX3JlZ2lzdGVyZWRfY2l0aXplbicsIG5hbWU9J0NpdGl6ZW4nKQogICAgICAgICAgICAgICAgICAgIGRiLmFkZChyb2xlKQogICAgICAgICAgICAgICAgICAgIGF3YWl0IGRiLmZsdXNoKCkKICAgICAgICAgICAgICAgICAgICBkYi5hZGQoUm9sZVBlcm1pc3Npb24ocm9sZV9pZD1yb2xlLmlkLCBwZXJtaXNzaW9uX2lkPXAuaWQpKQogICAgICAgICAgICBzdWJqZWN0ID0gJ3Rlc3R8JyArIHV1aWQ0KCkuaGV4CiAgICAgICAgICAgIGEsIGIgPSBhd2FpdCBhc3luY2lvLmdhdGhlcihhdXRoLnByaW5jaXBhbChzdWJqZWN0KSwgYXV0aC5wcmluY2lwYWwoc3ViamVjdCkpCiAgICAgICAgICAgIGFzc2VydCBhLnVzZXJfaWQgPT0gYi51c2VyX2lkCiAgICAgICAgICAgIGFzc2VydCBhLmdyYW50cyA9PSBiLmdyYW50cyA9PSBmcm96ZW5zZXQoeygnY2l0aXplbjpzZWxmJywgTm9uZSl9KQogICAgICAgICAgICBhc3luYyB3aXRoIEFzeW5jU2Vzc2lvbkZhY3RvcnkoKSBhcyBkYjoKICAgICAgICAgICAgICAgIGFzeW5jIHdpdGggZGIuYmVnaW4oKToKICAgICAgICAgICAgICAgICAgICBhc3NlcnQgYXdhaXQgZGIuc2NhbGFyKHNlbGVjdChmdW5jLmNvdW50KCkpLnNlbGVjdF9mcm9tKEV4dGVybmFsSWRlbnRpdHkpLndoZXJlKEV4dGVybmFsSWRlbnRpdHkuc3ViamVjdCA9PSBzdWJqZWN0KSkgPT0gMQogICAgICAgICAgICAgICAgICAgIHVzZXIgPSBhd2FpdCBkYi5nZXQoVXNlciwgYS51c2VyX2lkKQogICAgICAgICAgICAgICAgICAgIHVzZXIuaXNfYWN0aXZlID0gRmFsc2UKICAgICAgICAgICAgd2l0aCBweXRlc3QucmFpc2VzKEhUVFBFeGNlcHRpb24pIGFzIGVycm9yOgogICAgICAgICAgICAgICAgYXdhaXQgYXV0aC5wcmluY2lwYWwoc3ViamVjdCkKICAgICAgICAgICAgYXNzZXJ0IGVycm9yLnZhbHVlLnN0YXR1c19jb2RlID09IDQwMwogICAgICAgIGZpbmFsbHk6CiAgICAgICAgICAgIGF3YWl0IGRpc3Bvc2VfZGF0YWJhc2VfZW5naW5lKCkKICAgIGFzeW5jaW8ucnVuKHJ1bigpKQo=
+"""Run against a disposable, migrated PostgreSQL database only."""
+import os
+import asyncio
+import pytest
+from sqlalchemy import select, func, text
+
+@pytest.mark.skipif(os.getenv('RUN_DB_INTEGRATION') != '1', reason='Requires disposable migrated PostgreSQL/pgvector database')
+def test_ingestion_twice():
+    from backend.app.infrastructure.database.session import AsyncSessionFactory
+    from backend.app.infrastructure.database.engine import dispose_database_engine
+    from backend.app.models.registry import Department, GrievanceCategory, EvidenceRecord
+    from scripts.ingest import ingest, stable_id
+    from scripts.data_validation.loader import load_all_datasets
+    async def run():
+        try:
+            async with AsyncSessionFactory() as session:
+                datasets = load_all_datasets()
+                await ingest(session,datasets)
+                await ingest(session,datasets)
+                assert await session.scalar(select(func.count()).select_from(Department).where(Department.id.in_([stable_id("department", row["department_id"]) for row in datasets["department_directory.csv"]])))==20
+                assert await session.scalar(select(func.count()).select_from(GrievanceCategory).where(GrievanceCategory.id.in_([stable_id("category", row["category_id"]) for row in datasets["grievance_category_master.csv"]])))==30
+                assert await session.scalar(select(func.count()).select_from(EvidenceRecord).where(EvidenceRecord.id.in_([stable_id("history", row["grievance_id"]) for row in datasets["mock_grievance_history.csv"]])))==800
+                from scripts.verify_import import compare
+                assert await compare(session, datasets) == []
+                assert await session.scalar(text("SELECT count(*) FROM pg_extension WHERE extname='vector'"))==1
+        finally:
+            await dispose_database_engine()
+    asyncio.run(run())
+
+@pytest.mark.skipif(os.getenv('RUN_DB_INTEGRATION') != '1', reason='Requires disposable migrated PostgreSQL/pgvector database')
+def test_citizen_registration():
+    from uuid import uuid4
+    from fastapi import HTTPException
+    from backend.app.infrastructure.database.session import AsyncSessionFactory
+    from backend.app.infrastructure.database.engine import dispose_database_engine
+    from backend.app.models.registry import User, GrievanceCategory, Grievance, OutboxEvent, GrievanceStatusHistory
+    from backend.app.services.citizen_service import CitizenService
+    from backend.app.schemas.citizen import Profile, DraftCreate, Confirm
+    from scripts.ingest import ingest
+    from scripts.data_validation.loader import load_all_datasets
+    async def run():
+        try:
+            async with AsyncSessionFactory() as db:
+                await ingest(db,load_all_datasets())
+                async with db.begin():
+                    user, other = User(id=uuid4(),display_name='Test'), User(id=uuid4(),display_name='Other')
+                    db.add_all([user,other])
+                    cat=await db.scalar(select(GrievanceCategory).where(GrievanceCategory.sla_days.is_not(None),GrievanceCategory.responsible_department_id.is_not(None)).limit(1))
+                svc=CitizenService(db,user.id)
+                await svc.save_profile(Profile(full_name='Test Citizen'))
+                draft=await svc.create_draft(DraftCreate(draft_fields={'description':'Test issue','locality_reference':'Test locality','category_candidate':cat.id}))
+                from uuid import UUID
+                did=UUID(draft['draft_id'])
+                async with db.begin():
+                    with pytest.raises(HTTPException) as e: await CitizenService(db,other.id).owned_draft(did)
+                    assert e.value.status_code==404
+                body=Confirm(expected_draft_version=1,citizen_confirmed=True,confirmed_fields={})
+                key=uuid4().hex
+                result=await svc.confirm(did,body,key)
+                assert result==await svc.confirm(did,body,key)
+                gid=UUID(result['grievance_id'])
+                async with db.begin():
+                    assert await db.get(Grievance,gid) is not None
+                    assert await db.scalar(select(func.count()).select_from(OutboxEvent).where(OutboxEvent.aggregate_id==gid))==1
+                    assert await db.scalar(select(func.count()).select_from(GrievanceStatusHistory).where(GrievanceStatusHistory.grievance_id==gid))==1
+        finally:
+            await dispose_database_engine()
+    asyncio.run(run())
+
+
+@pytest.mark.skipif(os.getenv('RUN_DB_INTEGRATION') != '1', reason='Requires disposable migrated PostgreSQL')
+def test_oidc_citizen_provisioning(monkeypatch):
+    from uuid import uuid4
+    from fastapi import HTTPException
+    from backend.app.core import auth
+    from backend.app.infrastructure.database.session import AsyncSessionFactory
+    from backend.app.infrastructure.database.engine import dispose_database_engine
+    from backend.app.models.registry import User, Role, Permission, RolePermission, ExternalIdentity
+    monkeypatch.setattr(auth.settings, 'oidc_auto_provision_citizens', True)
+    async def run():
+        try:
+            async with AsyncSessionFactory() as db:
+                async with db.begin():
+                    p = await db.scalar(select(Permission).where(Permission.code == 'citizen:self'))
+                    if p is None:
+                        p = Permission(code='citizen:self')
+                        db.add(p)
+                    role = Role(code='self_registered_citizen', name='Citizen')
+                    db.add(role)
+                    await db.flush()
+                    db.add(RolePermission(role_id=role.id, permission_id=p.id))
+            subject = 'test|' + uuid4().hex
+            a, b = await asyncio.gather(auth.principal(subject), auth.principal(subject))
+            assert a.user_id == b.user_id
+            assert a.grants == b.grants == frozenset({('citizen:self', None)})
+            async with AsyncSessionFactory() as db:
+                async with db.begin():
+                    assert await db.scalar(select(func.count()).select_from(ExternalIdentity).where(ExternalIdentity.subject == subject)) == 1
+                    user = await db.get(User, a.user_id)
+                    user.is_active = False
+            with pytest.raises(HTTPException) as error:
+                await auth.principal(subject)
+            assert error.value.status_code == 403
+        finally:
+            await dispose_database_engine()
+    asyncio.run(run())
