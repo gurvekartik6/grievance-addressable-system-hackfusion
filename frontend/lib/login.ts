@@ -27,3 +27,11 @@ export async function finishLogin():Promise<string|null>{
  if(!response.ok)throw new Error('Login failed');const data=await response.json();
  if(typeof data.access_token!=='string'||String(data.token_type).toLowerCase()!=='bearer')throw new Error('Invalid token response');return data.access_token;
 }
+
+export function providerLogout(){
+ sessionStorage.removeItem(storage);
+ if(!loginEnabled)return;
+ const url=trustedEndpoint(new URL('/v2/logout',issuer!).toString());
+ url.search=new URLSearchParams({client_id:client!,returnTo:location.origin+'/'}).toString();
+ location.assign(url.toString());
+}
