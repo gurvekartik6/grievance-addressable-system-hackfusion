@@ -54,9 +54,12 @@ async def check_database_connection() -> bool:
 
     except Exception as exc:
         cause = exc.orig if hasattr(exc, "orig") else exc
+        driver_error = getattr(cause, "__cause__", None)
+        state = getattr(cause, "sqlstate", None) or getattr(driver_error, "sqlstate", None)
+        safe_state = state if isinstance(state, str) and len(state) == 5 and state.isalnum() else "unknown"
         logger.warning(
-            "Database connectivity check failed: exception=%s cause=%s",
-            type(exc).__name__, type(cause).__name__,
+            "Database connectivity check failed: exception=%s cause=%s driver=%s sqlstate=%s",
+            type(exc).__name__, type(cause).__name__, type(driver_error).__name__, safe_state,
         )
         return False
 
