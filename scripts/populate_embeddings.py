@@ -1,5 +1,6 @@
 """Explicit synthetic-only batch job; repeat runs skip existing content hashes."""
-import asyncio, argparse, hashlib, json
+import asyncio, argparse, hashlib, json, os
+from sqlalchemy.engine import make_url
 from sqlalchemy import text
 from backend.app.agents.gemini import Gemini
 from scripts.data_validation.loader import load_all_datasets
@@ -15,21 +16,26 @@ async def populate(factory, gemini, datasets, limit):
         digest=hashlib.sha256(json.dumps(row,sort_keys=True).encode()).hexdigest()
         params={'source':row['grievance_id'],'hash':digest,'model':gemini.embedding_model}
         async with factory() as db:
-            eligible=await db.scalar(text("SELECT e.id FROM evidence_records e WHERE e.source_type='SYNTHETIC_DEMO' AND e.source_reference=:source AND e.content_hash=:hash AND NOT EXISTS (SELECT 1 FROM synthetic_evidence_embeddings v WHERE v.evidence_id=e.id AND v.model=:model AND v.content_hash=e.content_hash)"),params)
+            eligible=await db.scalar(text("SELECT e.id FROM evidence_records e WHERE e.source_type='SYNTHETIC_DEMO' AND e.source_reference=:source AND e.content_hash=:hash AND e.subject_type='synthetic_history' AND e.provenance->'record'->>'sensitive'='FALSE' AND e.provenance->'record'->>'identity_hiding'='FALSE' AND NOT EXISTS (SELECT 1 FROM synthetic_evidence_embeddings v WHERE v.evidence_id=e.id AND v.model=:model AND v.content_hash=e.content_hash)"),params)
         if not eligible: continue
         vector=await asyncio.to_thread(gemini.embed,row['complaint_text'],'RETRIEVAL_DOCUMENT')
         async with factory() as db, db.begin():
-            await db.execute(text("INSERT INTO synthetic_evidence_embeddings(evidence_id,model,content_hash,embedding) SELECT id,:model,content_hash,CAST(:vector AS vector) FROM evidence_records WHERE id=:id AND content_hash=:hash AND source_type='SYNTHETIC_DEMO' ON CONFLICT(evidence_id,model) DO UPDATE SET content_hash=excluded.content_hash, embedding=excluded.embedding"),{**params,'id':eligible,'vector':str(vector)})
+            await db.execute(text("INSERT INTO synthetic_evidence_embeddings(evidence_id,model,content_hash,embedding) SELECT id,:model,content_hash,CAST(:vector AS vector) FROM evidence_records WHERE id=:id AND content_hash=:hash AND source_type='SYNTHETIC_DEMO' AND subject_type='synthetic_history' AND provenance->'record'->>'sensitive'='FALSE' AND provenance->'record'->>'identity_hiding'='FALSE' ON CONFLICT(evidence_id,model) DO UPDATE SET content_hash=excluded.content_hash, embedding=excluded.embedding"),{**params,'id':eligible,'vector':str(vector)})
         count+=1
         if count>=limit: break
     return count
 
 if __name__=='__main__':
-    parser=argparse.ArgumentParser(); parser.add_argument('--allow-external-synthetic',action='store_true'); parser.add_argument('--limit',type=int,default=10); args=parser.parse_args()
+    parser=argparse.ArgumentParser(); parser.add_argument('--allow-external-synthetic',action='store_true'); parser.add_argument('--limit',type=int,default=10); parser.add_argument('--production-main',action='store_true'); args=parser.parse_args()
     load_dotenv(override=False)
     from backend.app.core.config import settings
     from scripts.isolated_target import require_isolated_target
-    require_isolated_target(settings.database_url)
+    if args.production_main:
+        expected = os.getenv('JANSAHAYAK_MAIN_DB_HOST', '')
+        if not settings.database_url or not expected or make_url(settings.database_url).host != expected or settings.environment != 'production' or settings.database_ssl != 'verify-full':
+            parser.error('Explicit production main host and verified TLS required')
+    else:
+        require_isolated_target(settings.database_url)
     from backend.app.infrastructure.database.session import AsyncSessionFactory
     if not args.allow_external_synthetic or not 1<=args.limit<=800 or AsyncSessionFactory is None: parser.error('Explicit opt-in, database and valid limit required')
     print(asyncio.run(populate(AsyncSessionFactory,Gemini(),load_all_datasets(),args.limit)))
