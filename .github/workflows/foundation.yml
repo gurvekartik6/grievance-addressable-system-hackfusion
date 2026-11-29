@@ -45,6 +45,13 @@ jobs:
       - run: pytest -q
   frontend:
     runs-on: ubuntu-24.04
+    env:
+      NEXT_PUBLIC_OIDC_CLIENT_ID: synthetic-ci-client
+      NEXT_PUBLIC_OIDC_ISSUER: https://identity.example.test/
+      NEXT_PUBLIC_OIDC_AUTHORIZATION_URL: https://identity.example.test/authorize
+      NEXT_PUBLIC_OIDC_TOKEN_URL: https://identity.example.test/oauth/token
+      NEXT_PUBLIC_OIDC_AUDIENCE: https://api.example.test
+      NEXT_PUBLIC_API_BASE: https://api.example.test/api/v1
     defaults:
       run:
         working-directory: frontend
