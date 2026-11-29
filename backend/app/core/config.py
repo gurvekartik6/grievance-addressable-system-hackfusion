@@ -1,1 +1,60 @@
-CmZyb20gZnVuY3Rvb2xzIGltcG9ydCBscnVfY2FjaGUKZnJvbSB0eXBpbmcgaW1wb3J0IExpdGVyYWwKCmZyb20gcHlkYW50aWMgaW1wb3J0IEZpZWxkLCBtb2RlbF92YWxpZGF0b3IKZnJvbSBweWRhbnRpY19zZXR0aW5ncyBpbXBvcnQgQmFzZVNldHRpbmdzLCBTZXR0aW5nc0NvbmZpZ0RpY3QKCgpjbGFzcyBTZXR0aW5ncyhCYXNlU2V0dGluZ3MpOgogICAgIiIiQ2VudHJhbGl6ZWQgYXBwbGljYXRpb24gY29uZmlndXJhdGlvbi4iIiIKCiAgICBtb2RlbF9jb25maWcgPSBTZXR0aW5nc0NvbmZpZ0RpY3QoCiAgICAgICAgZW52X2ZpbGU9Ii5lbnYiLAogICAgICAgIGVudl9maWxlX2VuY29kaW5nPSJ1dGYtOCIsCiAgICAgICAgY2FzZV9zZW5zaXRpdmU9RmFsc2UsCiAgICAgICAgZXh0cmE9Imlnbm9yZSIsCiAgICApCgogICAgYXBwX25hbWU6IHN0ciA9ICJKYW5TYWhheWFrIEFJIgogICAgYXBwX3ZlcnNpb246IHN0ciA9ICIwLjEuMCIKICAgIGVudmlyb25tZW50OiBMaXRlcmFsWyJkZXZlbG9wbWVudCIsICJ0ZXN0aW5nIiwgInByb2R1Y3Rpb24iXSA9ICJkZXZlbG9wbWVudCIKCiAgICBhcGlfdjFfcHJlZml4OiBzdHIgPSAiL2FwaS92MSIKCiAgICBkZWJ1ZzogYm9vbCA9IEZhbHNlCiAgICBsb2dfbGV2ZWw6IHN0ciA9ICJJTkZPIgoKICAgIGRhdGFiYXNlX3VybDogc3RyIHwgTm9uZSA9IE5vbmUKCiAgICBkYXRhYmFzZV9zc2w6IExpdGVyYWxbInJlcXVpcmUiLCAidmVyaWZ5LWZ1bGwiLCAiZGlzYWJsZSJdID0gInJlcXVpcmUiCiAgICBvaWRjX2lzc3Vlcjogc3RyID0gIiIKICAgIG9pZGNfYXVkaWVuY2U6IHN0ciA9ICIiCiAgICBvaWRjX3B1YmxpY19rZXk6IHN0ciA9ICIiCiAgICBvaWRjX2p3a3NfdXJsOiBzdHIgPSAiIgogICAgb2lkY19wcm92aWRlcjogc3RyID0gIm9pZGMiCiAgICBvaWRjX2F1dG9fcHJvdmlzaW9uX2NpdGl6ZW5zOiBib29sID0gRmFsc2UKCiAgICBAbW9kZWxfdmFsaWRhdG9yKG1vZGU9ImFmdGVyIikKICAgIGRlZiB2YWxpZGF0ZV9zZWN1cml0eShzZWxmKToKICAgICAgICBpZiBzZWxmLmVudmlyb25tZW50ID09ICJwcm9kdWN0aW9uIiBhbmQgKHNlbGYuZGF0YWJhc2Vfc3NsICE9ICJ2ZXJpZnktZnVsbCIgb3Igc2VsZi5kZWJ1Zyk6CiAgICAgICAgICAgIHJhaXNlIFZhbHVlRXJyb3IoIlByb2R1Y3Rpb24gcmVxdWlyZXMgZGF0YWJhc2UgVExTIGFuZCBkZWJ1ZyBkaXNhYmxlZCIpCiAgICAgICAgaWYgc2VsZi5lbnZpcm9ubWVudCA9PSAicHJvZHVjdGlvbiI6CiAgICAgICAgICAgIGlmIG5vdCAoc2VsZi5vaWRjX2lzc3Vlci5zdGFydHN3aXRoKCJodHRwczovLyIpIGFuZCBzZWxmLm9pZGNfYXVkaWVuY2UgYW5kIHNlbGYub2lkY19qd2tzX3VybC5zdGFydHN3aXRoKCJodHRwczovLyIpKToKICAgICAgICAgICAgICAgIHJhaXNlIFZhbHVlRXJyb3IoIlByb2R1Y3Rpb24gcmVxdWlyZXMgSFRUUFMgT0lEQyBpc3N1ZXIgYW5kIEpXS1MgY29uZmlndXJhdGlvbiIpCiAgICAgICAgICAgIGlmIGFueShub3Qgb3JpZ2luLnN0YXJ0c3dpdGgoImh0dHBzOi8vIikgZm9yIG9yaWdpbiBpbiBzZWxmLmNvcnNfb3JpZ2lucyk6CiAgICAgICAgICAgICAgICByYWlzZSBWYWx1ZUVycm9yKCJQcm9kdWN0aW9uIHJlcXVpcmVzIEhUVFBTIG9yaWdpbnMiKQogICAgICAgIHJldHVybiBzZWxmCgogICAgY29yc19vcmlnaW5zOiBsaXN0W3N0cl0gPSBGaWVsZCgKICAgICAgICBkZWZhdWx0X2ZhY3Rvcnk9bGFtYmRhOiBbImh0dHA6Ly9sb2NhbGhvc3Q6MzAwMCJdCiAgICApCgoKQGxydV9jYWNoZQpkZWYgZ2V0X3NldHRpbmdzKCkgLT4gU2V0dGluZ3M6CiAgICAiIiJSZXR1cm4gYSBjYWNoZWQgYXBwbGljYXRpb24gc2V0dGluZ3MgaW5zdGFuY2UuIiIiCiAgICByZXR1cm4gU2V0dGluZ3MoKQoKCnNldHRpbmdzID0gZ2V0X3NldHRpbmdzKCkK
+
+from functools import lru_cache
+from typing import Literal
+
+from pydantic import Field, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    """Centralized application configuration."""
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        case_sensitive=False,
+        extra="ignore",
+    )
+
+    app_name: str = "JanSahayak AI"
+    app_version: str = "0.1.0"
+    environment: Literal["development", "testing", "production"] = "development"
+
+    api_v1_prefix: str = "/api/v1"
+
+    debug: bool = False
+    log_level: str = "INFO"
+
+    database_url: str | None = None
+
+    database_ssl: Literal["require", "verify-full", "disable"] = "require"
+    oidc_issuer: str = ""
+    oidc_audience: str = ""
+    oidc_public_key: str = ""
+    oidc_jwks_url: str = ""
+    oidc_provider: str = "oidc"
+    oidc_auto_provision_citizens: bool = False
+
+    @model_validator(mode="after")
+    def validate_security(self):
+        if self.environment == "production" and (self.database_ssl != "verify-full" or self.debug):
+            raise ValueError("Production requires database TLS and debug disabled")
+        if self.environment == "production":
+            if not (self.oidc_issuer.startswith("https://") and self.oidc_audience and self.oidc_jwks_url.startswith("https://")):
+                raise ValueError("Production requires HTTPS OIDC issuer and JWKS configuration")
+            if any(not origin.startswith("https://") for origin in self.cors_origins):
+                raise ValueError("Production requires HTTPS origins")
+        return self
+
+    cors_origins: list[str] = Field(
+        default_factory=lambda: ["http://localhost:3000"]
+    )
+
+
+@lru_cache
+def get_settings() -> Settings:
+    """Return a cached application settings instance."""
+    return Settings()
+
+
+settings = get_settings()
