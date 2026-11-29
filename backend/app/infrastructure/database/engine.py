@@ -1,3 +1,5 @@
+import ssl
+
 from sqlalchemy import text
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import create_async_engine
@@ -31,7 +33,7 @@ if settings.database_url:
         pool_timeout=30,
         pool_recycle=1800,
         connect_args={
-            "ssl": False if settings.database_ssl == "disable" else settings.database_ssl,
+            "ssl": ssl.create_default_context() if settings.database_ssl == "verify-full" else (False if settings.database_ssl == "disable" else settings.database_ssl),
             "timeout": 15,
         },
     )
