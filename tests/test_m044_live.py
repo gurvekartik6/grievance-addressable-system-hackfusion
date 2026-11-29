@@ -91,12 +91,15 @@ def test_outbox_concurrency_retry():
                 assert calls==[eid]
                 async with db.begin():
                     row=await db.get(OutboxEvent,eid)
+                    await db.refresh(row)
                     assert row.status=='published' and row.attempt_count==2
                     dead=uuid4()
                     db.add(OutboxEvent(id=dead,aggregate_id=dead,aggregate_type='test',event_type=kind,payload={},attempt_count=1))
                 assert await worker(failure)
                 async with db.begin():
-                    assert (await db.get(OutboxEvent,dead)).status=='dead_letter'
+                    row=await db.get(OutboxEvent,dead)
+                    await db.refresh(row)
+                    assert row.status=='dead_letter'
         finally:
             await dispose_database_engine()
     asyncio.run(run())
