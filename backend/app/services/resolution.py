@@ -59,3 +59,34 @@ async def operate(db, gid, data, actor, action):
                 target="disputed"
         transition(db,g,target,actor,p,"lifecycle."+target)
         return {"status":target,"version":g.version,"resolution_id":str(r.id)}
+
+async def review_dispute(db,gid,data,actor):
+    """Review a single pending dispute; reopening requires fresh work."""
+    async with db.begin():
+        g,c,d=await context(db,gid)
+        authorize(actor,d,bool(g.is_sensitive or g.identity_hidden or c.sensitive or c.identity_hiding))
+        if g.status!="disputed" or g.version!=data.version:
+            conflict()
+        p=await active_policy(db,c.id)
+        try:
+            evaluate(p.rules,g,c)
+        except ValueError:
+            conflict()
+        r=await db.scalar(select(ResolutionRecord).where(ResolutionRecord.grievance_id==gid))
+        disputes=(await db.scalars(select(CitizenDispute).where(CitizenDispute.grievance_id==gid,CitizenDispute.status=="submitted").limit(2))).all()
+        if not r or len(disputes)!=1 or disputes[0].resolution_summary_id!=r.id:
+            conflict()
+        dispute=disputes[0]
+        if actor.user_id in (r.resolved_by_user_id,dispute.submitted_by_user_id):
+            raise HTTPException(403,"Independent dispute reviewer required")
+        if data.outcome not in ("reopen","uphold") or not data.text.strip():
+            raise HTTPException(422,"Review outcome and reason required")
+        dispute.status="reviewed"
+        dispute.review_outcome=data.outcome
+        dispute.reviewed_by_user_id=actor.user_id
+        dispute.reviewed_at=datetime.now(timezone.utc)
+        # Preserve the original resolution and decision rationale in restricted evidence.
+        r.evidence={**(r.evidence or {}),"dispute_reviews":[*(r.evidence or {}).get("dispute_reviews",[]),{"dispute_id":str(dispute.id),"outcome":data.outcome,"reason":data.text.strip(),"reviewer":str(actor.user_id),"policy_id":str(p.id),"policy_version":p.version}]}
+        target="reopened" if data.outcome=="reopen" else "resolved"
+        transition(db,g,target,actor,p,"lifecycle."+target)
+        return {"status":target,"version":g.version,"dispute_id":str(dispute.id)}
