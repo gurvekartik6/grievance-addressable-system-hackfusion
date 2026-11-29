@@ -21,6 +21,9 @@ def checkpoint_operation(thread, case_id, version, resume):
     else:
         query = {"sslmode":mode,"connect_timeout":"10","options":"-c statement_timeout=15000 -c lock_timeout=5000"}
     conn = url.set(drivername="postgresql",host=url.host.replace("-pooler.", "."),query=query).render_as_string(hide_password=False)
+    # libpq URI decoding does not treat plus as a space.
+    base, params = conn.split("?", 1)
+    conn = base + "?" + params.replace("+", "%20")
     config = {"configurable":{"thread_id":thread}}
     with durable_reference_graph(conn) as graph:
         state = graph.get_state(config)
