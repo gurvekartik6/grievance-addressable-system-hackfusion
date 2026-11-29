@@ -1,1 +1,94 @@
-IiIiVmVyaWZ5IGV4dGVybmFsIGFjY2VzcyB0b2tlbnM7IHJlc29sdmUgcGVybWlzc2lvbnMgZnJvbSBsb2NhbCByb2xlIGFzc2lnbm1lbnRzLiIiIgpmcm9tIGRhdGFjbGFzc2VzIGltcG9ydCBkYXRhY2xhc3MKZnJvbSB1dWlkIGltcG9ydCBVVUlECmltcG9ydCBhc3luY2lvCmltcG9ydCBqd3QKZnJvbSBiYWNrZW5kLmFwcC5jb3JlLm9pZGMgaW1wb3J0IGRlY29kZV9hY2Nlc3MKZnJvbSBmYXN0YXBpIGltcG9ydCBEZXBlbmRzLCBIVFRQRXhjZXB0aW9uCmZyb20gZmFzdGFwaS5zZWN1cml0eSBpbXBvcnQgSFRUUEJlYXJlciwgSFRUUEF1dGhvcml6YXRpb25DcmVkZW50aWFscwpmcm9tIHNxbGFsY2hlbXkgaW1wb3J0IHNlbGVjdCwgdGV4dApmcm9tIGJhY2tlbmQuYXBwLmNvcmUuY29uZmlnIGltcG9ydCBzZXR0aW5ncwpmcm9tIGJhY2tlbmQuYXBwLmluZnJhc3RydWN0dXJlLmRhdGFiYXNlLnNlc3Npb24gaW1wb3J0IEFzeW5jU2Vzc2lvbkZhY3RvcnkKZnJvbSBiYWNrZW5kLmFwcC5tb2RlbHMucmVnaXN0cnkgaW1wb3J0IFVzZXIsIEV4dGVybmFsSWRlbnRpdHksIFVzZXJSb2xlLCBSb2xlUGVybWlzc2lvbiwgUGVybWlzc2lvbiwgUm9sZQoKYmVhcmVyID0gSFRUUEJlYXJlcihhdXRvX2Vycm9yPUZhbHNlKQoKQGRhdGFjbGFzcyhmcm96ZW49VHJ1ZSkKY2xhc3MgUHJpbmNpcGFsOgogICAgZ3JhbnRzOiBmcm96ZW5zZXRbdHVwbGVbc3RyLCBVVUlEIHwgTm9uZV1dCgogICAgdXNlcl9pZDogVVVJRCB8IE5vbmUgPSBOb25lCgogICAgZGVmIGFsbG93cyhzZWxmLCBjYXBhYmlsaXR5LCBkZXBhcnRtZW50PU5vbmUpOgogICAgICAgIHJldHVybiAoY2FwYWJpbGl0eSwgTm9uZSkgaW4gc2VsZi5ncmFudHMgb3IgKGRlcGFydG1lbnQgaXMgbm90IE5vbmUgYW5kIChjYXBhYmlsaXR5LCBkZXBhcnRtZW50KSBpbiBzZWxmLmdyYW50cykKCmFzeW5jIGRlZiB2ZXJpZnlfdG9rZW4oY3JlZGVudGlhbHM6IEhUVFBBdXRob3JpemF0aW9uQ3JlZGVudGlhbHMgfCBOb25lID0gRGVwZW5kcyhiZWFyZXIpKToKICAgIGlmIG5vdCBjcmVkZW50aWFsczoKICAgICAgICByYWlzZSBIVFRQRXhjZXB0aW9uKDQwMSwgJ0JlYXJlciB0b2tlbiByZXF1aXJlZCcsIGhlYWRlcnM9eydXV1ctQXV0aGVudGljYXRlJzogJ0JlYXJlcid9KQogICAgaWYgbm90IGFsbCgoc2V0dGluZ3Mub2lkY19pc3N1ZXIsIHNldHRpbmdzLm9pZGNfYXVkaWVuY2UsIHNldHRpbmdzLm9pZGNfcHVibGljX2tleSBvciBzZXR0aW5ncy5vaWRjX2p3a3NfdXJsKSk6CiAgICAgICAgcmFpc2UgSFRUUEV4Y2VwdGlvbig1MDMsICdJZGVudGl0eSBwcm92aWRlciBub3QgY29uZmlndXJlZCcpCiAgICB0cnk6CiAgICAgICAgY2xhaW1zID0gYXdhaXQgYXN5bmNpby50b190aHJlYWQoZGVjb2RlX2FjY2VzcywgY3JlZGVudGlhbHMuY3JlZGVudGlhbHMsIHNldHRpbmdzKQogICAgICAgIGlmIG5vdCBpc2luc3RhbmNlKGNsYWltc1snc3ViJ10sIHN0cikgb3Igbm90IGNsYWltc1snc3ViJ106CiAgICAgICAgICAgIHJhaXNlIGp3dC5JbnZhbGlkVG9rZW5FcnJvcignSW52YWxpZCBzdWJqZWN0JykKICAgICAgICByZXR1cm4gY2xhaW1zWydzdWInXQogICAgZXhjZXB0IGp3dC5QeUpXS0NsaWVudENvbm5lY3Rpb25FcnJvcjoKICAgICAgICByYWlzZSBIVFRQRXhjZXB0aW9uKDUwMywgIklkZW50aXR5IHByb3ZpZGVyIHVuYXZhaWxhYmxlIikgZnJvbSBOb25lCiAgICBleGNlcHQgKGp3dC5JbnZhbGlkVG9rZW5FcnJvciwgand0LlB5SldLQ2xpZW50RXJyb3IsIFZhbHVlRXJyb3IpOgogICAgICAgIHJhaXNlIEhUVFBFeGNlcHRpb24oNDAxLCAnSW52YWxpZCBhY2Nlc3MgdG9rZW4nLCBoZWFkZXJzPXsnV1dXLUF1dGhlbnRpY2F0ZSc6ICdCZWFyZXInfSkgZnJvbSBOb25lCgphc3luYyBkZWYgcHJvdmlzaW9uX2NpdGl6ZW4oc2Vzc2lvbiwgc3ViamVjdCk6CiAgICAiIiJTZXJpYWxpemUgZmlyc3QtbG9naW4gcHJvdmlzaW9uaW5nOyBuZXZlciBhbHRlciBhbiBleGlzdGluZyBpZGVudGl0eS4iIiIKICAgIGlmIGxlbihzdWJqZWN0KSA+IDI1NToKICAgICAgICByYWlzZSBIVFRQRXhjZXB0aW9uKDQwMywgIkludmFsaWQgaWRlbnRpdHkiKQogICAgYXdhaXQgc2Vzc2lvbi5leGVjdXRlKHRleHQoIlNFTEVDVCBwZ19hZHZpc29yeV94YWN0X2xvY2soOTA1MDYwMSkiKSkKICAgIGV4aXN0aW5nID0gYXdhaXQgc2Vzc2lvbi5zY2FsYXIoc2VsZWN0KEV4dGVybmFsSWRlbnRpdHkpLndoZXJlKAogICAgICAgIEV4dGVybmFsSWRlbnRpdHkucHJvdmlkZXIgPT0gc2V0dGluZ3Mub2lkY19wcm92aWRlciwKICAgICAgICBFeHRlcm5hbElkZW50aXR5LnN1YmplY3QgPT0gc3ViamVjdCkpCiAgICBpZiBleGlzdGluZyBpcyBub3QgTm9uZToKICAgICAgICByZXR1cm4KICAgIHJvbGUgPSBhd2FpdCBzZXNzaW9uLnNjYWxhcihzZWxlY3QoUm9sZSkud2hlcmUoUm9sZS5jb2RlID09ICJzZWxmX3JlZ2lzdGVyZWRfY2l0aXplbiIpKQogICAgaWYgcm9sZSBpcyBOb25lOgogICAgICAgIHJhaXNlIEhUVFBFeGNlcHRpb24oNTAzLCAiQ2l0aXplbiByZWdpc3RyYXRpb24gdW5hdmFpbGFibGUiKQogICAgY29kZXMgPSBzZXQoKGF3YWl0IHNlc3Npb24uc2NhbGFycyhzZWxlY3QoUGVybWlzc2lvbi5jb2RlKS5qb2luKAogICAgICAgIFJvbGVQZXJtaXNzaW9uLCBSb2xlUGVybWlzc2lvbi5wZXJtaXNzaW9uX2lkID09IFBlcm1pc3Npb24uaWQpLndoZXJlKAogICAgICAgIFJvbGVQZXJtaXNzaW9uLnJvbGVfaWQgPT0gcm9sZS5pZCkpKS5hbGwoKSkKICAgIGlmIGNvZGVzICE9IHsiY2l0aXplbjpzZWxmIn06CiAgICAgICAgcmFpc2UgSFRUUEV4Y2VwdGlvbig1MDMsICJDaXRpemVuIHJlZ2lzdHJhdGlvbiB1bmF2YWlsYWJsZSIpCiAgICB1c2VyID0gVXNlcihkaXNwbGF5X25hbWU9IkNpdGl6ZW4iLCBwcmVmZXJyZWRfbGFuZ3VhZ2U9ImVuIiwgaXNfYWN0aXZlPVRydWUsIGlzX3NlcnZpY2VfYWNjb3VudD1GYWxzZSkKICAgIHNlc3Npb24uYWRkKHVzZXIpCiAgICBhd2FpdCBzZXNzaW9uLmZsdXNoKCkKICAgIHNlc3Npb24uYWRkX2FsbChbCiAgICAgICAgRXh0ZXJuYWxJZGVudGl0eSh1c2VyX2lkPXVzZXIuaWQsIHByb3ZpZGVyPXNldHRpbmdzLm9pZGNfcHJvdmlkZXIsIHN1YmplY3Q9c3ViamVjdCksCiAgICAgICAgVXNlclJvbGUodXNlcl9pZD11c2VyLmlkLCByb2xlX2lkPXJvbGUuaWQpLAogICAgXSkKICAgIGF3YWl0IHNlc3Npb24uY29tbWl0KCkKCgphc3luYyBkZWYgcHJpbmNpcGFsKHN1YmplY3Q9RGVwZW5kcyh2ZXJpZnlfdG9rZW4pKToKICAgICMgU2VwYXJhdGUgc2hvcnQtbGl2ZWQgcmVhZCBzZXNzaW9uIGF2b2lkcyBhdXRvYmVnaW4gY29uZmxpY3RzIHdpdGggd3JpdGUgc2VydmljZXMuCiAgICBpZiBBc3luY1Nlc3Npb25GYWN0b3J5IGlzIE5vbmU6CiAgICAgICAgcmFpc2UgSFRUUEV4Y2VwdGlvbig1MDMsICJJZGVudGl0eSBzdG9yZSB1bmF2YWlsYWJsZSIpCiAgICBhc3luYyB3aXRoIEFzeW5jU2Vzc2lvbkZhY3RvcnkoKSBhcyBzZXNzaW9uOgogICAgICAgIHF1ZXJ5ID0gc2VsZWN0KFBlcm1pc3Npb24uY29kZSwgVXNlclJvbGUuc2NvcGVfZGVwYXJ0bWVudF9pZCkuc2VsZWN0X2Zyb20oVXNlcikuam9pbigKICAgICAgICAgICAgRXh0ZXJuYWxJZGVudGl0eSwgRXh0ZXJuYWxJZGVudGl0eS51c2VyX2lkID09IFVzZXIuaWQpLmpvaW4oVXNlclJvbGUsIFVzZXJSb2xlLnVzZXJfaWQgPT0gVXNlci5pZCkuam9pbigKICAgICAgICAgICAgUm9sZVBlcm1pc3Npb24sIFJvbGVQZXJtaXNzaW9uLnJvbGVfaWQgPT0gVXNlclJvbGUucm9sZV9pZCkuam9pbihQZXJtaXNzaW9uLCBQZXJtaXNzaW9uLmlkID09IFJvbGVQZXJtaXNzaW9uLnBlcm1pc3Npb25faWQpLndoZXJlKAogICAgICAgICAgICBVc2VyLmlzX2FjdGl2ZS5pc18oVHJ1ZSksIEV4dGVybmFsSWRlbnRpdHkucHJvdmlkZXIgPT0gc2V0dGluZ3Mub2lkY19wcm92aWRlciwgRXh0ZXJuYWxJZGVudGl0eS5zdWJqZWN0ID09IHN1YmplY3QpCiAgICAgICAgdXNlcl9pZCA9IGF3YWl0IHNlc3Npb24uc2NhbGFyKHNlbGVjdChVc2VyLmlkKS5qb2luKEV4dGVybmFsSWRlbnRpdHksIEV4dGVybmFsSWRlbnRpdHkudXNlcl9pZCA9PSBVc2VyLmlkKS53aGVyZShVc2VyLmlzX2FjdGl2ZS5pc18oVHJ1ZSksIFVzZXIuaXNfc2VydmljZV9hY2NvdW50LmlzXyhGYWxzZSksIEV4dGVybmFsSWRlbnRpdHkucHJvdmlkZXIgPT0gc2V0dGluZ3Mub2lkY19wcm92aWRlciwgRXh0ZXJuYWxJZGVudGl0eS5zdWJqZWN0ID09IHN1YmplY3QpKQogICAgICAgIGlmIHVzZXJfaWQgaXMgTm9uZSBhbmQgc2V0dGluZ3Mub2lkY19hdXRvX3Byb3Zpc2lvbl9jaXRpemVuczoKICAgICAgICAgICAgYXdhaXQgcHJvdmlzaW9uX2NpdGl6ZW4oc2Vzc2lvbiwgc3ViamVjdCkKICAgICAgICAgICAgdXNlcl9pZCA9IGF3YWl0IHNlc3Npb24uc2NhbGFyKHNlbGVjdChVc2VyLmlkKS5qb2luKEV4dGVybmFsSWRlbnRpdHksIEV4dGVybmFsSWRlbnRpdHkudXNlcl9pZCA9PSBVc2VyLmlkKS53aGVyZShVc2VyLmlzX2FjdGl2ZS5pc18oVHJ1ZSksIFVzZXIuaXNfc2VydmljZV9hY2NvdW50LmlzXyhGYWxzZSksIEV4dGVybmFsSWRlbnRpdHkucHJvdmlkZXIgPT0gc2V0dGluZ3Mub2lkY19wcm92aWRlciwgRXh0ZXJuYWxJZGVudGl0eS5zdWJqZWN0ID09IHN1YmplY3QpKQogICAgICAgIGlmIHVzZXJfaWQgaXMgTm9uZToKICAgICAgICAgICAgcmFpc2UgSFRUUEV4Y2VwdGlvbig0MDMsICJJZGVudGl0eSBub3QgcHJvdmlzaW9uZWQiKQogICAgICAgIHJldHVybiBQcmluY2lwYWwoZnJvemVuc2V0KHR1cGxlKHJvdykgZm9yIHJvdyBpbiAoYXdhaXQgc2Vzc2lvbi5leGVjdXRlKHF1ZXJ5LndoZXJlKFVzZXIuaWQgPT0gdXNlcl9pZCkpKS5hbGwoKSksIHVzZXJfaWQpCiAgICByYWlzZSBIVFRQRXhjZXB0aW9uKDUwMywgJ0lkZW50aXR5IHN0b3JlIHVuYXZhaWxhYmxlJykKCmRlZiByZXF1aXJlKGNhcGFiaWxpdHkpOgogICAgYXN5bmMgZGVmIGNoZWNrKGFjdG9yOiBQcmluY2lwYWwgPSBEZXBlbmRzKHByaW5jaXBhbCkpOgogICAgICAgIGlmIG5vdCBhY3Rvci5hbGxvd3MoY2FwYWJpbGl0eSk6CiAgICAgICAgICAgIHJhaXNlIEhUVFBFeGNlcHRpb24oNDAzLCAnUGVybWlzc2lvbiBkZW5pZWQnKQogICAgcmV0dXJuIGNoZWNrCgphc3luYyBkZWYgZGVwYXJ0bWVudF93cml0ZShkZXBhcnRtZW50X2lkOiBVVUlELCBhY3RvcjogUHJpbmNpcGFsID0gRGVwZW5kcyhwcmluY2lwYWwpKToKICAgIGlmIG5vdCBhY3Rvci5hbGxvd3MoJ2RlcGFydG1lbnQ6d3JpdGUnLCBkZXBhcnRtZW50X2lkKToKICAgICAgICByYWlzZSBIVFRQRXhjZXB0aW9uKDQwMywgJ1Blcm1pc3Npb24gZGVuaWVkJykK
+"""Verify external access tokens; resolve permissions from local role assignments."""
+from dataclasses import dataclass
+from uuid import UUID
+import asyncio
+import jwt
+from backend.app.core.oidc import decode_access
+from fastapi import Depends, HTTPException
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from sqlalchemy import select, text
+from backend.app.core.config import settings
+from backend.app.infrastructure.database.session import AsyncSessionFactory
+from backend.app.models.registry import User, ExternalIdentity, UserRole, RolePermission, Permission, Role
+
+bearer = HTTPBearer(auto_error=False)
+
+@dataclass(frozen=True)
+class Principal:
+    grants: frozenset[tuple[str, UUID | None]]
+
+    user_id: UUID | None = None
+
+    def allows(self, capability, department=None):
+        return (capability, None) in self.grants or (department is not None and (capability, department) in self.grants)
+
+async def verify_token(credentials: HTTPAuthorizationCredentials | None = Depends(bearer)):
+    if not credentials:
+        raise HTTPException(401, 'Bearer token required', headers={'WWW-Authenticate': 'Bearer'})
+    if not all((settings.oidc_issuer, settings.oidc_audience, settings.oidc_public_key or settings.oidc_jwks_url)):
+        raise HTTPException(503, 'Identity provider not configured')
+    try:
+        claims = await asyncio.to_thread(decode_access, credentials.credentials, settings)
+        if not isinstance(claims['sub'], str) or not claims['sub']:
+            raise jwt.InvalidTokenError('Invalid subject')
+        return claims['sub']
+    except jwt.PyJWKClientConnectionError:
+        raise HTTPException(503, "Identity provider unavailable") from None
+    except (jwt.InvalidTokenError, jwt.PyJWKClientError, ValueError):
+        raise HTTPException(401, 'Invalid access token', headers={'WWW-Authenticate': 'Bearer'}) from None
+
+async def provision_citizen(session, subject):
+    """Serialize first-login provisioning; never alter an existing identity."""
+    if len(subject) > 255:
+        raise HTTPException(403, "Invalid identity")
+    await session.execute(text("SELECT pg_advisory_xact_lock(9050601)"))
+    existing = await session.scalar(select(ExternalIdentity).where(
+        ExternalIdentity.provider == settings.oidc_provider,
+        ExternalIdentity.subject == subject))
+    if existing is not None:
+        return
+    role = await session.scalar(select(Role).where(Role.code == "self_registered_citizen"))
+    if role is None:
+        raise HTTPException(503, "Citizen registration unavailable")
+    codes = set((await session.scalars(select(Permission.code).join(
+        RolePermission, RolePermission.permission_id == Permission.id).where(
+        RolePermission.role_id == role.id))).all())
+    if codes != {"citizen:self"}:
+        raise HTTPException(503, "Citizen registration unavailable")
+    user = User(display_name="Citizen", preferred_language="en", is_active=True, is_service_account=False)
+    session.add(user)
+    await session.flush()
+    session.add_all([
+        ExternalIdentity(user_id=user.id, provider=settings.oidc_provider, subject=subject),
+        UserRole(user_id=user.id, role_id=role.id),
+    ])
+    await session.commit()
+
+
+async def principal(subject=Depends(verify_token)):
+    # Separate short-lived read session avoids autobegin conflicts with write services.
+    if AsyncSessionFactory is None:
+        raise HTTPException(503, "Identity store unavailable")
+    async with AsyncSessionFactory() as session:
+        query = select(Permission.code, UserRole.scope_department_id).select_from(User).join(
+            ExternalIdentity, ExternalIdentity.user_id == User.id).join(UserRole, UserRole.user_id == User.id).join(
+            RolePermission, RolePermission.role_id == UserRole.role_id).join(Permission, Permission.id == RolePermission.permission_id).where(
+            User.is_active.is_(True), ExternalIdentity.provider == settings.oidc_provider, ExternalIdentity.subject == subject)
+        user_id = await session.scalar(select(User.id).join(ExternalIdentity, ExternalIdentity.user_id == User.id).where(User.is_active.is_(True), User.is_service_account.is_(False), ExternalIdentity.provider == settings.oidc_provider, ExternalIdentity.subject == subject))
+        if user_id is None and settings.oidc_auto_provision_citizens:
+            await provision_citizen(session, subject)
+            user_id = await session.scalar(select(User.id).join(ExternalIdentity, ExternalIdentity.user_id == User.id).where(User.is_active.is_(True), User.is_service_account.is_(False), ExternalIdentity.provider == settings.oidc_provider, ExternalIdentity.subject == subject))
+        if user_id is None:
+            raise HTTPException(403, "Identity not provisioned")
+        return Principal(frozenset(tuple(row) for row in (await session.execute(query.where(User.id == user_id))).all()), user_id)
+    raise HTTPException(503, 'Identity store unavailable')
+
+def require(capability):
+    async def check(actor: Principal = Depends(principal)):
+        if not actor.allows(capability):
+            raise HTTPException(403, 'Permission denied')
+    return check
+
+async def department_write(department_id: UUID, actor: Principal = Depends(principal)):
+    if not actor.allows('department:write', department_id):
+        raise HTTPException(403, 'Permission denied')
