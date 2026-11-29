@@ -54,7 +54,7 @@ jobs:
         with:
           node-version: '22'
       - run: npm install
-      - run: node --experimental-strip-types --test tests/*.cjs
+      - run: node --experimental-strip-types --test tests/*.test.cjs
       - run: npx tsc --noEmit
       - run: npm run build
       - run: npm install --no-save playwright
