@@ -37,3 +37,12 @@ async def accept_resolution(gid:UUID,data:ResolutionAction,actor=Depends(princip
 @router.post('/citizen/grievances/{gid}/resolution/dispute')
 async def dispute_resolution(gid:UUID,data:ResolutionAction,actor=Depends(principal),db=Depends(get_db_session)):
     return await operate(db,gid,data,actor,'dispute')
+
+from typing import Literal
+from backend.app.services.resolution import review_dispute
+class DisputeReview(ResolutionAction):
+    outcome:Literal['reopen','uphold']
+
+@router.post('/officer/grievances/{gid}/resolution/dispute-review')
+async def decide_dispute(gid:UUID,data:DisputeReview,actor=Depends(principal),db=Depends(get_db_session)):
+    return await review_dispute(db,gid,data,actor)
