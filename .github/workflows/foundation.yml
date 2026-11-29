@@ -44,7 +44,7 @@ jobs:
       - run: python verify_schema.py
       - run: pytest -q
   frontend:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     defaults:
       run:
         working-directory: frontend
@@ -54,7 +54,7 @@ jobs:
         with:
           node-version: '22'
       - run: npm install
-      - run: node --experimental-strip-types --test tests/*.cjs
+      - run: node --experimental-strip-types --test tests/i18n.test.cjs tests/pkce.test.cjs
       - run: npx tsc --noEmit
       - run: npm run build
       - run: npm install --no-save playwright
@@ -66,7 +66,7 @@ jobs:
             sleep 1
           done
           node tests/browser.cjs
-      - run: npm audit --omit=dev --audit-level=high
+      - run: npm audit --omit=dev --audit-level=high --json
   dependency-security:
     runs-on: ubuntu-latest
     steps:
