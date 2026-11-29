@@ -11,12 +11,17 @@ async def populate(factory, gemini, datasets, limit):
     if not 1 <= limit <= 800: raise ValueError('Invalid limit')
     if validate(datasets): raise ValueError('Invalid dataset')
     count=0
+    async with factory() as db:
+        result=await db.execute(text("""SELECT e.id,e.source_reference,e.content_hash FROM evidence_records e
+            WHERE e.source_type='SYNTHETIC_DEMO' AND e.subject_type='synthetic_history'
+            AND e.provenance->'record'->>'sensitive'='FALSE' AND e.provenance->'record'->>'identity_hiding'='FALSE'
+            AND NOT EXISTS (SELECT 1 FROM synthetic_evidence_embeddings v WHERE v.evidence_id=e.id AND v.model=:model AND v.content_hash=e.content_hash)"""),{'model':gemini.embedding_model})
+        pending={(r.source_reference,r.content_hash):r.id for r in result}
     for row in datasets['mock_grievance_history.csv']:
         if row['data_origin']!='SYNTHETIC_DEMO' or row['sensitive']!='FALSE' or row['identity_hiding']!='FALSE': continue
         digest=hashlib.sha256(json.dumps(row,sort_keys=True).encode()).hexdigest()
         params={'source':row['grievance_id'],'hash':digest,'model':gemini.embedding_model}
-        async with factory() as db:
-            eligible=await db.scalar(text("SELECT e.id FROM evidence_records e WHERE e.source_type='SYNTHETIC_DEMO' AND e.source_reference=:source AND e.content_hash=:hash AND e.subject_type='synthetic_history' AND e.provenance->'record'->>'sensitive'='FALSE' AND e.provenance->'record'->>'identity_hiding'='FALSE' AND NOT EXISTS (SELECT 1 FROM synthetic_evidence_embeddings v WHERE v.evidence_id=e.id AND v.model=:model AND v.content_hash=e.content_hash)"),params)
+        eligible=pending.get((row['grievance_id'],digest))
         if not eligible: continue
         vector=await asyncio.to_thread(gemini.embed,row['complaint_text'],'RETRIEVAL_DOCUMENT')
         async with factory() as db, db.begin():
