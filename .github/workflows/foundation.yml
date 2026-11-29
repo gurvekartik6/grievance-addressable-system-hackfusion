@@ -41,6 +41,7 @@ jobs:
           python-version: '3.12'
       - run: pip install '.[dev,ai]'
       - run: alembic upgrade head
+      - run: python verify_schema.py
       - run: pytest -q
   frontend:
     runs-on: ubuntu-latest
