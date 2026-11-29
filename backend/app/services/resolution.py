@@ -1,0 +1,61 @@
+"""Human resolution and citizen acceptance; serialized on the grievance."""
+from datetime import datetime, timezone
+from uuid import uuid4
+from fastapi import HTTPException
+from sqlalchemy import select
+from backend.app.models.registry import Citizen, ResolutionRecord, CitizenDispute, WorkOrder
+from backend.app.services.governance import context, active_policy, transition, authorize
+from backend.app.services.execution import approved, authorize as execution_authorize
+from backend.app.domain.policy import evaluate
+
+def conflict():
+    raise HTTPException(409, "Resolution state or version conflict")
+
+async def operate(db, gid, data, actor, action):
+    async with db.begin():
+        g,c,d = await context(db,gid)
+        if action in ("accept","dispute"):
+            owner = await db.get(Citizen,g.citizen_id) if g.citizen_id else None
+            if not actor.user_id or not owner or owner.user_id != actor.user_id or not actor.allows("citizen:self"):
+                raise HTTPException(403,"Citizen permission required")
+        elif action == "propose":
+            execution_authorize(actor,d,g,c)
+        else:
+            authorize(actor,d,bool(g.is_sensitive or g.identity_hidden or c.sensitive or c.identity_hiding))
+        expected = {"propose":"in_progress","approve":"resolution_proposed","accept":"resolved","dispute":"resolved"}
+        if g.version != data.version or g.status != expected[action]:
+            conflict()
+        p = await active_policy(db,c.id)
+        try:
+            evaluate(p.rules,g,c)
+        except ValueError:
+            conflict()
+        r = await db.scalar(select(ResolutionRecord).where(ResolutionRecord.grievance_id==gid))
+        if action == "propose":
+            await approved(db,g,c,d)
+            orders = (await db.scalars(select(WorkOrder).where(WorkOrder.grievance_id==gid))).all()
+            if not orders or any(o.status!="completed" for o in orders) or r or not data.text.strip():
+                conflict()
+            r = ResolutionRecord(id=uuid4(),grievance_id=gid,resolved_by_user_id=actor.user_id,resolution_summary=data.text.strip(),resolved_at=datetime.now(timezone.utc),citizen_confirmed=False,evidence={"policy_id":str(p.id),"policy_version":p.version,"order_ids":[str(o.id) for o in orders]})
+            db.add(r)
+            target="resolution_proposed"
+        else:
+            if not r:
+                conflict()
+            if action == "approve":
+                if r.resolved_by_user_id==actor.user_id:
+                    raise HTTPException(403,"Independent reviewer required")
+                if r.evidence.get("policy_id")!=str(p.id) or r.evidence.get("policy_version")!=p.version:
+                    conflict()
+                r.resolved_at=datetime.now(timezone.utc)
+                target="resolved"
+            elif action == "accept":
+                r.citizen_confirmed=True
+                target="closed"
+            else:
+                if not data.text.strip():
+                    raise HTTPException(422,"Dispute reason required")
+                db.add(CitizenDispute(id=uuid4(),grievance_id=gid,citizen_id=g.citizen_id,submitted_by_user_id=actor.user_id,dispute_reason=data.text.strip(),resolution_summary_id=r.id))
+                target="disputed"
+        transition(db,g,target,actor,p,"lifecycle."+target)
+        return {"status":target,"version":g.version,"resolution_id":str(r.id)}
