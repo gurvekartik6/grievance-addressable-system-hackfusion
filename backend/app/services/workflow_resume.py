@@ -2,25 +2,38 @@
 import asyncio
 import hashlib
 import json
+
 from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.engine import make_url
+
+from backend.app.agents.checkpoints import durable_reference_graph
 from backend.app.core.config import settings
+from backend.app.domain.policy import evaluate
 from backend.app.models.registry import HumanReview
 from backend.app.services import governance
-from backend.app.domain.policy import evaluate
-from backend.app.agents.checkpoints import durable_reference_graph
+
+
+def _checkpoint_connection_string(url, mode):
+    from psycopg.conninfo import make_conninfo
+
+    query = {"sslmode":mode,"connect_timeout":"10"}
+    if mode == "verify-full":
+        import certifi
+        query["sslrootcert"] = certifi.where()
+    conn = url.set(
+        drivername="postgresql",
+        host=url.host.replace("-pooler.", "."),
+        query=query,
+    ).render_as_string(hide_password=False)
+    return make_conninfo(conn, options="-c statement_timeout=15000 -c lock_timeout=5000")
+
 
 def checkpoint_operation(thread, case_id, version, resume):
     from langgraph.types import Command
     url = make_url(settings.database_url)
     mode = settings.database_ssl
-    if mode == "verify-full":
-        import certifi
-        query = {"sslmode":mode,"sslrootcert":certifi.where(),"connect_timeout":"10","options":"-c statement_timeout=15000 -c lock_timeout=5000"}
-    else:
-        query = {"sslmode":mode,"connect_timeout":"10","options":"-c statement_timeout=15000 -c lock_timeout=5000"}
-    conn = url.set(drivername="postgresql",host=url.host.replace("-pooler.", "."),query=query).render_as_string(hide_password=False)
+    conn = _checkpoint_connection_string(url, mode)
     config = {"configurable":{"thread_id":thread}}
     with durable_reference_graph(conn) as graph:
         state = graph.get_state(config)

@@ -1,10 +1,29 @@
 from contextlib import asynccontextmanager
 from types import SimpleNamespace as NS
-from uuid import uuid4
 from unittest.mock import AsyncMock, Mock
+from uuid import uuid4
+
 import pytest
 from fastapi import HTTPException
+
 from backend.app.services import workflow_resume as service
+
+
+def test_checkpoint_connection_options_are_conninfo_encoded():
+    from psycopg.conninfo import conninfo_to_dict
+    from sqlalchemy.engine import make_url
+
+    conn = service._checkpoint_connection_string(
+        make_url("postgresql://db-pooler.example/test"),
+        "disable",
+    )
+    params = conninfo_to_dict(conn)
+
+    assert params["host"] == "db.example"
+    assert params["sslmode"] == "disable"
+    assert params["connect_timeout"] == "10"
+    assert params["options"] == "-c statement_timeout=15000 -c lock_timeout=5000"
+
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("scenario,code", [("allowed",None),("no_permission",403),("wrong_department",403),("sensitive",403),("stale",409),("policy",409),("assigned",403)])
