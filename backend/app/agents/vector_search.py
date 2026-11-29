@@ -7,7 +7,7 @@ async def search(session, vector, category_id, model, limit=5):
         raise ValueError('Invalid vector or limit')
     result = await session.execute(text("""SELECT e.source_reference, e.content_hash, 1-(v.embedding <=> CAST(:vector AS vector)) AS similarity
       FROM synthetic_evidence_embeddings v JOIN evidence_records e ON e.id=v.evidence_id
-      WHERE v.model=:model AND v.content_hash=e.content_hash AND e.source_type='SYNTHETIC_DEMO'
+      WHERE v.model=:model AND v.content_hash=e.content_hash AND e.source_type='SYNTHETIC_DEMO' AND e.subject_type='synthetic_history'
       AND e.provenance->'record'->>'category_id'=:category
       AND e.provenance->'record'->>'sensitive'='FALSE'
       AND e.provenance->'record'->>'identity_hiding'='FALSE'
