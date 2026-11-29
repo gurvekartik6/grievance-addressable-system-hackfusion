@@ -24,3 +24,13 @@ async def task(review_id:UUID,actor=Depends(principal),db=Depends(get_db_session
 @router.post('/review-tasks/{review_id}/decisions')
 async def decision(review_id:UUID,data:Decision,actor=Depends(principal),db=Depends(get_db_session)):
     return await governance.decide(db,review_id,data,actor)
+
+@router.post('/review-tasks/{review_id}/workflow/checkpoint')
+async def checkpoint(review_id:UUID,data:Version,actor=Depends(principal),db=Depends(get_db_session)):
+    from backend.app.services.workflow_resume import operate
+    return await operate(db,review_id,data.expected_grievance_version,actor,False)
+
+@router.post('/review-tasks/{review_id}/workflow/resume')
+async def resume(review_id:UUID,data:Version,actor=Depends(principal),db=Depends(get_db_session)):
+    from backend.app.services.workflow_resume import operate
+    return await operate(db,review_id,data.expected_grievance_version,actor,True)
