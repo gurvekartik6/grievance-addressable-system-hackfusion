@@ -66,3 +66,29 @@ async def test_citizen_resolution_actions(setup,action,target):
     with pytest.raises(HTTPException) as exc:
         await service.operate(db,g.id,NS(version=3,text="Replay"),actor,action)
     assert exc.value.status_code==409
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("valid",[True,False])
+async def test_evidence_reference(setup,valid):
+    db,g,p,actor=setup
+    oid=uuid4()
+    db.scalars.return_value=NS(all=lambda:[NS(id=oid,status="completed")])
+    data=NS(version=3,text="Work verified",evidence_items=[NS(order_id=oid if valid else uuid4(),observation="Synthetic observation")])
+    if not valid:
+        with pytest.raises(HTTPException) as exc:
+            await service.operate(db,g.id,data,actor,"propose")
+        assert exc.value.status_code==422
+        db.add.assert_not_called()
+    else:
+        await service.operate(db,g.id,data,actor,"propose")
+        r=db.add.call_args.args[0]
+        assert r.evidence["observations"][0]["order_id"]==str(oid)
+        assert r.evidence["observations"][0]["recorded_by"]==str(actor.user_id)
+        db.scalar.return_value=r
+        g.status="in_progress"
+        new_id=uuid4()
+        db.scalars.return_value=NS(all=lambda:[NS(id=oid,status="completed"),NS(id=new_id,status="completed")])
+        await service.operate(db,g.id,NS(version=g.version,text="Second repair",evidence_items=[NS(order_id=new_id,observation="New observation")]),actor,"propose")
+        assert r.evidence["revisions"][0]["evidence"]["observations"][0]["observation"]=="Synthetic observation"
+        assert r.evidence["observations"][0]["order_id"]==str(new_id)
