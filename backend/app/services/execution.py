@@ -132,3 +132,5 @@ async def notify(db,event):
 
 HANDLERS={name:notify for name in ('execution.assigned','execution.started','execution.order_created','execution.order_updated','execution.sla_alert')}
 HANDLERS.update({name:notify for name in ('lifecycle.clarification_requested','lifecycle.clarification_answered')})
+
+HANDLERS.update({name:notify for name in ('lifecycle.resolution_proposed','lifecycle.resolved','lifecycle.closed','lifecycle.disputed','lifecycle.reopened')})
