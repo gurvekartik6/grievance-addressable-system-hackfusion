@@ -1,4 +1,19 @@
 const catalog: Record<string,[string,string]> = {
+"Operations":["संचालन","कार्यसंचालन"],
+"Speak your complaint":["अपनी शिकायत बोलें","तुमची तक्रार बोला"],
+"Stop recording":["रिकॉर्डिंग रोकें","ध्वनिमुद्रण थांबवा"],
+"Review the transcript before saving.":["सहेजने से पहले लिप्यंतरण जाँचें।","जतन करण्यापूर्वी मजकूर तपासा."],
+"Voice recognition unavailable. Type your complaint instead.":["आवाज़ पहचान उपलब्ध नहीं है। अपनी शिकायत टाइप करें।","आवाज ओळख उपलब्ध नाही. तक्रार टाइप करा."],
+"Voice recognition is unavailable in this browser. Text entry is available.":["इस ब्राउज़र में आवाज़ पहचान उपलब्ध नहीं है। लिखित शिकायत उपलब्ध है।","या ब्राउझरमध्ये आवाज ओळख उपलब्ध नाही. मजकूर लिहू शकता."],
+"Optional voice entry. Review and edit the transcript before confirmation.":["वैकल्पिक आवाज़ इनपुट। पुष्टि से पहले लिखित रूप की समीक्षा करें।","ऐच्छिक आवाज इनपुट. पुष्टीपूर्वी मजकूर तपासा व संपादित करा."],
+"Voice recognition may send audio to your browser speech service. Use fictional demonstration information only. Continue?":["आवाज़ पहचान ब्राउज़र की सेवा को ऑडियो भेज सकती है। केवल काल्पनिक डेमो जानकारी का उपयोग करें। जारी रखें?","आवाज ओळख ब्राउझरच्या सेवेकडे ऑडिओ पाठवू शकते. फक्त काल्पनिक डेमो माहिती वापरा. पुढे जायचे?"],
+"Describe issue":["समस्या बताएँ","समस्या सांगा"],
+"Review details":["विवरण जाँचें","तपशील तपासा"],
+"Registration complete":["पंजीकरण पूर्ण","नोंदणी पूर्ण"],
+"Grievance registered":["शिकायत दर्ज हुई","तक्रार नोंदवली"],
+"Track your complaint":["अपनी शिकायत की स्थिति देखें","तुमच्या तक्रारीची स्थिती पहा"],
+"Workspace overview":["कार्यक्षेत्र अवलोकन","कार्यक्षेत्र आढावा"],
+
 'Overview':['अवलोकन','आढावा'],'Register':['पंजीकरण','नोंदणी'],'Tracking':['स्थिति देखें','स्थिती पहा'],'Profile':['प्रोफ़ाइल','प्रोफाइल'],
 'Reviews':['समीक्षा','पुनरावलोकन'],'Lifecycle':['शिकायत जीवनचक्र','तक्रार जीवनचक्र'],'Execution':['कार्यवाही','कार्यवाही'],'Coordination':['समन्वय','समन्वय'],'Analytics':['विश्लेषण','विश्लेषण'],'Simulation':['अनुकरण','अनुकरण'],'Recovery':['पुनर्प्राप्ति','पुनर्प्राप्ती'],'Workspace menu':['कार्यक्षेत्र मेनू','कार्यक्षेत्र मेनू'],'Action completed successfully.':['कार्य सफलतापूर्वक पूरा हुआ।','कार्य यशस्वीरीत्या पूर्ण झाले.'],
 
