@@ -1,10 +1,104 @@
+"""Authorized local case preview and opt-in synthetic Gemini demonstration."""
+import asyncio
+from time import monotonic
 from uuid import UUID
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException, Response
+from pydantic import BaseModel, ConfigDict, Field, StrictBool
 from backend.app.core.auth import principal
 from backend.app.infrastructure.database.session import get_db_session
 from backend.app.agents.orchestration import preview_case
+from backend.app.agents.gemini import Gemini
+from backend.app.agents.pipeline import run_synthetic
+from backend.app.models.registry import Grievance, GrievanceCategory
 from scripts.data_validation.loader import load_all_datasets
+
 router=APIRouter()
+_gate=asyncio.Lock()
+_last_started=float('-inf')
+
+
+def require_demo_access(actor):
+    if not actor.user_id or not (actor.allows('intelligence:admin') or any(code=='review:decide' for code,_ in actor.grants)):
+        raise HTTPException(403,'Officer or administrator permission required')
+
+
+def eligible_rows(datasets):
+    allowed={r['category_id'] for r in datasets['grievance_category_master.csv'] if r['sensitive']==r['identity_hiding']=='FALSE'}
+    return [r for r in datasets['mock_grievance_history.csv'] if r['data_origin']=='SYNTHETIC_DEMO'
+        and r['sensitive']==r['identity_hiding']=='FALSE' and r['category_id'] in allowed]
+
+
+def matching_source(grievance, category, datasets):
+    if grievance.is_sensitive or grievance.identity_hidden or category.sensitive or category.identity_hiding:
+        return None
+    return next((r['grievance_id'] for r in eligible_rows(datasets)
+        if r['complaint_text']==grievance.description and r['category_id']==category.source_category_id),None)
+
+
+class DemoRequest(BaseModel):
+    model_config=ConfigDict(extra='forbid')
+    source_id:str=Field(min_length=1,max_length=100)
+    consent:StrictBool
+
+
+class CaseDemoRequest(BaseModel):
+    model_config=ConfigDict(extra='forbid')
+    consent:StrictBool
+
+
+async def provider_demo(db,datasets,source,consent):
+    global _last_started
+    if consent is not True:
+        raise HTTPException(422,'Explicit consent required')
+    if source not in {r['grievance_id'] for r in eligible_rows(datasets)}:
+        raise HTTPException(404,'Synthetic example unavailable')
+    # Bound requests per worker; never queue additional provider calls while busy.
+    if _gate.locked() or monotonic()-_last_started<10:
+        raise HTTPException(429,'Demo busy; retry later')
+    async with _gate:
+        _last_started=monotonic()
+        try:
+            return await run_synthetic(db,Gemini(),datasets,source,external_processing_allowed=True)
+        except Exception:
+            raise HTTPException(503,'Synthetic provider assessment unavailable') from None
+
+
 @router.get('/officer/grievances/{case_id}/intelligence')
 async def preview(case_id:UUID, actor=Depends(principal), db=Depends(get_db_session)):
-    return await preview_case(db,actor,case_id,load_all_datasets())
+    datasets=load_all_datasets()
+    result=await preview_case(db,actor,case_id,datasets)
+    g=await db.get(Grievance,case_id)
+    c=await db.get(GrievanceCategory,g.category_id)
+    result['gemini_demo_eligible']=matching_source(g,c,datasets) is not None
+    return result
+
+
+@router.get('/intelligence/synthetic-examples')
+async def examples(actor=Depends(principal)):
+    require_demo_access(actor)
+    datasets=load_all_datasets()
+    # No identities or real citizen data. Use a bounded sample for the UI.
+    return [{'source_id':r['grievance_id'],'category_id':r['category_id'],'description':r['complaint_text']}
+            for r in eligible_rows(datasets)[:30]]
+
+
+@router.post('/intelligence/synthetic-demo')
+async def synthetic_demo(data:DemoRequest,response:Response,actor=Depends(principal),db=Depends(get_db_session)):
+    require_demo_access(actor)
+    result=await provider_demo(db,load_all_datasets(),data.source_id,data.consent)
+    response.headers['Cache-Control']='no-store'
+    return result
+
+
+@router.post('/officer/grievances/{case_id}/gemini-advisory')
+async def case_demo(case_id:UUID,data:CaseDemoRequest,response:Response,actor=Depends(principal),db=Depends(get_db_session)):
+    datasets=load_all_datasets()
+    preview_result=await preview_case(db,actor,case_id,datasets)
+    g=await db.get(Grievance,case_id)
+    c=await db.get(GrievanceCategory,g.category_id)
+    source=matching_source(g,c,datasets)
+    if source is None:
+        raise HTTPException(403,'External assessment restricted to matching nonprotected synthetic examples')
+    result=await provider_demo(db,datasets,source,data.consent)
+    response.headers['Cache-Control']='no-store'
+    return {**result,'case_version':preview_result['version'],'case_id':str(case_id)}

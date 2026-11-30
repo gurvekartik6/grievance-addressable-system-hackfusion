@@ -1,11 +1,12 @@
 'use client';
 import {useState} from 'react';
 import {request,ApiError} from '../lib/api';
+import {tr} from '../lib/i18n';
 
 type Portal='officer'|'department'|'admin';
 type Invitation={invitation:string;portal:Portal;expires_at:string};
 
-export default function StaffInvitations({token,logout}:{token:string;logout:()=>void}){
+export default function StaffInvitations({token,lang,logout}:{token:string;lang:string;logout:()=>void}){
  const [portal,P]=useState<Portal>('officer'),[hours,H]=useState(24),[issued,I]=useState<Invitation|null>(null),[busy,B]=useState(false),[message,M]=useState('');
  async function generate(){
   B(true);I(null);M('');
@@ -13,7 +14,7 @@ export default function StaffInvitations({token,logout}:{token:string;logout:()=
   catch(e){if(e instanceof ApiError&&e.status===401)logout();M(e instanceof Error?e.message:'Unable to generate invitation.');}
   finally{B(false);}
  }
- return <section><h2>Staff invitations</h2><p>Generate a single-use, role-specific invitation for a trusted staff member. Share it privately; the code is displayed only once.</p>
- <form onSubmit={e=>{e.preventDefault();void generate()}}><label>Staff role<select value={portal} onChange={e=>P(e.target.value as Portal)}><option value="officer">Grievance officer</option><option value="department">Department officer</option><option value="admin">Administrator</option></select></label><label>Expires in hours<input type="number" min={1} max={72} required value={hours} onChange={e=>H(Number(e.target.value))}/></label><button disabled={busy}>Generate invitation</button></form>
- <p role="status">{busy?'Generating…':message}</p>{issued&&<div><label>Generated invitation code<input readOnly autoComplete="off" value={issued.invitation}/></label><p>Role: {issued.portal} · Expires: {new Date(issued.expires_at).toLocaleString()}</p><button onClick={async()=>{try{await navigator.clipboard.writeText(issued.invitation);M('Code copied. Share privately.')}catch{M('Copy the code from the field.')}}}>Copy invitation</button><button onClick={()=>{I(null);M('Code hidden.')}}>Hide code</button></div>}</section>
+ return <section><h2>{tr(lang,"Staff invitations")}</h2><p>{tr(lang,"Generate a single-use, role-specific invitation for a trusted staff member. Share it privately; the code is displayed only once.")}</p>
+ <form onSubmit={e=>{e.preventDefault();void generate()}}><label>{tr(lang,"Staff role")}<select value={portal} onChange={e=>P(e.target.value as Portal)}><option value="officer">{tr(lang,"Grievance officer")}</option><option value="department">{tr(lang,"Department officer")}</option><option value="admin">{tr(lang,"Administrator")}</option></select></label><label>{tr(lang,"Expires in hours")}<input type="number" min={1} max={72} required value={hours} onChange={e=>H(Number(e.target.value))}/></label><button disabled={busy}>{tr(lang,"Generate invitation")}</button></form>
+ <p role="status">{busy?tr(lang,'Generating…'):tr(lang,message)}</p>{issued&&<div><label>{tr(lang,"Generated invitation code")}<input readOnly autoComplete="off" value={issued.invitation}/></label><p>{tr(lang,'Role')}: {tr(lang,issued.portal==='officer'?'Grievance officer':issued.portal==='department'?'Department officer':'Administrator')} · {tr(lang,'Expires')}: {new Date(issued.expires_at).toLocaleString(lang)}</p><button onClick={async()=>{try{await navigator.clipboard.writeText(issued.invitation);M('Code copied. Share privately.')}catch{M('Copy the code from the field.')}}}>{tr(lang,"Copy invitation")}</button><button onClick={()=>{I(null);M('Code hidden.')}}>{tr(lang,"Hide code")}</button></div>}</section>
 }

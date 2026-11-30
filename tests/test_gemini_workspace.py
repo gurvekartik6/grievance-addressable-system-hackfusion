@@ -1,0 +1,51 @@
+import asyncio
+from types import SimpleNamespace as NS
+from unittest.mock import AsyncMock, Mock
+import pytest
+from fastapi import HTTPException
+from backend.app.api.v1.endpoints import intelligence
+from scripts.data_validation.loader import load_all_datasets
+
+
+def test_matching_source_only_for_exact_nonprotected_dataset_text():
+    datasets=load_all_datasets()
+    row=intelligence.eligible_rows(datasets)[0]
+    g=NS(description=row['complaint_text'],is_sensitive=False,identity_hidden=False)
+    c=NS(source_category_id=row['category_id'],sensitive=False,identity_hiding=False)
+    assert intelligence.matching_source(g,c,datasets)
+    g.description+=' altered'
+    assert intelligence.matching_source(g,c,datasets) is None
+    g.description=row['complaint_text']
+    g.is_sensitive=True
+    assert intelligence.matching_source(g,c,datasets) is None
+
+
+def test_consent_and_source_checked_before_provider(monkeypatch):
+    provider=Mock()
+    monkeypatch.setattr(intelligence,'Gemini',provider)
+    datasets=load_all_datasets()
+    source=intelligence.eligible_rows(datasets)[0]['grievance_id']
+    for invalid,consent in ((source,False),('unapproved',True)):
+        with pytest.raises(HTTPException):
+            asyncio.run(intelligence.provider_demo(None,datasets,invalid,consent))
+    provider.assert_not_called()
+
+
+def test_authorized_demo_calls_existing_pipeline(monkeypatch):
+    datasets=load_all_datasets()
+    source=intelligence.eligible_rows(datasets)[0]['grievance_id']
+    provider=Mock()
+    pipeline=AsyncMock(return_value={'execution_authorized':False})
+    monkeypatch.setattr(intelligence,'Gemini',lambda:provider)
+    monkeypatch.setattr(intelligence,'run_synthetic',pipeline)
+    monkeypatch.setattr(intelligence,'_last_started',float('-inf'))
+    assert asyncio.run(intelligence.provider_demo(None,datasets,source,True))=={'execution_authorized':False}
+    pipeline.assert_awaited_once_with(None,provider,datasets,source,external_processing_allowed=True)
+
+
+def test_demo_access_requires_staff():
+    from backend.app.core.auth import Principal
+    from uuid import uuid4
+    with pytest.raises(HTTPException):
+        intelligence.require_demo_access(Principal(frozenset({('citizen:self',None)}),uuid4()))
+    intelligence.require_demo_access(Principal(frozenset({('review:decide',uuid4())}),uuid4()))
