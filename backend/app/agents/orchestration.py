@@ -4,7 +4,7 @@ from hashlib import sha256
 import json
 from fastapi import HTTPException
 from sqlalchemy import select
-from backend.app.models.registry import Grievance, GrievanceCategory, GrievanceDepartment, WorkflowExecution
+from backend.app.models.registry import Grievance, GrievanceCategory, GrievanceDepartment, WorkflowExecution, WorkflowStep
 from backend.app.services.governance import active_policy
 from backend.app.domain.policy import evaluate
 from backend.app.agents.retrieval import retrieve
@@ -24,6 +24,17 @@ def verify_refs(refs, rows, category):
     return [r for r in refs if allowed.get(r['source_reference']) == r['content_hash'] and r['source_reference'] in allowed]
 
 
+def workflow_metadata(saved, steps):
+    """Project recorded metadata, excluding raw inputs, outputs and errors."""
+    if saved is None:
+        return None
+    return {'type':saved.workflow_type,'status':saved.status,'started_at':saved.started_at,
+            'completed_at':saved.completed_at,'steps':[
+                {'key':step.step_key,'type':step.step_type,'status':step.status,
+                 'attempts':step.attempt_count,'started_at':step.started_at,'completed_at':step.completed_at}
+                for step in steps]}
+
+
 async def preview_case(db, actor, case_id, datasets):
     g = await db.get(Grievance, case_id)
     if actor.user_id is None: raise HTTPException(403,'Review permission required')
@@ -39,11 +50,13 @@ async def preview_case(db, actor, case_id, datasets):
     except ValueError: raise HTTPException(409,'Unsupported policy') from None
     rows = datasets['mock_grievance_history.csv']
     refs = [] if protected else retrieve(g.description,rows,c.source_category_id)
-    saved=await db.scalar(select(WorkflowExecution).where(WorkflowExecution.subject_id==g.id,WorkflowExecution.workflow_type=='intake_advisory').order_by(WorkflowExecution.created_at.desc()).limit(1))
+    saved=await db.scalar(select(WorkflowExecution).where(WorkflowExecution.subject_id==g.id,WorkflowExecution.subject_type=='grievance',WorkflowExecution.workflow_type=='intake_advisory').order_by(WorkflowExecution.created_at.desc()).limit(1))
+    steps=[] if saved is None or protected else (await db.scalars(select(WorkflowStep).where(WorkflowStep.workflow_execution_id==saved.id).order_by(WorkflowStep.started_at,WorkflowStep.id).limit(50))).all()
+    execution=workflow_metadata(saved,steps) if not protected else None
     analysis=None
     if saved and not protected and saved.checkpoint:
         analysis={k:saved.checkpoint.get(k) for k in ('outcome','evidence','warning','execution_authorized','policy_version','version')}
-    return {'case_summary':{'reference':g.public_reference,'description':g.description,'category':c.name,'locality':g.locality_code,'language':g.language,'status':g.status},'workflow_analysis':analysis,'case_id':str(g.id),'version':g.version,'policy_id':str(p.id),'policy_version':p.version,'outcome':decision['outcome'],'sla':risk(g.due_at,datetime.now(timezone.utc)),'missing_fields':[k for k,v in [('description',g.description),('locality',g.locality_code)] if not v or not v.strip()],'evidence':[{'source_reference':r.source_id,'content_hash':r.content_hash,'lexical_score':r.score} for r in refs],'duplicate_candidates':[r.source_id for r in refs if r.score>=.5],'verification':'historical references only; current conditions unverified'}
+    return {'case_summary':{'reference':g.public_reference,'description':g.description,'category':c.name,'locality':g.locality_code,'language':g.language,'status':g.status},'workflow_analysis':analysis,'workflow_execution':execution,'protected':protected,'case_id':str(g.id),'version':g.version,'policy_id':str(p.id),'policy_version':p.version,'outcome':decision['outcome'],'sla':risk(g.due_at,datetime.now(timezone.utc)),'missing_fields':[k for k,v in [('description',g.description),('locality',g.locality_code)] if not v or not v.strip()],'evidence':[{'source_reference':r.source_id,'content_hash':r.content_hash,'lexical_score':r.score} for r in refs],'duplicate_candidates':[r.source_id for r in refs if r.score>=.5],'verification':'historical references only; current conditions unverified'}
 
 
 # Provisional synthetic candidate threshold; not a confirmed duplicate decision.

@@ -23,3 +23,14 @@ def test_trace_disabled(monkeypatch):
     with trace_step('risk'): pass
     with pytest.raises(ValueError):
         with trace_step('raw text'): pass
+
+
+def test_workflow_metadata_excludes_payloads():
+    from types import SimpleNamespace as NS
+    from backend.app.agents.orchestration import workflow_metadata
+    assert workflow_metadata(None, []) is None
+    run=NS(workflow_type='intake_advisory',status='completed',started_at=None,completed_at=None,checkpoint={'secret':'private'})
+    step=NS(step_key='advisory',step_type='langgraph',status='completed',attempt_count=1,started_at=None,completed_at=None,input_summary={'secret':'private'},error_summary='private')
+    result=workflow_metadata(run,[step])
+    assert result['steps'][0]['attempts']==1
+    assert 'private' not in repr(result)
