@@ -3,11 +3,15 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from backend.app.core.auth import require
+from backend.app.core.auth import Principal, principal
 from backend.app.infrastructure.database.session import get_db_session
 from backend.app.models.registry import GrievanceCategory
 
-router = APIRouter(dependencies=[Depends(require('category:read'))])
+async def catalog_access(actor: Principal = Depends(principal)):
+    if not (actor.allows('category:read') or actor.allows('citizen:self')):
+        raise HTTPException(403, 'Permission denied')
+
+router = APIRouter(dependencies=[Depends(catalog_access)])
 
 class CategoryResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
