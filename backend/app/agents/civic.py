@@ -6,7 +6,7 @@ import json
 import math
 from statistics import median
 
-VERSION = 'm07-baseline-1'
+VERSION = 'm10-evidence-2'
 MIN_GROUP = 5
 
 def eligible(rows):
@@ -37,11 +37,30 @@ def report(rows):
             recurrence_candidate=len(weeks)>=3, hypothesis='Repeated reporting may indicate a recurring issue; separate incidents or reporting bias are alternatives',
             evidence_hash=digest(sorted(r['grievance_id'] for r in records)), human_status='unreviewed'))
         edges.append(dict(source='area:'+area,target='category:'+category,relationship='AGGREGATED_REPORTS',origin='imported_source', count=len(records),evidence_hash=clusters[-1]['evidence_hash']))
+    root_causes, anomalies = [], []
+    for cluster in clusters:
+        records=groups[(cluster['area'],cluster['category'])]
+        departments=Counter(r['department_id'] for r in records)
+        for department,count in sorted(departments.items()):
+            if count>=MIN_GROUP:
+                edges.append(dict(source='area:'+cluster['area']+'|category:'+cluster['category'],target='department:'+department,relationship='REPORTED_ROUTING',origin='imported_source',count=count,evidence_hash=digest(sorted(r['grievance_id'] for r in records if r['department_id']==department))))
+        if cluster['recurrence_candidate']:
+            root_causes.append(dict(area=cluster['area'],category=cluster['category'],count=cluster['count'],hypothesis='Recurring service issue candidate',alternatives=['Separate incidents','Reporting bias','Repeated reporting'],evidence_hash=cluster['evidence_hash'],human_status='unreviewed',causal_claim=False))
+        weeks=Counter(day(r['submission_date'])-timedelta(days=day(r['submission_date']).weekday()) for r in records)
+        first,last=min(weeks),max(weeks)
+        # Exclude partial boundary weeks; require four complete baseline weeks.
+        for offset in range(5,(last-first).days//7):
+            current=first+timedelta(weeks=offset)
+            baseline=[weeks[current-timedelta(weeks=i)] for i in range(1,5)]
+            typical=median(baseline)
+            count=weeks[current]
+            if count>=MIN_GROUP and count>=max(2*typical,typical+3):
+                anomalies.append(dict(area=cluster['area'],category=cluster['category'],week=current.isoformat(),count=count,baseline_median=typical,method='four_week_median_spike',evidence_hash=digest([cluster['evidence_hash'],current,baseline,count]),human_status='unreviewed',approval='required'))
     recommendations=[dict(action='review recurring reports',area=c['area'],category=c['category'],approval='required') for c in clusters if c['recurrence_candidate']]
-    return dict(model=VERSION, provenance='SYNTHETIC_DEMO', hotspots=sorted(clusters,key=lambda c:-c['count']), graph=edges,
+    return dict(model=VERSION, provenance='SYNTHETIC_DEMO', hotspots=sorted(clusters,key=lambda c:-c['count']), graph=edges,root_cause_candidates=root_causes,anomaly_candidates=anomalies,
         historical_unresolved_workload={k:v for k,v in sorted(workload.items()) if v>=MIN_GROUP}, recommendations=recommendations,
         forecast_status='unavailable', missing_forecast_data=['verified asset identifiers','maintenance and inspection time series'], budget_status='unavailable',
-        limitations=['Not current workload or verified incidents','Counts are not population-adjusted','Small groups suppressed','No causal or probability inference'])
+        limitations=['Not current workload or verified incidents','Counts are not population-adjusted','Small groups suppressed','No causal or probability inference','Anomalies are heuristic historical candidates, not verified incidents'])
 
 def sla_signal(due, now, estimated_remaining_hours):
     if due is None or due.utcoffset() is None or now.utcoffset() is None:
