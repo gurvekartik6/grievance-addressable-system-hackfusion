@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 from uuid import uuid4
 from fastapi import HTTPException
 from sqlalchemy import select
-from backend.app.models.registry import Citizen, ResolutionRecord, CitizenDispute, WorkOrder
+from backend.app.models.registry import Citizen, ResolutionRecord, CitizenDispute, WorkOrder, Assignment
 from backend.app.services.governance import context, active_policy, transition, authorize
 from backend.app.services.execution import approved, authorize as execution_authorize
 from backend.app.domain.policy import evaluate
@@ -34,10 +34,22 @@ async def operate(db, gid, data, actor, action):
         if action == "propose":
             await approved(db,g,c,d)
             orders = (await db.scalars(select(WorkOrder).where(WorkOrder.grievance_id==gid))).all()
-            if not orders or any(o.status!="completed" for o in orders) or r or not data.text.strip():
+            if not orders or any(o.status!="completed" for o in orders) or not data.text.strip():
                 conflict()
-            r = ResolutionRecord(id=uuid4(),grievance_id=gid,resolved_by_user_id=actor.user_id,resolution_summary=data.text.strip(),resolved_at=datetime.now(timezone.utc),citizen_confirmed=False,evidence={"policy_id":str(p.id),"policy_version":p.version,"order_ids":[str(o.id) for o in orders]})
-            db.add(r)
+            if r:
+                previous=r.evidence or {}
+                old_ids=set(previous.get("order_ids",[]))
+                if not old_ids or not any(str(o.id) not in old_ids for o in orders):
+                    conflict()
+                history=[*previous.get("revisions",[]),{"summary":r.resolution_summary,"proposer":str(r.resolved_by_user_id),"resolved_at":r.resolved_at.isoformat(),"evidence":{k:v for k,v in previous.items() if k!="revisions"}}]
+                r.resolution_summary=data.text.strip()
+                r.resolved_by_user_id=actor.user_id
+                r.resolved_at=datetime.now(timezone.utc)
+                r.citizen_confirmed=False
+                r.evidence={"policy_id":str(p.id),"policy_version":p.version,"order_ids":[str(o.id) for o in orders],"revisions":history}
+            else:
+                r = ResolutionRecord(id=uuid4(),grievance_id=gid,resolved_by_user_id=actor.user_id,resolution_summary=data.text.strip(),resolved_at=datetime.now(timezone.utc),citizen_confirmed=False,evidence={"policy_id":str(p.id),"policy_version":p.version,"order_ids":[str(o.id) for o in orders]})
+                db.add(r)
             target="resolution_proposed"
         else:
             if not r:
@@ -48,6 +60,7 @@ async def operate(db, gid, data, actor, action):
                 if r.evidence.get("policy_id")!=str(p.id) or r.evidence.get("policy_version")!=p.version:
                     conflict()
                 r.resolved_at=datetime.now(timezone.utc)
+                r.evidence={**r.evidence,"approved_by":str(actor.user_id)}
                 target="resolved"
             elif action == "accept":
                 r.citizen_confirmed=True
@@ -77,7 +90,7 @@ async def review_dispute(db,gid,data,actor):
         if not r or len(disputes)!=1 or disputes[0].resolution_summary_id!=r.id:
             conflict()
         dispute=disputes[0]
-        if actor.user_id in (r.resolved_by_user_id,dispute.submitted_by_user_id):
+        if actor.user_id in (r.resolved_by_user_id,dispute.submitted_by_user_id) or str(actor.user_id)==(r.evidence or {}).get("approved_by"):
             raise HTTPException(403,"Independent dispute reviewer required")
         if data.outcome not in ("reopen","uphold") or not data.text.strip():
             raise HTTPException(422,"Review outcome and reason required")
@@ -87,6 +100,12 @@ async def review_dispute(db,gid,data,actor):
         dispute.reviewed_at=datetime.now(timezone.utc)
         # Preserve the original resolution and decision rationale in restricted evidence.
         r.evidence={**(r.evidence or {}),"dispute_reviews":[*(r.evidence or {}).get("dispute_reviews",[]),{"dispute_id":str(dispute.id),"outcome":data.outcome,"reason":data.text.strip(),"reviewer":str(actor.user_id),"policy_id":str(p.id),"policy_version":p.version}]}
+        if data.outcome=="reopen":
+            assignments=(await db.scalars(select(Assignment).where(Assignment.grievance_id==gid,Assignment.status=="assigned"))).all()
+            for assignment in assignments:
+                assignment.status="completed"
+                assignment.completed_at=datetime.now(timezone.utc)
+                assignment.version+=1
         target="reopened" if data.outcome=="reopen" else "resolved"
         transition(db,g,target,actor,p,"lifecycle."+target)
         return {"status":target,"version":g.version,"dispute_id":str(dispute.id)}
