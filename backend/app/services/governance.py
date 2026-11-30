@@ -34,7 +34,7 @@ async def open_review(db, grievance_id, version, actor):
     async with db.begin():
         g,c,d=await context(db,grievance_id)
         authorize(actor,d,bool(g.is_sensitive or g.identity_hidden or c.sensitive or c.identity_hiding))
-        if g.status!='triage' or g.version!=version: raise HTTPException(409,'Case state or version conflict')
+        if g.status not in ('triage','reopened') or g.version!=version: raise HTTPException(409,'Case state or version conflict')
         p=await active_policy(db,c.id)
         try: result=evaluate(p.rules,g,c)
         except ValueError as e: raise HTTPException(409,str(e)) from e
