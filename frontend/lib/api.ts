@@ -1,4 +1,4 @@
-export class ApiError extends Error { constructor(public status:number){super(status===409?'State changed. Reload the record before retrying.':`Request failed (${status}).`)} }
+export class ApiError extends Error { constructor(public status:number){super(({401:'Your session expired. Sign in again.',403:'Your account does not have permission for this action.',404:'This record is unavailable.',409:'State changed. Reload the record before retrying.',422:'Check the required fields and try again.',429:'Too many requests. Try again shortly.'} as Record<number,string>)[status]||(status>=500?'Service temporarily unavailable. Try again later.':`Request failed (${status}).`))} }
 export async function request<T>(token:string,path:string,method='GET',body?:unknown,key?:string):Promise<T>{
  if(!path.startsWith('/')||path.startsWith('//')||path.includes('\\'))throw new Error('Invalid API path');
  const base=process.env.NEXT_PUBLIC_API_BASE || 'http://localhost:8000/api/v1';
