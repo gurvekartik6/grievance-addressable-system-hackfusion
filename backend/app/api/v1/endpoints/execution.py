@@ -28,3 +28,23 @@ async def create(gid:UUID,data:Order,actor=Depends(principal),db=Depends(get_db_
 @router.patch('/{gid}/work-orders/{oid}')
 async def update(gid:UUID,oid:UUID,data:Update,actor=Depends(principal),db=Depends(get_db_session)):
     return await execution.update_order(db,gid,oid,data,actor)
+
+
+class SupportDepartment(Version):
+    department_id:UUID
+
+class OfficerDesignation(Version):
+    assignee_user_id:UUID
+    reason:str=Field(min_length=1,max_length=1000)
+
+@router.post('/{gid}/support-departments')
+async def support(gid:UUID,data:SupportDepartment,actor=Depends(principal),db=Depends(get_db_session)):
+    return await execution.coordinate(db,gid,data,actor)
+
+@router.post('/{gid}/assignment/designate')
+async def designate(gid:UUID,data:OfficerDesignation,actor=Depends(principal),db=Depends(get_db_session)):
+    return await execution.designate(db,gid,data,actor)
+
+@router.post('/{gid}/assignment/acknowledge')
+async def acknowledge(gid:UUID,data:Version,actor=Depends(principal),db=Depends(get_db_session)):
+    return await execution.acknowledge(db,gid,data.version,actor)
