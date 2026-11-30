@@ -22,8 +22,16 @@ class ResolutionAction(BaseModel):
     version:int=Field(ge=1)
     text:str=Field(default='',max_length=4000)
 
+class EvidenceObservation(BaseModel):
+    model_config=ConfigDict(extra='forbid')
+    order_id:UUID
+    observation:str=Field(min_length=1,max_length=1000)
+
+class ResolutionProposal(ResolutionAction):
+    evidence_items:list[EvidenceObservation]=Field(default_factory=list,max_length=20)
+
 @router.post('/officer/grievances/{gid}/resolution/propose')
-async def propose_resolution(gid:UUID,data:ResolutionAction,actor=Depends(principal),db=Depends(get_db_session)):
+async def propose_resolution(gid:UUID,data:ResolutionProposal,actor=Depends(principal),db=Depends(get_db_session)):
     return await operate(db,gid,data,actor,'propose')
 
 @router.post('/officer/grievances/{gid}/resolution/approve')
@@ -73,4 +81,4 @@ async def officer_lifecycle(gid:UUID,actor=Depends(principal),db=Depends(get_db_
         authorize(actor,d,bool(g.is_sensitive or g.identity_hidden or c.sensitive or c.identity_hiding))
         r=await db.scalar(select(ResolutionRecord).where(ResolutionRecord.grievance_id==gid))
         dispute=await db.scalar(select(CitizenDispute).where(CitizenDispute.grievance_id==gid,CitizenDispute.status=='submitted').limit(1))
-        return {'status':g.status,'version':g.version,'resolution':r.resolution_summary if r else None,'dispute':dispute.dispute_reason if dispute else None}
+        return {'status':g.status,'version':g.version,'resolution':r.resolution_summary if r else None,'dispute':dispute.dispute_reason if dispute else None,'observations':(r.evidence or {}).get('observations',[]) if r else []}
