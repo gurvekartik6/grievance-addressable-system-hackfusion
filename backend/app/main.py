@@ -37,7 +37,21 @@ async def lifespan(app: FastAPI):
         settings.app_version,
     )
 
-    yield
+    # Reuse the web service for the durable local worker on free-tier hosting.
+    import asyncio
+    from contextlib import suppress
+    from backend.app.infrastructure.database.session import AsyncSessionFactory
+    worker = None
+    if settings.environment == 'production' and AsyncSessionFactory is not None:
+        from scripts.execution_worker import run
+        worker = asyncio.create_task(run())
+    try:
+        yield
+    finally:
+        if worker is not None:
+            worker.cancel()
+            with suppress(asyncio.CancelledError):
+                await worker
 
     logger.info("Shutting down application resources")
 
