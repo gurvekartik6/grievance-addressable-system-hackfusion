@@ -12,7 +12,7 @@ export async function beginLogin(){
  const redirect=location.origin+'/';
  trustedEndpoint(endpoint!);trustedEndpoint(issuer!);
  sessionStorage.setItem(storage,JSON.stringify({verifier,state,redirect,created:Date.now()}));
- url.search=new URLSearchParams({client_id:client!,audience:audience!,response_type:'code',scope:process.env.NEXT_PUBLIC_OIDC_SCOPE||'openid',redirect_uri:redirect,state,code_challenge:await challenge(verifier),code_challenge_method:'S256'}).toString();
+ url.search=new URLSearchParams({client_id:client!,audience:audience!,response_type:'code',prompt:'login',scope:process.env.NEXT_PUBLIC_OIDC_SCOPE||'openid',redirect_uri:redirect,state,code_challenge:await challenge(verifier),code_challenge_method:'S256'}).toString();
  location.assign(url.toString());
 }
 export async function finishLogin():Promise<string|null>{
