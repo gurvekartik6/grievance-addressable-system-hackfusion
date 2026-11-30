@@ -193,3 +193,28 @@ async def acknowledge(db,gid,version,actor):
         return {'version':g.version}
 
 HANDLERS.update({name:notify for name in ('execution.support_confirmed','execution.officer_designated','execution.assignment_acknowledged')})
+
+
+async def escalate_dependency(db,gid,oid,data,actor):
+    """Escalate an overdue prerequisite without changing execution authorization."""
+    async with db.begin():
+        g,c,d=await context(db,gid)
+        authorize(actor,d,g,c)
+        if g.status not in ('assigned','in_progress') or g.version!=data.version: deny()
+        p=await approved(db,g,c,d)
+        o=await db.scalar(select(WorkOrder).where(WorkOrder.id==oid,WorkOrder.grievance_id==gid))
+        if not o or o.status=='completed': deny('Open work order required')
+        authorize(actor,o.department_id,g,c)
+        now=datetime.now(timezone.utc)
+        blocked=(await db.scalars(select(WorkOrder).join(WorkOrderDependency,WorkOrderDependency.depends_on_work_order_id==WorkOrder.id).where(WorkOrderDependency.work_order_id==oid,WorkOrder.grievance_id==gid,WorkOrder.status!='completed',WorkOrder.due_at<=now))).all()
+        if not blocked: deny('No overdue prerequisite')
+        for prerequisite in blocked:
+            authorize(actor,prerequisite.department_id,g,c)
+        previous=(await db.scalars(select(OutboxEvent).where(OutboxEvent.aggregate_id==gid,OutboxEvent.event_type=='execution.dependency_escalated'))).all()
+        already={event.payload.get('order_id') for event in previous}
+        if str(oid) in already: deny('Dependency escalation already recorded')
+        g.version+=1
+        record(db,g,actor,p,'execution.dependency_escalated',{'order_id':str(oid),'prerequisite_ids':[str(item.id) for item in blocked],'version':g.version})
+        return {'version':g.version,'escalated':True}
+
+HANDLERS['execution.dependency_escalated']=notify
