@@ -4,7 +4,7 @@ from hashlib import sha256
 import json
 from fastapi import HTTPException
 from sqlalchemy import select
-from backend.app.models.registry import Grievance, GrievanceCategory, GrievanceDepartment
+from backend.app.models.registry import Grievance, GrievanceCategory, GrievanceDepartment, WorkflowExecution
 from backend.app.services.governance import active_policy
 from backend.app.domain.policy import evaluate
 from backend.app.agents.retrieval import retrieve
@@ -39,7 +39,11 @@ async def preview_case(db, actor, case_id, datasets):
     except ValueError: raise HTTPException(409,'Unsupported policy') from None
     rows = datasets['mock_grievance_history.csv']
     refs = [] if protected else retrieve(g.description,rows,c.source_category_id)
-    return {'case_id':str(g.id),'version':g.version,'policy_id':str(p.id),'policy_version':p.version,'outcome':decision['outcome'],'sla':risk(g.due_at,datetime.now(timezone.utc)),'missing_fields':[k for k,v in [('description',g.description),('locality',g.locality_code)] if not v or not v.strip()],'evidence':[{'source_reference':r.source_id,'content_hash':r.content_hash,'lexical_score':r.score} for r in refs],'duplicate_candidates':[r.source_id for r in refs if r.score>=.5],'verification':'historical references only; current conditions unverified'}
+    saved=await db.scalar(select(WorkflowExecution).where(WorkflowExecution.subject_id==g.id,WorkflowExecution.workflow_type=='intake_advisory').order_by(WorkflowExecution.created_at.desc()).limit(1))
+    analysis=None
+    if saved and not protected and saved.checkpoint:
+        analysis={k:saved.checkpoint.get(k) for k in ('outcome','evidence','warning','execution_authorized','policy_version','version')}
+    return {'workflow_analysis':analysis,'case_id':str(g.id),'version':g.version,'policy_id':str(p.id),'policy_version':p.version,'outcome':decision['outcome'],'sla':risk(g.due_at,datetime.now(timezone.utc)),'missing_fields':[k for k,v in [('description',g.description),('locality',g.locality_code)] if not v or not v.strip()],'evidence':[{'source_reference':r.source_id,'content_hash':r.content_hash,'lexical_score':r.score} for r in refs],'duplicate_candidates':[r.source_id for r in refs if r.score>=.5],'verification':'historical references only; current conditions unverified'}
 
 
 # Provisional synthetic candidate threshold; not a confirmed duplicate decision.
