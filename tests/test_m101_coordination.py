@@ -1,0 +1,79 @@
+from types import SimpleNamespace as NS
+from unittest.mock import AsyncMock, MagicMock
+from uuid import uuid4
+import pytest
+from fastapi import HTTPException
+from backend.app.core.auth import Principal
+from backend.app.services import execution as ex
+
+@pytest.fixture
+def setup(monkeypatch):
+    gid,d,s,u= [uuid4() for _ in range(4)]
+    g=NS(id=gid,status='assigned',version=3,is_sensitive=False,identity_hidden=False)
+    c=NS(sensitive=False,identity_hiding=False)
+    db=MagicMock()
+    db.begin.return_value.__aenter__=AsyncMock()
+    db.begin.return_value.__aexit__=AsyncMock(return_value=False)
+    db.get=AsyncMock(return_value=NS(is_active=True))
+    db.scalar=AsyncMock(return_value=None)
+    monkeypatch.setattr(ex,'context',AsyncMock(return_value=(g,c,d)))
+    monkeypatch.setattr(ex,'approved',AsyncMock(return_value=NS(id=uuid4())))
+    actor=Principal(frozenset({('execution:write',d),('execution:write',s)}),u)
+    return db,g,c,d,s,actor
+
+@pytest.mark.asyncio
+async def test_support_confirmation(setup):
+    db,g,c,d,s,actor=setup
+    assert await ex.coordinate(db,g.id,NS(version=3,department_id=s),actor)=={'version':4}
+    assert db.add.call_args.args[0].confirmation_status=='confirmed'
+    assert db.add_all.call_args.args[0][0].action=='execution.support_confirmed'
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('mode',['wrong_department','stale','primary','sensitive'])
+async def test_support_rejection(setup,mode):
+    db,g,c,d,s,actor=setup
+    if mode=='wrong_department': actor=Principal(frozenset({('execution:write',d)}),actor.user_id)
+    if mode=='sensitive': g.is_sensitive=True
+    with pytest.raises(HTTPException) as err:
+        await ex.coordinate(db,g.id,NS(version=2 if mode=='stale' else 3,department_id=d if mode=='primary' else s),actor)
+    assert err.value.status_code==(403 if mode in ('wrong_department','sensitive') else 409)
+    db.add.assert_not_called()
+
+@pytest.mark.asyncio
+async def test_acknowledgement(setup):
+    db,g,c,d,s,actor=setup
+    a=NS(id=uuid4(),assignee_user_id=actor.user_id,accepted_at=None,version=1)
+    db.scalar.return_value=a
+    assert await ex.acknowledge(db,g.id,3,actor)=={'version':4}
+    assert a.accepted_at is not None and a.version==2
+    with pytest.raises(HTTPException) as err:
+        await ex.acknowledge(db,g.id,4,actor)
+    assert err.value.status_code==409
+
+@pytest.mark.asyncio
+async def test_other_officer_cannot_acknowledge(setup):
+    db,g,c,d,s,actor=setup
+    db.scalar.return_value=NS(assignee_user_id=uuid4())
+    with pytest.raises(HTTPException) as err:
+        await ex.acknowledge(db,g.id,3,actor)
+    assert err.value.status_code==403
+    db.add_all.assert_not_called()
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('eligible',[True,False])
+async def test_designation_checks_grants(setup,eligible):
+    db,g,c,d,s,actor=setup
+    uid=uuid4()
+    a=NS(id=uuid4(),assignee_user_id=None,version=1)
+    db.scalar.return_value=a
+    db.get.return_value=NS(id=uid,is_active=True,is_service_account=False)
+    db.execute=AsyncMock(return_value=NS(all=lambda:[('execution:write',d if eligible else s)]))
+    data=NS(version=3,assignee_user_id=uid,reason='Synthetic assignment')
+    if eligible:
+        assert (await ex.designate(db,g.id,data,actor))['version']==4
+        assert a.assignee_user_id==uid
+    else:
+        with pytest.raises(HTTPException) as err:
+            await ex.designate(db,g.id,data,actor)
+        assert err.value.status_code==403
+        assert a.assignee_user_id is None
