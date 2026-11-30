@@ -27,7 +27,7 @@ def test_resolution_reopening_cycle():
                     await db.flush()
                     db.add_all([Citizen(id=cit,user_id=owner),GrievanceCategory(id=c,code=c.hex,name="Synthetic",responsible_department_id=d)])
                     await db.flush()
-                    db.add_all([Grievance(id=g,public_reference=g.hex,category_id=c,citizen_id=cit,title="Synthetic",description="Synthetic issue",status="triage",version=1),PolicyVersion(id=p,policy_key=f"category:{c}",version=1,status="active",rules={"schema_version":1,"require_human_review":True},effective_from=datetime.now(timezone.utc))])
+                    db.add_all([Grievance(id=g,public_reference=g.hex,category_id=c,citizen_id=cit,title="Synthetic",description="Synthetic issue",status="submitted",version=1),PolicyVersion(id=p,policy_key=f"category:{c}",version=1,status="active",rules={"schema_version":1,"require_human_review":True},effective_from=datetime.now(timezone.utc))])
                     await db.flush()
                     db.add(GrievanceDepartment(grievance_id=g,department_id=d,involvement_type="primary"))
                 citizen=Principal(frozenset({("citizen:self",None)}),owner)
@@ -43,7 +43,12 @@ def test_resolution_reopening_cycle():
                     started=await execution.update_order(db,g,oid,NS(version=1,status="in_progress"),operator)
                     await execution.update_order(db,g,oid,NS(version=started["version"],status="completed"),operator)
                     return order["version"]+1,oid
-                v,oid=await work(1)
+                with pytest.raises(HTTPException) as err:
+                    await governance.prepare_review(db,g,1,citizen)
+                assert err.value.status_code==403
+                prepared=await governance.prepare_review(db,g,1,officer)
+                assert prepared["status"]=="triage" and prepared["version"]==4
+                v,oid=await work(prepared["version"])
                 with pytest.raises(HTTPException) as err:
                     await resolution.operate(db,g,NS(version=v,text='Invalid evidence',evidence_items=[NS(order_id=uuid4(),observation='Synthetic')]),operator,'propose')
                 assert err.value.status_code==422
