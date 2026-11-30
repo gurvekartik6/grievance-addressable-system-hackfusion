@@ -7,7 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr
 from sqlalchemy import select
 from backend.app.core.auth import principal
 from backend.app.infrastructure.database.session import get_db_session
-from backend.app.models.registry import IdempotencyRecord, Role, RolePermission, Permission, UserRole, User, Citizen, AuditLog
+from backend.app.models.registry import IdempotencyRecord, Role, RolePermission, Permission, UserRole, User, Citizen, AuditLog, OfficerProfile
 
 router = APIRouter()
 GRANTS = {
@@ -49,7 +49,14 @@ async def enroll(data: Enrollment, actor=Depends(principal), db=Depends(get_db_s
         if grants != GRANTS[data.portal]:
             raise HTTPException(503, 'Staff enrollment unavailable')
         user.display_name = data.display_name.strip()
+        # Replace only this fresh account's bootstrap grant; preserve existing citizen accounts.
+        bootstrap = await db.scalar(select(UserRole).join(Role, UserRole.role_id == Role.id).where(UserRole.user_id == user.id, Role.code == 'self_registered_citizen'))
+        if not bootstrap:
+            raise HTTPException(409, 'Enrollment unavailable')
+        await db.delete(bootstrap)
         db.add(UserRole(user_id=user.id, role_id=role.id))
+        if data.portal in ('officer','department'):
+            db.add(OfficerProfile(user_id=user.id, designation='Demonstration '+data.portal))
         invite.status = 'completed'
         invite.resource_type = 'user'
         invite.resource_id = user.id
