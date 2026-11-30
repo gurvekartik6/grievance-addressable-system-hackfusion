@@ -31,6 +31,8 @@ const assert = require('node:assert/strict');
    const path=new URL(route.request().url()).pathname;
    assert.equal(route.request().headers().authorization,'Bearer '+token);
    if(path.endsWith('/workspace/access')) return route.fulfill({json:{citizen:true,officer:false,department:false,admin:false}});
+   if(path.endsWith('/me'))return route.fulfill({json:{profile:null}});
+   if(path.endsWith('/citizen/profile'))return route.fulfill({json:route.request().postDataJSON()});
    if(path.endsWith('/categories')) return route.fulfill({json:[{id:'synthetic-category',code:'TEST',name:'Synthetic category'}]});
    if(path.endsWith('/citizen/drafts')&&route.request().method()==='POST')return route.fulfill({json:{draft_id:'demo-draft',version:1,status:'awaiting_confirmation',draft_fields:route.request().postDataJSON().draft_fields,missing_fields:[]}});
    if(path.endsWith('/demo-draft/confirm')){assert.equal(route.request().postDataJSON().citizen_confirmed,true);assert.ok(route.request().headers()['idempotency-key']);return route.fulfill({json:{tracking_reference:'TEST-NEW',status:'submitted'}})}
@@ -45,13 +47,13 @@ const assert = require('node:assert/strict');
   });
   await page.evaluate(({state,verifier})=>sessionStorage.setItem('jansahayak.pkce',JSON.stringify({state,verifier,redirect:location.origin+'/',created:Date.now()})),{state,verifier});
   await page.goto('http://127.0.0.1:3000/?code=synthetic&state='+state);
-  await page.getByRole('link',{name:'My workspace'}).waitFor();
+  await page.waitForURL('**/citizen');
   assert.equal(await page.getByRole('link',{name:'Officer workspace'}).count(),0);
-  await page.getByRole('link',{name:'My workspace'}).click();
-  await page.getByRole('link',{name:'Citizen portal'}).click();
+
   await page.getByRole('button',{name:'Register',exact:true}).click();
   await page.getByRole('button',{name:'Load categories'}).waitFor();
   await page.getByRole('option',{name:'TEST · Synthetic category'}).waitFor({state:'attached'});
+  await page.getByLabel('Profile name',{exact:true}).fill('Demo Citizen');
   await page.getByLabel('Description',{exact:true}).fill('Synthetic road concern');
   await page.getByLabel('Locality',{exact:true}).fill('Demo locality');
   await page.getByLabel('Category',{exact:true}).selectOption('synthetic-category');
