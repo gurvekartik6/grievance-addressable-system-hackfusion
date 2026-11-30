@@ -77,3 +77,28 @@ async def test_designation_checks_grants(setup,eligible):
             await ex.designate(db,g.id,data,actor)
         assert err.value.status_code==403
         assert a.assignee_user_id is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('mode',['success','duplicate','no_overdue','stale','unauthorized','completed'])
+async def test_dependency_escalation(setup,mode):
+    db,g,c,d,s,actor=setup
+    oid=uuid4()
+    prerequisite=NS(id=uuid4(),department_id=s)
+    db.scalar.return_value=NS(id=oid,department_id=d,status='completed' if mode=='completed' else 'created')
+    db.scalars=AsyncMock(side_effect=[NS(all=lambda:[] if mode=='no_overdue' else [prerequisite]),NS(all=lambda:[NS(payload={'order_id':str(oid)})] if mode=='duplicate' else [])])
+    if mode=='unauthorized':
+        actor=Principal(frozenset({('execution:write',d)}),actor.user_id)
+    data=NS(version=2 if mode=='stale' else 3)
+    if mode=='success':
+        assert await ex.escalate_dependency(db,g.id,oid,data,actor)=={'version':4,'escalated':True}
+        audit,event=db.add_all.call_args.args[0]
+        assert audit.action=='execution.dependency_escalated'
+        assert event.payload['prerequisite_ids']==[str(prerequisite.id)]
+        assert g.status=='assigned'
+    else:
+        with pytest.raises(HTTPException) as err:
+            await ex.escalate_dependency(db,g.id,oid,data,actor)
+        assert err.value.status_code==(403 if mode=='unauthorized' else 409)
+        assert g.version==3
+        db.add_all.assert_not_called()
