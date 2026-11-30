@@ -96,3 +96,10 @@ async def assignee_options(gid:UUID,actor=Depends(principal),db=Depends(get_db_s
             q=q.where(User.id.in_(sensitive))
         rows=(await db.scalars(q.order_by(User.display_name,User.id).limit(100))).all()
         return [{'id':str(u.id),'name':u.display_name} for u in rows]
+
+@router.get('/workspace/grievances/{gid}/department-detail')
+async def department_detail(gid:UUID,actor=Depends(principal),db=Depends(get_db_session)):
+    async with db.begin():
+        g,c,d=await context(db,gid)
+        authorize(actor,d,g,c)
+        return {'reference':g.public_reference,'description':g.description,'category':c.name,'locality':g.locality_code,'status':g.status,'version':g.version,'due_at':g.due_at,'primary_department_id':str(d)}
