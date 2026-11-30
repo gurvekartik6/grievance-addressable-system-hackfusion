@@ -29,3 +29,20 @@ async def simulation(body:Scenario, actor=Depends(principal)):
     if body.snapshot.utcoffset() is None:
         raise HTTPException(422,'Snapshot must include timezone')
     return simulate(**body.model_dump())
+
+
+from uuid import UUID
+from fastapi import Query
+from backend.app.infrastructure.database.session import get_db_session
+from backend.app.services.outbox import dead_letters, retry_dead_letter
+
+class RetryEvent(BaseModel):
+    expected_attempts:int=Field(ge=1)
+
+@router.get('/admin/outbox/dead-letters')
+async def recovery_queue(offset:int=Query(0,ge=0),limit:int=Query(50,ge=1,le=100),actor=Depends(principal),db=Depends(get_db_session)):
+    return await dead_letters(db,actor,offset,limit)
+
+@router.post('/admin/outbox/{event_id}/retry')
+async def recover_event(event_id:UUID,body:RetryEvent,actor=Depends(principal),db=Depends(get_db_session)):
+    return await retry_dead_letter(db,event_id,body.expected_attempts,actor)
