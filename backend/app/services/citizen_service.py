@@ -39,7 +39,7 @@ class CitizenService:
         fields = data.draft_fields.model_dump(mode='json')
         async with self.db.begin():
             row = GrievanceDraft(citizen_user_id=self.user_id, language=data.language,
-                draft_payload={'schema_version':1,'fields':fields}, version=1,
+                draft_payload={'schema_version':1,'fields':fields,'input_mode':data.input_mode,'transcript':data.transcript}, version=1,
                 draft_status='needs_clarification' if missing_fields(fields) else 'awaiting_citizen_confirmation',
                 expires_at=datetime.now(timezone.utc)+timedelta(days=7))
             self.db.add(row)
@@ -58,7 +58,7 @@ class CitizenService:
             row = await self.owned_draft(draft_id, True)
             self.check_editable(row, data.expected_draft_version)
             fields = {**row.draft_payload['fields'], **data.draft_fields.model_dump(mode='json', exclude_unset=True)}
-            row.draft_payload = {'schema_version':1,'fields':fields}
+            row.draft_payload = {**row.draft_payload,'schema_version':1,'fields':fields}
             row.version += 1
             row.draft_status = 'needs_clarification' if missing_fields(fields) else 'awaiting_citizen_confirmation'
             return self.draft_view(row)
