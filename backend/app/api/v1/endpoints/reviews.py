@@ -34,3 +34,7 @@ async def checkpoint(review_id:UUID,data:Version,actor=Depends(principal),db=Dep
 async def resume(review_id:UUID,data:Version,actor=Depends(principal),db=Depends(get_db_session)):
     from backend.app.services.workflow_resume import operate
     return await operate(db,review_id,data.expected_grievance_version,actor,True)
+
+@router.post('/officer/grievances/{grievance_id}/prepare-review')
+async def prepare(grievance_id:UUID,data:Version,actor=Depends(principal),db=Depends(get_db_session)):
+    return await governance.prepare_review(db,grievance_id,data.expected_grievance_version,actor)
