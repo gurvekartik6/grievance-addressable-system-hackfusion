@@ -68,7 +68,7 @@ async def staff_grievances(mode: str=Query(...,pattern='^(officer|department)$')
     if not actor.user_id or not any(code==capability for code,_ in actor.grants):
         raise HTTPException(403,'Forbidden')
     dept=GrievanceCategory.responsible_department_id
-    states=('triage','reopened','human_review','resolution_proposed','disputed') if mode=='officer' else ('assignment_pending','assigned','in_progress','awaiting_dependency')
+    states=('submitted','enrichment_pending','enrichment_delayed','triage','reopened','human_review','resolution_proposed','disputed') if mode=='officer' else ('assignment_pending','assigned','in_progress','awaiting_dependency')
     q=select(Grievance,Department.name,Department.id).join(GrievanceCategory,Grievance.category_id==GrievanceCategory.id).join(Department,dept==Department.id).where(Grievance.status.in_(states),department_scope(actor,capability,dept),or_(and_(Grievance.is_sensitive.is_(False),Grievance.identity_hidden.is_(False),GrievanceCategory.sensitive.is_(False),GrievanceCategory.identity_hiding.is_(False)),department_scope(actor,'review:sensitive',dept))).order_by(Grievance.created_at.desc(),Grievance.id).offset(offset).limit(limit)
     return [{'id':str(g.id),'reference':g.public_reference,'status':g.status,'version':g.version,'department_id':str(did),'department_name':name} for g,name,did in (await db.execute(q)).all()]
 
