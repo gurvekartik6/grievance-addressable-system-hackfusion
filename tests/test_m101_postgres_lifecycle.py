@@ -42,9 +42,12 @@ def test_resolution_reopening_cycle():
                     oid=UUID(order["order_id"])
                     started=await execution.update_order(db,g,oid,NS(version=1,status="in_progress"),operator)
                     await execution.update_order(db,g,oid,NS(version=started["version"],status="completed"),operator)
-                    return order["version"]+1
-                v=await work(1)
-                proposal=await resolution.operate(db,g,NS(version=v,text="Initial repair"),operator,"propose")
+                    return order["version"]+1,oid
+                v,oid=await work(1)
+                with pytest.raises(HTTPException) as err:
+                    await resolution.operate(db,g,NS(version=v,text='Invalid evidence',evidence_items=[NS(order_id=uuid4(),observation='Synthetic')]),operator,'propose')
+                assert err.value.status_code==422
+                proposal=await resolution.operate(db,g,NS(version=v,text="Initial repair",evidence_items=[NS(order_id=oid,observation="First observation")]),operator,"propose")
                 resolved=await resolution.operate(db,g,NS(version=proposal["version"],text=""),officer,"approve")
                 disputed=await resolution.operate(db,g,NS(version=resolved["version"],text="Issue remains"),citizen,"dispute")
                 data=NS(version=disputed["version"],outcome="reopen",text="Further work required")
@@ -53,8 +56,8 @@ def test_resolution_reopening_cycle():
                 assert err.value.status_code==403
                 reopened=await resolution.review_dispute(db,g,data,independent)
                 assert reopened["status"]=="reopened"
-                v=await work(reopened["version"])
-                proposal=await resolution.operate(db,g,NS(version=v,text="Second repair"),operator,"propose")
+                v,oid=await work(reopened["version"])
+                proposal=await resolution.operate(db,g,NS(version=v,text="Second repair",evidence_items=[NS(order_id=oid,observation="Second observation")]),operator,"propose")
                 resolved=await resolution.operate(db,g,NS(version=proposal["version"],text=""),officer,"approve")
                 closed=await resolution.operate(db,g,NS(version=resolved["version"],text=""),citizen,"accept")
                 assert closed["status"]=="closed"
@@ -62,6 +65,8 @@ def test_resolution_reopening_cycle():
                     r=await db.scalar(select(ResolutionRecord).where(ResolutionRecord.grievance_id==g))
                     assert r.citizen_confirmed and r.resolution_summary=="Second repair"
                     assert r.evidence["revisions"][0]["summary"]=="Initial repair"
+                    assert r.evidence["revisions"][0]["evidence"]["observations"][0]["observation"]=="First observation"
+                    assert r.evidence["observations"][0]["observation"]=="Second observation"
                     assert r.evidence["revisions"][0]["evidence"]["dispute_reviews"][0]["outcome"]=="reopen"
                     dispute=await db.scalar(select(CitizenDispute).where(CitizenDispute.grievance_id==g))
                     assert dispute.status=="reviewed" and dispute.reviewed_by_user_id==arbiter
