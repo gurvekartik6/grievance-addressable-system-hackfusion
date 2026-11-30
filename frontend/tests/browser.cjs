@@ -7,6 +7,15 @@ const assert = require('node:assert/strict');
   await page.goto('http://127.0.0.1:3000/');
   await page.getByRole('heading',{name:'Public grievance services'}).waitFor();
   assert.equal(await page.getByRole('button',{name:'Sign out'}).count(),0);
+  for(const [path,heading] of [['features','Platform features'],['how-it-works','How it works'],['about','About JanSahayak AI'],['faq','Frequently asked questions'],['contact','Contact and support'],['track','Track your grievance'],['privacy','Privacy and safe use']]){
+   await page.goto('http://127.0.0.1:3000/'+path);
+   await page.getByRole('heading',{name:heading,exact:true}).waitFor();
+  }
+  await page.setViewportSize({width:390,height:844});
+  await page.goto('http://127.0.0.1:3000/');
+  await page.getByRole('heading',{name:'Public grievance services'}).waitFor();
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),'Mobile homepage overflow');
+  await page.setViewportSize({width:1280,height:800});
   await page.goto('http://127.0.0.1:3000/officer');
   await page.getByRole('heading',{name:'Officer workspace'}).waitFor();
   assert.equal(await page.getByRole('button',{name:'Refresh queue'}).count(),0);
@@ -23,6 +32,8 @@ const assert = require('node:assert/strict');
    assert.equal(route.request().headers().authorization,'Bearer '+token);
    if(path.endsWith('/workspace/access')) return route.fulfill({json:{citizen:true,officer:false,department:false,admin:false}});
    if(path.endsWith('/categories')) return route.fulfill({json:[{id:'synthetic-category',code:'TEST',name:'Synthetic category'}]});
+   if(path.endsWith('/citizen/drafts')&&route.request().method()==='POST')return route.fulfill({json:{draft_id:'demo-draft',version:1,status:'awaiting_confirmation',draft_fields:route.request().postDataJSON().draft_fields,missing_fields:[]}});
+   if(path.endsWith('/demo-draft/confirm')){assert.equal(route.request().postDataJSON().citizen_confirmed,true);assert.ok(route.request().headers()['idempotency-key']);return route.fulfill({json:{tracking_reference:'TEST-NEW',status:'submitted'}})}
    if(path.endsWith('/citizen/grievances')) return route.fulfill({json:[syntheticCase()]});
    if(path.endsWith('/synthetic-case/lifecycle')) return route.fulfill({json:{status:lifecycleStatus,version:lifecycleVersion,resolution:'Synthetic resolution'}});
    if(path.endsWith('/synthetic-case/resolution/dispute')){
@@ -41,7 +52,15 @@ const assert = require('node:assert/strict');
   await page.getByRole('button',{name:'Register',exact:true}).click();
   await page.getByRole('button',{name:'Load categories'}).waitFor();
   await page.getByRole('option',{name:'TEST · Synthetic category'}).waitFor({state:'attached'});
-  await page.getByRole('button',{name:'Tracking',exact:true}).click();
+  await page.getByLabel('Description',{exact:true}).fill('Synthetic road concern');
+  await page.getByLabel('Locality',{exact:true}).fill('Demo locality');
+  await page.getByLabel('Category',{exact:true}).selectOption('synthetic-category');
+  await page.getByRole('button',{name:'Save draft',exact:true}).click();
+  await page.getByLabel('I confirm these details').check();
+  await page.getByRole('button',{name:'Confirm registration'}).click();
+  await page.getByRole('heading',{name:'Grievance registered'}).waitFor();
+  await page.getByText('TEST-NEW',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'Track your complaint'}).click();
   await page.getByRole('button',{name:'My grievances',exact:true}).waitFor();
   await page.getByRole('button',{name:'View resolution / clarification'}).click();
   await page.getByText('Resolution: Synthetic resolution',{exact:true}).waitFor();
