@@ -21,3 +21,34 @@ async def process_one(db, handlers, max_attempts=5):
         else:
             event.status='published'; event.published_at=now; event.last_error=None
         return True
+
+
+def authorize_recovery(actor):
+    from fastapi import HTTPException
+    if not actor.user_id or not actor.allows('outbox:recover'):
+        raise HTTPException(403,'Recovery permission required')
+
+async def dead_letters(db,actor,offset=0,limit=50):
+    authorize_recovery(actor)
+    from backend.app.services.execution import HANDLERS
+    rows=(await db.scalars(select(OutboxEvent).where(OutboxEvent.status=='dead_letter').order_by(OutboxEvent.created_at,OutboxEvent.id).offset(offset).limit(limit))).all()
+    return [{'id':str(e.id),'event_type':e.event_type,'attempt_count':e.attempt_count,'retryable':e.event_type in HANDLERS and e.published_at is None} for e in rows]
+
+async def retry_dead_letter(db,event_id,expected_attempts,actor):
+    from fastapi import HTTPException
+    from uuid import uuid4
+    from backend.app.models.registry import AuditLog
+    from backend.app.services.execution import HANDLERS
+    authorize_recovery(actor)
+    async with db.begin():
+        e=await db.scalar(select(OutboxEvent).where(OutboxEvent.id==event_id).with_for_update())
+        if e is None:
+            raise HTTPException(404,'Event unavailable')
+        if e.status!='dead_letter' or e.published_at is not None or e.attempt_count!=expected_attempts or e.event_type not in HANDLERS:
+            raise HTTPException(409,'Event cannot be retried')
+        db.add(AuditLog(actor_user_id=actor.user_id,actor_type='user',action='outbox.retry',subject_type='outbox_event',subject_id=e.id,correlation_id=str(uuid4()),before_snapshot={'status':e.status,'attempt_count':e.attempt_count},after_snapshot={'status':'pending','attempt_count':0}))
+        e.status='pending'
+        e.attempt_count=0
+        e.available_at=datetime.now(timezone.utc)
+        e.last_error=None
+        return {'id':str(e.id),'status':e.status}
