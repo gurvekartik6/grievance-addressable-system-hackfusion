@@ -29,6 +29,7 @@ function Workspace({token,lang,w,route,logout}:{token:string;lang:Lang;w:string[
  const lifeBase=(id:string)=>'/'+(tab===0?'citizen':'officer')+'/grievances/'+encodeURIComponent(id);
  const loadLife=async(id:string)=>{Life(null);LifeText('');LifeId(id);Life(await api(lifeBase(id)+'/lifecycle'))};
  const actLife=async(path:string,body:unknown)=>{if(!window.confirm('Submit this action?'))return;await api(lifeBase(lifeId)+path,'POST',body);Life(null);LifeText('');if(tab===0)CS(await api<Case[]>('/citizen/grievances'));if(tab!==2)await loadLife(lifeId)};
+ const [failedEvents,FailedEvents]=useState<{id:string;event_type:string;attempt_count:number;retryable:boolean}[]|null>(null);
  const submit=(f:()=>Promise<void>)=>(e:FormEvent)=>{e.preventDefault();void run(f)};
  const field=(k:keyof Fields,v:string)=>{F(s=>({...s,[k]:v}));CF(false)};
  return <><p role="status" aria-live="polite">{busy?tr(lang,'Loading…'):tr(lang,message)}</p><fieldset disabled={busy}><Panel title={tr(lang,'Notifications')}><button onClick={()=>run(async()=>Notes(await api('/workspace/notifications')))}>{tr(lang,'Refresh notifications')}</button>{notes.map(n=><article key={n.id}>{n.event} · {n.status} · {new Date(n.at).toLocaleString(lang)}</article>)}</Panel><legend>{w[tab]}</legend>{tab===0&&<>
@@ -51,5 +52,6 @@ function Workspace({token,lang,w,route,logout}:{token:string;lang:Lang;w:string[
  {tab===1&&life.status==='resolution_proposed'&&<button onClick={()=>run(()=>actLife('/resolution/approve',{version:life.version}))}>Approve resolution</button>}
  {tab===1&&life.status==='disputed'&&['reopen','uphold'].map(outcome=><button key={outcome} disabled={!lifeText.trim()} onClick={()=>run(()=>actLife('/resolution/dispute-review',{version:life.version,text:lifeText,outcome}))}>{outcome==='reopen'?'Reopen grievance':'Uphold resolution'}</button>)}
  </>}</Panel>}
+ {tab===3&&<Panel title="Failed event recovery"><p>Requires dedicated recovery permission. Retry only after the underlying failure is resolved.</p><button onClick={()=>run(async()=>FailedEvents(await api('/admin/outbox/dead-letters')))}>Load failed events</button>{failedEvents?.length===0&&<p>No failed events.</p>}{failedEvents?.map(e=><article key={e.id}><p>{e.event_type} · Attempts: {e.attempt_count}</p><button disabled={!e.retryable} onClick={()=>{if(window.confirm('Requeue this failed event?'))void run(async()=>{await api('/admin/outbox/'+encodeURIComponent(e.id)+'/retry','POST',{expected_attempts:e.attempt_count});FailedEvents(await api('/admin/outbox/dead-letters'))})}}>Retry event</button></article>)}</Panel>}
  </fieldset></>
 }
