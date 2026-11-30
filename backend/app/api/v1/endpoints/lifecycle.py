@@ -46,3 +46,31 @@ class DisputeReview(ResolutionAction):
 @router.post('/officer/grievances/{gid}/resolution/dispute-review')
 async def decide_dispute(gid:UUID,data:DisputeReview,actor=Depends(principal),db=Depends(get_db_session)):
     return await review_dispute(db,gid,data,actor)
+
+from sqlalchemy import select
+from fastapi import HTTPException
+from backend.app.models.registry import Citizen, ResolutionRecord, HumanReview, CitizenDispute
+from backend.app.services.governance import context, authorize
+
+@router.get('/citizen/grievances/{gid}/lifecycle')
+async def citizen_lifecycle(gid:UUID,actor=Depends(principal),db=Depends(get_db_session)):
+    async with db.begin():
+        g,c,d=await context(db,gid)
+        owner=await db.get(Citizen,g.citizen_id) if g.citizen_id else None
+        if not actor.user_id or not actor.allows('citizen:self') or not owner or owner.user_id!=actor.user_id:
+            raise HTTPException(404,'Case unavailable')
+        r=await db.scalar(select(ResolutionRecord).where(ResolutionRecord.grievance_id==gid))
+        question=None
+        if g.status=='awaiting_clarification':
+            review=await db.scalar(select(HumanReview).where(HumanReview.subject_id==gid,HumanReview.subject_type=='grievance',HumanReview.review_type=='clarification',HumanReview.status=='pending'))
+            if review: question=review.evidence_snapshot.get('question')
+        return {'status':g.status,'version':g.version,'resolution':r.resolution_summary if r and g.status in ('resolved','closed','disputed') else None,'question':question}
+
+@router.get('/officer/grievances/{gid}/lifecycle')
+async def officer_lifecycle(gid:UUID,actor=Depends(principal),db=Depends(get_db_session)):
+    async with db.begin():
+        g,c,d=await context(db,gid)
+        authorize(actor,d,bool(g.is_sensitive or g.identity_hidden or c.sensitive or c.identity_hiding))
+        r=await db.scalar(select(ResolutionRecord).where(ResolutionRecord.grievance_id==gid))
+        dispute=await db.scalar(select(CitizenDispute).where(CitizenDispute.grievance_id==gid,CitizenDispute.status=='submitted').limit(1))
+        return {'status':g.status,'version':g.version,'resolution':r.resolution_summary if r else None,'dispute':dispute.dispute_reason if dispute else None}
