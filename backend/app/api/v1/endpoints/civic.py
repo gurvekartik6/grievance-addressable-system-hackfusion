@@ -46,3 +46,30 @@ async def recovery_queue(offset:int=Query(0,ge=0),limit:int=Query(50,ge=1,le=100
 @router.post('/admin/outbox/{event_id}/retry')
 async def recover_event(event_id:UUID,body:RetryEvent,actor=Depends(principal),db=Depends(get_db_session)):
     return await retry_dead_letter(db,event_id,body.expected_attempts,actor)
+
+
+from typing import Literal
+from uuid import uuid4, uuid5, NAMESPACE_URL
+from sqlalchemy import select, text
+from backend.app.models.registry import AuditLog
+
+class FindingDecision(BaseModel):
+    evidence_hash:str=Field(pattern=r'^[a-f0-9]{64}$')
+    kind:Literal['root_cause_candidates','anomaly_candidates']
+    decision:Literal['investigate','dismiss']
+    reason:str=Field(min_length=1,max_length=1000)
+
+@router.post('/admin/civic-intelligence/review')
+async def review_finding(body:FindingDecision,actor=Depends(principal),db=Depends(get_db_session)):
+    authorize(actor)
+    findings=report(load_all_datasets()['mock_grievance_history.csv'])[body.kind]
+    if not any(f['evidence_hash']==body.evidence_hash for f in findings) or not body.reason.strip():
+        raise HTTPException(422,'Current evidence and reason required')
+    subject=uuid5(NAMESPACE_URL,body.kind+':'+body.evidence_hash)
+    async with db.begin():
+        await db.execute(text('SELECT pg_advisory_xact_lock(:key)'),{'key':int.from_bytes(subject.bytes[:8],'big',signed=True)})
+        prior=await db.scalar(select(AuditLog.id).where(AuditLog.subject_id==subject,AuditLog.action=='intelligence.finding_reviewed').limit(1))
+        if prior:
+            raise HTTPException(409,'Finding already reviewed')
+        db.add(AuditLog(actor_user_id=actor.user_id,actor_type='user',action='intelligence.finding_reviewed',subject_type='intelligence_finding',subject_id=subject,correlation_id=str(uuid4()),after_snapshot=body.model_dump()))
+    return {'decision':body.decision,'evidence_hash':body.evidence_hash,'execution_authorized':False}
