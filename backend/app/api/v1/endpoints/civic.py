@@ -4,6 +4,7 @@ from datetime import datetime
 from backend.app.core.auth import principal
 from backend.app.agents.civic import report, simulate
 from scripts.data_validation.loader import load_all_datasets
+from backend.app.infrastructure.database.session import get_db_session
 router=APIRouter()
 
 def authorize(actor):
@@ -11,9 +12,16 @@ def authorize(actor):
         raise HTTPException(403,'Forbidden')
 
 @router.get('/admin/civic-intelligence')
-async def analytics(actor=Depends(principal)):
+async def analytics(actor=Depends(principal),db=Depends(get_db_session)):
     authorize(actor)
-    return report(load_all_datasets()['mock_grievance_history.csv'])
+    result=report(load_all_datasets()['mock_grievance_history.csv'])
+    candidates={uuid5(NAMESPACE_URL,kind+':'+f['evidence_hash']):f for kind in ('root_cause_candidates','anomaly_candidates') for f in result[kind]}
+    if candidates:
+        async with db.begin():
+            logs=(await db.scalars(select(AuditLog).where(AuditLog.subject_id.in_(list(candidates)),AuditLog.action=='intelligence.finding_reviewed'))).all()
+            for log in logs:
+                candidates[log.subject_id]['human_status']=log.after_snapshot['decision']
+    return result
 
 class Scenario(BaseModel):
     queue:int=Field(ge=0,le=100000)
