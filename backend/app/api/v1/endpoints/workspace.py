@@ -55,3 +55,26 @@ async def queue(offset: int=Query(0,ge=0), limit: int=Query(50,ge=1,le=100), act
     prerequisite = aliased(WorkOrder)
     blocked = set((await db.scalars(select(WorkOrderDependency.work_order_id).join(prerequisite, prerequisite.id == WorkOrderDependency.depends_on_work_order_id).where(WorkOrderDependency.work_order_id.in_(ids), prerequisite.status != 'completed'))).all())
     return [{'id':str(o.id),'grievance_id':str(o.grievance_id),'department_id':str(o.department_id),'title':o.title,'status':o.status,'due_at':o.due_at,'version':o.version,'grievance_version':v,'blocked':o.id in blocked} for o,v in rows]
+
+
+from backend.app.models.registry import Department, User, UserRole, RolePermission, Permission
+
+def department_scope(actor, capability, column):
+    return True if actor.allows(capability) else column.in_([scope for code,scope in actor.grants if code==capability and scope is not None])
+
+@router.get('/workspace/grievances')
+async def staff_grievances(mode: str=Query(...,pattern='^(officer|department)$'),offset:int=Query(0,ge=0),limit:int=Query(50,ge=1,le=100),actor=Depends(principal),db=Depends(get_db_session)):
+    capability='review:decide' if mode=='officer' else 'execution:write'
+    if not actor.user_id or not any(code==capability for code,_ in actor.grants):
+        raise HTTPException(403,'Forbidden')
+    dept=GrievanceCategory.responsible_department_id
+    states=('triage','reopened','human_review','resolution_proposed','disputed') if mode=='officer' else ('assignment_pending','assigned','in_progress','awaiting_dependency')
+    q=select(Grievance,Department.name,Department.id).join(GrievanceCategory,Grievance.category_id==GrievanceCategory.id).join(Department,dept==Department.id).where(Grievance.status.in_(states),department_scope(actor,capability,dept),or_(and_(Grievance.is_sensitive.is_(False),Grievance.identity_hidden.is_(False),GrievanceCategory.sensitive.is_(False),GrievanceCategory.identity_hiding.is_(False)),department_scope(actor,'review:sensitive',dept))).order_by(Grievance.created_at.desc(),Grievance.id).offset(offset).limit(limit)
+    return [{'id':str(g.id),'reference':g.public_reference,'status':g.status,'version':g.version,'department_id':str(did),'department_name':name} for g,name,did in (await db.execute(q)).all()]
+
+@router.get('/workspace/department-options')
+async def department_options(actor=Depends(principal),db=Depends(get_db_session)):
+    if not actor.user_id or not capabilities(actor)['department']:
+        raise HTTPException(403,'Forbidden')
+    rows=(await db.scalars(select(Department).where(Department.is_active.is_(True),department_scope(actor,'execution:write',Department.id)).order_by(Department.name))).all()
+    return [{'id':str(d.id),'name':d.name} for d in rows]
