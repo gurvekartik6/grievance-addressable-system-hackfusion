@@ -78,3 +78,21 @@ async def department_options(actor=Depends(principal),db=Depends(get_db_session)
         raise HTTPException(403,'Forbidden')
     rows=(await db.scalars(select(Department).where(Department.is_active.is_(True),department_scope(actor,'execution:write',Department.id)).order_by(Department.name))).all()
     return [{'id':str(d.id),'name':d.name} for d in rows]
+
+
+from uuid import UUID
+from backend.app.services.governance import context
+from backend.app.services.execution import authorize
+
+@router.get('/workspace/grievances/{gid}/assignee-options')
+async def assignee_options(gid:UUID,actor=Depends(principal),db=Depends(get_db_session)):
+    async with db.begin():
+        g,c,d=await context(db,gid)
+        authorize(actor,d,g,c)
+        eligible=select(UserRole.user_id).join(RolePermission,RolePermission.role_id==UserRole.role_id).join(Permission,Permission.id==RolePermission.permission_id).where(Permission.code=='execution:write',or_(UserRole.scope_department_id.is_(None),UserRole.scope_department_id==d))
+        q=select(User).where(User.id.in_(eligible),User.is_active.is_(True),User.is_service_account.is_(False))
+        if g.is_sensitive or g.identity_hidden or c.sensitive or c.identity_hiding:
+            sensitive=select(UserRole.user_id).join(RolePermission,RolePermission.role_id==UserRole.role_id).join(Permission,Permission.id==RolePermission.permission_id).where(Permission.code=='review:sensitive',or_(UserRole.scope_department_id.is_(None),UserRole.scope_department_id==d))
+            q=q.where(User.id.in_(sensitive))
+        rows=(await db.scalars(q.order_by(User.display_name,User.id).limit(100))).all()
+        return [{'id':str(u.id),'name':u.display_name} for u in rows]
