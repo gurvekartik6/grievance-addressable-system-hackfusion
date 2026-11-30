@@ -7,13 +7,14 @@ const audience=process.env.NEXT_PUBLIC_OIDC_AUDIENCE;
 const storage='jansahayak.pkce';
 export const loginEnabled=!!(client&&authorization&&endpoint&&issuer&&audience);
 export type Portal='citizen'|'officer'|'department'|'admin';
-export async function beginLogin(portal:Portal='citizen'){
+export async function beginLogin(portal:Portal='citizen',signup=false){
  if(!loginEnabled)throw new Error('Login not configured');
  const url=trustedEndpoint(authorization!), verifier=randomValue(), state=randomValue();
  const redirect=location.origin+'/';
  trustedEndpoint(endpoint!);trustedEndpoint(issuer!);
  sessionStorage.setItem(storage,JSON.stringify({verifier,state,redirect,portal,created:Date.now()}));
  url.search=new URLSearchParams({client_id:client!,audience:audience!,response_type:'code',prompt:'login',scope:process.env.NEXT_PUBLIC_OIDC_SCOPE||'openid',redirect_uri:redirect,state,code_challenge:await challenge(verifier),code_challenge_method:'S256'}).toString();
+ if(signup)url.searchParams.set('screen_hint','signup');
  location.assign(url.toString());
 }
 export async function finishLogin():Promise<{token:string;portal:Portal}|null>{
