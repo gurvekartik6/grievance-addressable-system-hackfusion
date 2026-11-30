@@ -160,3 +160,7 @@ See docs/M09.2.1_report.md. Independently confirm the non-default testing branch
 M09.3: see docs/M09.3_report.md for synthetic AI pipeline and remaining acceptance gates.
 
 M09.4 partial clarification implementation: see docs/M09.4_report.md.
+
+## Website staff invitations
+
+Existing globally authorized administrators can open /admin → Invitations, select a role, generate a single-use code (1–72 hours), and share it privately. Staff register with separate identities and activate the selected workspace using the code. Citizen registration is unchanged. For a fresh deployment without any active global administrator, an authorized infrastructure operator must configure STAFF_BOOTSTRAP_SHA256 as the SHA-256 hex digest of a privately generated random setup code (32 random bytes, URL-safe). Register a separate administrator identity and use the private setup code in the ordinary staff activation form. Remove the environment variable after successful activation. A permanent database marker prevents reuse; the bootstrap is refused when an active global administrator exists. Never publish setup codes or add them to frontend variables. No direct database edits or new schema migrations are necessary. The existing demonstration staff roles are global; restrict real deployments to appropriately scoped staff and trusted administrators.

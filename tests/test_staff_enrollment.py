@@ -5,10 +5,10 @@ from datetime import datetime, timezone, timedelta
 from hashlib import sha256
 from uuid import uuid4
 import pytest
-from fastapi import HTTPException
+from fastapi import HTTPException, Response
 from sqlalchemy import select
 from backend.app.core.auth import Principal
-from backend.app.api.v1.endpoints.enrollment import Enrollment, enroll, GRANTS
+from backend.app.api.v1.endpoints.enrollment import Enrollment, enroll, GRANTS, InvitationRequest, issue_invitation
 from backend.app.api.v1.endpoints.workspace import capabilities
 from backend.app.models.registry import User, Role, Permission, RolePermission, UserRole, IdempotencyRecord, Citizen, AuditLog
 
@@ -47,6 +47,17 @@ def test_staff_invitation_transaction():
                     db.add(Citizen(user_id=existing))
                     db.add(IdempotencyRecord(scope='staff_enrollment',idempotency_key=digest,request_hash=digest,status='pending',response_snapshot={'portal':'officer'},expires_at=datetime.now(timezone.utc)+timedelta(hours=1)))
                 def actor(u): return Principal(frozenset({('citizen:self',None)}),u)
+                with pytest.raises(HTTPException) as denied:
+                    await issue_invitation(InvitationRequest(portal='department'),Response(),actor(user),db)
+                assert denied.value.status_code==403
+                admin=Principal(frozenset({('intelligence:admin',None)}),other)
+                issued=await issue_invitation(InvitationRequest(portal='department'),Response(),admin,db)
+                assert issued['portal']=='department'
+                assert len(issued['invitation'])>=24
+                async with db.begin():
+                    stored=await db.scalar(select(IdempotencyRecord).where(IdempotencyRecord.scope=='staff_enrollment',IdempotencyRecord.idempotency_key==sha256(issued['invitation'].encode()).hexdigest()))
+                    assert stored and stored.status=='pending'
+                    assert issued['invitation'] not in str(stored.response_snapshot)
                 data=Enrollment(portal='officer',invitation=code,display_name='Test officer')
                 with pytest.raises(HTTPException) as err:
                     await enroll(Enrollment(portal='admin',invitation=code,display_name='Test'),actor(user),db)
