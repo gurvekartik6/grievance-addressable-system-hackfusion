@@ -84,6 +84,7 @@ async def create_order(db,gid,data,actor):
         if not dep or not dep.is_active or not route: deny('Confirmed active routing required')
         a=await db.scalar(select(Assignment).where(Assignment.grievance_id==gid,Assignment.department_id==d,Assignment.status=='assigned'))
         if not a: deny('Assignment unavailable')
+        if a.assignee_user_id is not None and a.accepted_at is None: deny('Officer acknowledgement required')
         orders=(await db.scalars(select(WorkOrder).where(WorkOrder.grievance_id==gid))).all()
         if len(orders)>=100 or not set(data.dependencies)<= {o.id for o in orders}: deny('Invalid dependencies or order limit')
         oid=uuid4()
@@ -134,3 +135,61 @@ HANDLERS={name:notify for name in ('execution.assigned','execution.started','exe
 HANDLERS.update({name:notify for name in ('lifecycle.clarification_requested','lifecycle.clarification_answered')})
 
 HANDLERS.update({name:notify for name in ('lifecycle.resolution_proposed','lifecycle.resolved','lifecycle.closed','lifecycle.disputed','lifecycle.reopened')})
+
+
+async def coordinate(db,gid,data,actor):
+    async with db.begin():
+        g,c,d=await context(db,gid)
+        authorize(actor,d,g,c)
+        authorize(actor,data.department_id,g,c)
+        if g.status not in ('assigned','in_progress') or g.version!=data.version or data.department_id==d: deny()
+        p=await approved(db,g,c,d)
+        dep=await db.get(Department,data.department_id)
+        if not dep or not dep.is_active: deny('Department unavailable')
+        route=await db.scalar(select(GrievanceDepartment).where(GrievanceDepartment.grievance_id==gid,GrievanceDepartment.department_id==data.department_id))
+        if route:
+            if route.involvement_type!='supporting' or route.confirmation_status=='confirmed': deny()
+            route.confirmation_status='confirmed'
+        else:
+            db.add(GrievanceDepartment(grievance_id=gid,department_id=data.department_id,involvement_type='supporting',confirmation_status='confirmed'))
+        g.version+=1
+        record(db,g,actor,p,'execution.support_confirmed',{'department_id':str(data.department_id),'version':g.version})
+        return {'version':g.version}
+
+async def designate(db,gid,data,actor):
+    from backend.app.models.registry import User, UserRole, RolePermission, Permission
+    from backend.app.core.auth import Principal
+    async with db.begin():
+        g,c,d=await context(db,gid)
+        authorize(actor,d,g,c)
+        if g.status not in ('assigned','in_progress') or g.version!=data.version: deny()
+        p=await approved(db,g,c,d)
+        a=await db.scalar(select(Assignment).where(Assignment.grievance_id==gid,Assignment.department_id==d,Assignment.status=='assigned'))
+        if not a or a.assignee_user_id is not None: deny('Assignment unavailable or already designated')
+        user=await db.get(User,data.assignee_user_id)
+        if not user or not user.is_active or user.is_service_account: deny('Assignee unavailable')
+        grants=(await db.execute(select(Permission.code,UserRole.scope_department_id).select_from(UserRole).join(RolePermission,RolePermission.role_id==UserRole.role_id).join(Permission,Permission.id==RolePermission.permission_id).where(UserRole.user_id==user.id))).all()
+        authorize(Principal(frozenset(tuple(row) for row in grants),user.id),d,g,c)
+        a.assignee_user_id=user.id
+        a.assignment_reason=data.reason
+        a.version+=1
+        g.version+=1
+        record(db,g,actor,p,'execution.officer_designated',{'assignment_id':str(a.id),'version':g.version})
+        return {'assignment_id':str(a.id),'version':g.version}
+
+async def acknowledge(db,gid,version,actor):
+    async with db.begin():
+        g,c,d=await context(db,gid)
+        authorize(actor,d,g,c)
+        if g.status not in ('assigned','in_progress') or g.version!=version: deny()
+        p=await approved(db,g,c,d)
+        a=await db.scalar(select(Assignment).where(Assignment.grievance_id==gid,Assignment.department_id==d,Assignment.status=='assigned'))
+        if not a or a.assignee_user_id!=actor.user_id: raise HTTPException(403,'Assigned officer required')
+        if a.accepted_at is not None: deny('Already acknowledged')
+        a.accepted_at=datetime.now(timezone.utc)
+        a.version+=1
+        g.version+=1
+        record(db,g,actor,p,'execution.assignment_acknowledged',{'assignment_id':str(a.id),'version':g.version})
+        return {'version':g.version}
+
+HANDLERS.update({name:notify for name in ('execution.support_confirmed','execution.officer_designated','execution.assignment_acknowledged')})
