@@ -1,2 +1,2 @@
-import Home from './workspace';
-export default function Page(){return <Home/>}
+import PublicSite from './public-site';
+export default function Page(){return <PublicSite/>}
