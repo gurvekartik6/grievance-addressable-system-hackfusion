@@ -62,6 +62,7 @@ async def decide(db, review_id, data, actor):
         except ValueError as e: raise HTTPException(409,str(e)) from e
         if not snapshot_matches(r.evidence_snapshot,p,d,result): raise HTTPException(409,'Policy or routing changed; review blocked')
         r.status='completed'; r.decision=data.decision; r.decision_reason=data.reason_code; r.assigned_reviewer_id=actor.user_id; r.reviewed_at=datetime.now(timezone.utc)
+        r.evidence_snapshot={**r.evidence_snapshot,'decision_reason_summary':getattr(data,'reason_summary',data.reason_code)}
         target='assignment_pending' if data.decision=='approve_for_assignment' else 'triage'
         correlation=transition(db,g,target,actor,p,'review.decision_recorded')
         return {'decision_id':str(r.id),'status':target,'version':g.version,'audit_correlation_id':correlation}
