@@ -75,6 +75,45 @@ const assert = require('node:assert/strict');
   await page.getByRole('button',{name:'Refresh notifications'}).click();
   await page.getByRole('button',{name:'Sign in with identity provider'}).waitFor();
   assert.equal(await page.getByRole('button',{name:'Sign out'}).count(),0);
+
+  // Each staff portal uses a separate account and only unlocks after enrollment.
+  for(const [portal,title,heading,menu] of [['officer','Grievance officer','Officer workspace','Reviews'],['department','Department','Department coordination','Execution'],['admin','Administrator','District analytics','Operations']]){
+   const context=await browser.newContext();
+   try{
+    const staffPage=await context.newPage();
+    let enrolled=false;
+    await staffPage.route('https://identity.example.test/authorize**',route=>route.fulfill({body:'Synthetic identity provider'}));
+    await staffPage.route('https://identity.example.test/oauth/token',route=>route.fulfill({json:{access_token:token,token_type:'Bearer'}}));
+    await staffPage.route('https://api.example.test/api/v1/**',async route=>{
+     const path=new URL(route.request().url()).pathname;
+     if(path.endsWith('/workspace/access'))return route.fulfill({json:{citizen:!enrolled,officer:enrolled&&(portal==='officer'||portal==='admin'),department:enrolled&&portal==='department',admin:enrolled&&portal==='admin'}});
+     if(path.endsWith('/workspace/enroll')){
+      assert.equal(route.request().postDataJSON().portal,portal);
+      assert.equal(route.request().postDataJSON().invitation,'synthetic-invitation-code-123');
+      enrolled=true;return route.fulfill({json:{status:'enrolled',portal}});
+     }
+     if(path.endsWith('/admin/civic-intelligence'))return route.fulfill({json:{hotspots:[],graph:[],limitations:[],historical_unresolved_workload:{},recommendations:[]}});
+     if(path.endsWith('/admin/operations'))return route.fulfill({json:{period_start:'2026-01-01T00:00:00Z',period_end:'2026-01-30T00:00:00Z',minimum_sample:5,grievance_statuses:{},sla_statuses:{},work_orders:{},workflow_health:{completed:1},outbox_health:{published:1},audit_activity:{},stage_durations:[],policies:[],limitations:[]}});
+     return route.fulfill({json:[]});
+    });
+    await staffPage.goto('http://127.0.0.1:3000/');
+    await staffPage.getByRole('button',{name:'Register',exact:true}).click();
+    await staffPage.getByRole('button',{name:'Register as '+title,exact:true}).click();
+    await staffPage.waitForURL('https://identity.example.test/authorize**');
+    const auth=new URL(staffPage.url());
+    assert.equal(auth.searchParams.get('screen_hint'),'signup');
+    await staffPage.goto('http://127.0.0.1:3000/?code=synthetic&state='+auth.searchParams.get('state'));
+    await staffPage.waitForURL('**/'+portal);
+    await staffPage.getByRole('heading',{name:'Activate invited staff account'}).waitFor();
+    await staffPage.getByLabel('Display name').fill('Synthetic '+title);
+    await staffPage.getByLabel('Staff invitation code').fill('synthetic-invitation-code-123');
+    await staffPage.getByRole('button',{name:'Activate staff account'}).click();
+    await staffPage.getByRole('heading',{name:heading,exact:true}).waitFor();
+    await staffPage.getByRole('button',{name:menu,exact:true}).click();
+    if(portal==='admin')await staffPage.getByRole('heading',{name:'Live operational intelligence'}).waitFor();
+    assert.equal(await staffPage.getByRole('link',{name:'Citizen portal'}).count(),0);
+   }finally{await context.close()}
+  }
   console.log('Browser anonymous, callback, citizen role isolation and 401 session clearing checks passed');
  } finally { await browser.close(); }
 })().catch(e=>{console.error(e);process.exitCode=1});
