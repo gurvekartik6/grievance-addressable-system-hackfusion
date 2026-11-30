@@ -1,0 +1,61 @@
+"""Process submitted grievances locally through a bounded LangGraph advisory flow."""
+import asyncio
+from datetime import datetime, timezone
+from uuid import uuid4
+from sqlalchemy import select
+from backend.app.models.registry import (Grievance, GrievanceStatusHistory, AuditLog, WorkflowExecution, WorkflowStep)
+from backend.app.services.governance import context, active_policy
+from backend.app.agents.workflow import build_graph
+from backend.app.agents.tracing import trace_step
+from scripts.data_validation.loader import load_all_datasets
+
+def assess(state):
+    from langgraph.checkpoint.memory import MemorySaver
+    with trace_step('classification'):
+        graph=build_graph(load_all_datasets(),MemorySaver())
+        result=graph.invoke(state,{'configurable':{'thread_id':str(uuid4())}})
+    return {'outcome':result['outcome'],'evidence':result.get('evidence',[]),
+            'warning':result.get('warning'),'execution_authorized':False}
+
+def move(db,g,target,policy):
+    old=g.status
+    g.status=target
+    g.version+=1
+    db.add_all([GrievanceStatusHistory(grievance_id=g.id,previous_status=old,new_status=target),
+        AuditLog(actor_type='system',action='enrichment.'+target,subject_type='grievance',subject_id=g.id,
+            policy_reference=str(policy.id),before_snapshot={'status':old},
+            after_snapshot={'status':target,'version':g.version})])
+
+async def enrich(db,event):
+    # The outbox transaction and case lock prevent duplicate effects.
+    g,c,d=await context(db,event.aggregate_id)
+    if g.status not in ('submitted','enrichment_pending'):
+        return
+    p=await active_policy(db,c.id)
+    if g.status=='submitted':
+        move(db,g,'enrichment_pending',p)
+    now=datetime.now(timezone.utc)
+    workflow=WorkflowExecution(id=uuid4(),workflow_type='intake_advisory',subject_type='grievance',
+        subject_id=g.id,status='running',correlation_id=str(event.id),started_at=now)
+    db.add(workflow)
+    await db.flush()
+    state={'category_id':c.source_category_id or '', 'description':g.description,
+           'locality':g.locality_code or '', 'sensitive':bool(g.is_sensitive or c.sensitive),
+           'identity_hidden':bool(g.identity_hidden or c.identity_hiding),'policy_rules':p.rules}
+    try:
+        result=await asyncio.to_thread(assess,state)
+        if result['outcome'] not in ('human_review_required','clarification_required'):
+            raise ValueError('Advisory policy blocked')
+    except Exception:
+        result={'outcome':'manual_review_required','execution_authorized':False,'warning':'Advisory unavailable'}
+        workflow.status='failed'
+        workflow.last_error_code='ADVISORY_UNAVAILABLE'
+        move(db,g,'enrichment_delayed',p)
+    else:
+        workflow.status='completed'
+        move(db,g,'triage',p)
+    workflow.checkpoint={**result,'version':g.version,'policy_id':str(p.id),'policy_version':p.version}
+    workflow.completed_at=datetime.now(timezone.utc)
+    db.add(WorkflowStep(workflow_execution_id=workflow.id,step_key='advisory',
+        step_type='langgraph',status=workflow.status,attempt_count=1,output_summary=workflow.checkpoint,
+        started_at=now,completed_at=workflow.completed_at))
