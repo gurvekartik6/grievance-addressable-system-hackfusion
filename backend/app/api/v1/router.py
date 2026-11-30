@@ -40,3 +40,6 @@ router.include_router(workspace.router,tags=['Workspace'])
 
 from backend.app.api.v1.endpoints import lifecycle
 router.include_router(lifecycle.router,tags=['Lifecycle'])
+
+from backend.app.api.v1.endpoints import enrollment
+router.include_router(enrollment.router,tags=['Staff enrollment'])
