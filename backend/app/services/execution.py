@@ -218,3 +218,6 @@ async def escalate_dependency(db,gid,oid,data,actor):
         return {'version':g.version,'escalated':True}
 
 HANDLERS['execution.dependency_escalated']=notify
+
+from backend.app.services.enrichment import enrich
+HANDLERS['grievance.submitted']=enrich
