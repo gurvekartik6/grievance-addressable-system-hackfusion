@@ -7,6 +7,12 @@ const assert = require('node:assert/strict');
   await page.goto('http://127.0.0.1:3000/');
   await page.getByRole('heading',{name:'Public grievance services'}).waitFor();
   assert.equal(await page.getByRole('button',{name:'Sign out'}).count(),0);
+  await page.getByRole('combobox',{name:'Language'}).selectOption('mr');
+  await page.getByRole('heading',{name:'सार्वजनिक तक्रार सेवा',exact:true}).waitFor();
+  await page.goto('http://127.0.0.1:3000/faq');
+  await page.getByRole('heading',{name:'वारंवार विचारले जाणारे प्रश्न',exact:true}).waitFor();
+  await page.getByRole('combobox',{name:'भाषा'}).selectOption('en');
+  await page.getByRole('heading',{name:'Frequently asked questions',exact:true}).waitFor();
   for(const [path,heading] of [['features','Platform features'],['how-it-works','How it works'],['about','About JanSahayak AI'],['faq','Frequently asked questions'],['contact','Contact and support'],['track','Track your grievance'],['privacy','Privacy and safe use']]){
    await page.goto('http://127.0.0.1:3000/'+path);
    await page.getByRole('heading',{name:heading,exact:true}).waitFor();

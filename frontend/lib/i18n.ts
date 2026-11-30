@@ -196,4 +196,446 @@ const catalog: Record<string,[string,string]> = {
 
 'Public grievance services':['सार्वजनिक शिकायत सेवाएँ','सार्वजनिक तक्रार सेवा'], 'Language':['भाषा','भाषा'], 'Development access':['विकास प्रवेश','विकास प्रवेश'], 'Use a valid access token. Session ends on navigation or refresh.':['मान्य प्रवेश टोकन का उपयोग करें। पृष्ठ बदलने या रीफ्रेश करने पर सत्र समाप्त होगा।','वैध प्रवेश टोकन वापरा. पृष्ठ बदलल्यावर किंवा रीफ्रेश केल्यावर सत्र संपेल.'], 'Access token':['प्रवेश टोकन','प्रवेश टोकन'], 'Connect':['जोड़ें','जोडा'], 'Access denied or service unavailable':['प्रवेश अस्वीकृत या सेवा अनुपलब्ध','प्रवेश नाकारला किंवा सेवा अनुपलब्ध'], 'Sign out':['साइन आउट','साइन आउट'], 'Choose a workspace':['कार्यक्षेत्र चुनें','कार्यक्षेत्र निवडा'], 'Notifications':['सूचनाएँ','सूचना'], 'Refresh notifications':['सूचनाएँ फिर से लोड करें','सूचना पुन्हा लोड करा'], 'Load timeline':['समयरेखा देखें','कालक्रम पहा'], 'Refresh work orders':['कार्य आदेश फिर से लोड करें','कार्य आदेश पुन्हा लोड करा'], 'Blocked by dependencies':['पूर्व कार्य लंबित','पूर्व कामे प्रलंबित'], 'No open dependencies':['कोई पूर्व कार्य लंबित नहीं','पूर्व कामे प्रलंबित नाहीत'], 'Select order':['कार्य चुनें','काम निवडा'], 'Filter graph':['ग्राफ फ़िल्टर करें','आलेख गाळणी'], 'Load categories':['श्रेणियाँ लोड करें','श्रेणी लोड करा'], 'New draft':['नया मसौदा','नवीन मसुदा'], 'Human review queue':['मानवीय समीक्षा कतार','मानवी पुनरावलोकन रांग'], 'Refresh queue':['कतार रीफ्रेश करें','रांग पुन्हा लोड करा'], 'Load advisory intelligence':['सलाह देखें','सल्ला पहा'], 'Reason code':['कारण कोड','कारण कोड'], 'Decision reason':['निर्णय का कारण','निर्णयाचे कारण'], 'Department execution':['विभागीय कार्यवाही','विभागीय कार्यवाही'], 'Grievance UUID':['शिकायत पहचान','तक्रार ओळख'], 'Grievance version':['शिकायत संस्करण','तक्रार आवृत्ती'], 'Get recommendation':['सुझाव प्राप्त करें','शिफारस मिळवा'], 'Confirm assignment':['आवंटन की पुष्टि','काम वाटपाची पुष्टी'], 'Confirmed department UUID':['पुष्ट विभाग पहचान','पुष्टी केलेला विभाग'], 'Work order title':['कार्य शीर्षक','कामाचे शीर्षक'], 'Instructions':['निर्देश','सूचना'], 'Prerequisite order UUIDs (comma separated)':['पूर्व कार्य पहचान (अल्पविराम से अलग)','पूर्व कामांची ओळख (स्वल्पविरामाने वेगळी)'], 'Create work order':['कार्य आदेश बनाएँ','कार्य आदेश तयार करा'], 'Work order UUID':['कार्य आदेश पहचान','कार्य आदेश ओळख'], 'Order version':['कार्य संस्करण','कामाची आवृत्ती'], 'Synthetic historical analytics':['कृत्रिम ऐतिहासिक विश्लेषण','कृत्रिम ऐतिहासिक विश्लेषण'], 'Load aggregate report':['समेकित रिपोर्ट देखें','एकत्रित अहवाल पहा'], 'Hotspots':['अधिक शिकायत वाले क्षेत्र','अधिक तक्रारींचे क्षेत्र'], 'Historical unresolved workload':['ऐतिहासिक लंबित कार्य','ऐतिहासिक प्रलंबित कामे'], 'Aggregate knowledge graph':['समेकित ज्ञान ग्राफ','एकत्रित ज्ञान आलेख'], 'Advisory recommendations':['सलाह और सुझाव','सल्ला आणि शिफारसी'], 'What-if simulation — no live changes':['परिदृश्य अनुकरण — कोई वास्तविक बदलाव नहीं','परिस्थिती अनुकरण — प्रत्यक्ष बदल नाही'], 'Run scenario':['अनुकरण चलाएँ','अनुकरण करा'], 'Loading…':['लोड हो रहा है…','लोड होत आहे…'], 'Server response received.':['सर्वर उत्तर प्राप्त हुआ।','सर्व्हरचा प्रतिसाद मिळाला.'], 'Request failed.':['अनुरोध विफल।','विनंती अयशस्वी.'], 'Submit this human decision?':['यह निर्णय भेजें?','हा निर्णय पाठवायचा?'], 'Execute approved assignment?':['स्वीकृत आवंटन लागू करें?','मंजूर वाटप लागू करायचे?'], 'Update work order? Server checks dependencies.':['कार्य अद्यतन करें? सर्वर पूर्व कार्य जाँचता है।','काम अद्ययावत करायचे? सर्व्हर पूर्व कामे तपासतो.']
 };
+Object.assign(catalog,{
+  "Features": [
+    "विशेषताएँ",
+    "वैशिष्ट्ये"
+  ],
+  "How it works": [
+    "यह कैसे काम करता है",
+    "हे कसे कार्य करते"
+  ],
+  "About": [
+    "परिचय",
+    "परिचय"
+  ],
+  "FAQ": [
+    "सामान्य प्रश्न",
+    "सामान्य प्रश्न"
+  ],
+  "Contact": [
+    "संपर्क",
+    "संपर्क"
+  ],
+  "Describe the issue": [
+    "समस्या का वर्णन करें",
+    "समस्येचे वर्णन करा"
+  ],
+  "Choose a service category and provide a locality and clear description.": [
+    "सेवा श्रेणी चुनें और स्थान तथा स्पष्ट विवरण दें।",
+    "सेवा श्रेणी निवडा आणि ठिकाण व स्पष्ट वर्णन द्या."
+  ],
+  "Review and submit": [
+    "समीक्षा करें और भेजें",
+    "तपासा आणि सादर करा"
+  ],
+  "Check your draft and explicitly confirm the complaint.": [
+    "मसौदा जाँचें और शिकायत की पुष्टि करें।",
+    "मसुदा तपासा आणि तक्रारीची पुष्टी करा."
+  ],
+  "Track progress": [
+    "प्रगति देखें",
+    "प्रगती पहा"
+  ],
+  "Keep your registration reference and view updates in your account.": [
+    "पंजीकरण संदर्भ रखें और खाते में अपडेट देखें।",
+    "नोंदणी संदर्भ जतन करा आणि खात्यातील अद्यतने पहा."
+  ],
+  "Review the outcome": [
+    "परिणाम की समीक्षा करें",
+    "निकाल तपासा"
+  ],
+  "Accept a resolution or raise a dispute if the problem remains.": [
+    "समाधान स्वीकार करें या समस्या बनी रहे तो विवाद दर्ज करें।",
+    "निराकरण स्वीकारा किंवा समस्या कायम असल्यास आक्षेप नोंदवा."
+  ],
+  "Guided registration": [
+    "मार्गदर्शित पंजीकरण",
+    "मार्गदर्शित नोंदणी"
+  ],
+  "Save a draft and verify your details before submitting.": [
+    "भेजने से पहले मसौदा सहेजें और विवरण जाँचें।",
+    "सादर करण्यापूर्वी मसुदा जतन करा आणि तपशील तपासा."
+  ],
+  "Transparent tracking": [
+    "पारदर्शी ट्रैकिंग",
+    "पारदर्शक मागोवा"
+  ],
+  "Follow your own grievance history and resolution status.": [
+    "अपनी शिकायत का इतिहास और समाधान स्थिति देखें।",
+    "स्वतःच्या तक्रारीचा इतिहास आणि निराकरण स्थिती पहा."
+  ],
+  "Human oversight": [
+    "मानवीय निगरानी",
+    "मानवी देखरेख"
+  ],
+  "AI suggestions assist authorized reviewers; people remain responsible for decisions.": [
+    "एआई सुझाव अधिकृत समीक्षकों की सहायता करते हैं; निर्णयों की जिम्मेदारी मनुष्यों की है।",
+    "एआय सूचना अधिकृत पुनरावलोकनकर्त्यांना मदत करतात; निर्णयांची जबाबदारी माणसांची आहे."
+  ],
+  "Department coordination": [
+    "विभाग समन्वय",
+    "विभाग समन्वय"
+  ],
+  "Authorized teams coordinate work orders and dependencies.": [
+    "अधिकृत दल कार्य आदेश और निर्भरताओं का समन्वय करते हैं।",
+    "अधिकृत पथके कार्य आदेश आणि अवलंबित्वांचा समन्वय करतात."
+  ],
+  "Multilingual workspace": [
+    "बहुभाषी कार्यक्षेत्र",
+    "बहुभाषिक कार्यक्षेत्र"
+  ],
+  "English, Hindi and Marathi are supported in the existing workspace.": [
+    "कार्यक्षेत्र में अंग्रेज़ी, हिंदी और मराठी उपलब्ध हैं।",
+    "कार्यक्षेत्रात इंग्रजी, हिंदी आणि मराठी उपलब्ध आहेत."
+  ],
+  "Civic intelligence": [
+    "नागरिक सेवा विश्लेषण",
+    "नागरी सेवा विश्लेषण"
+  ],
+  "Synthetic historical analysis supports investigation, not automatic spending or enforcement.": [
+    "कृत्रिम ऐतिहासिक विश्लेषण जाँच में सहायता करता है, स्वचालित खर्च या प्रवर्तन में नहीं।",
+    "कृत्रिम ऐतिहासिक विश्लेषण तपासाला मदत करते, स्वयंचलित खर्च किंवा अंमलबजावणीला नाही."
+  ],
+  "Is this an official government service?": [
+    "क्या यह आधिकारिक सरकारी सेवा है?",
+    "ही अधिकृत सरकारी सेवा आहे का?"
+  ],
+  "No. JanSahayak AI is a hackathon prototype. Use the official CPGRAMS portal for actual government grievances.": [
+    "नहीं। जनसहायक एआई एक हैकाथॉन प्रोटोटाइप है। वास्तविक सरकारी शिकायतों के लिए आधिकारिक CPGRAMS पोर्टल का उपयोग करें।",
+    "नाही. जनसहायक एआय हा हॅकाथॉन प्रोटोटाइप आहे. वास्तविक सरकारी तक्रारींसाठी अधिकृत CPGRAMS पोर्टल वापरा."
+  ],
+  "How do I register a complaint?": [
+    "शिकायत कैसे दर्ज करें?",
+    "तक्रार कशी नोंदवावी?"
+  ],
+  "Sign in, open your citizen workspace, save your profile, describe the issue, save a draft and confirm it.": [
+    "साइन इन करें, नागरिक कार्यक्षेत्र खोलें, प्रोफ़ाइल सहेजें, समस्या बताएँ, मसौदा सहेजें और पुष्टि करें।",
+    "साइन इन करा, नागरिक कार्यक्षेत्र उघडा, प्रोफाइल जतन करा, समस्या सांगा, मसुदा जतन करा आणि पुष्टी करा."
+  ],
+  "How do I track a complaint?": [
+    "शिकायत की स्थिति कैसे देखें?",
+    "तक्रारीची स्थिती कशी पाहावी?"
+  ],
+  "Sign in to the same account and open My grievances. You can also search using your tracking reference.": [
+    "उसी खाते में साइन इन करें और मेरी शिकायतें खोलें। ट्रैकिंग संदर्भ से भी खोज सकते हैं।",
+    "त्याच खात्यात साइन इन करून माझ्या तक्रारी उघडा. ट्रॅकिंग संदर्भानेही शोध घेता येतो."
+  ],
+  "Can I change a draft?": [
+    "क्या मैं मसौदा बदल सकता हूँ?",
+    "मी मसुदा बदलू शकतो का?"
+  ],
+  "Yes, before confirmation. Check the updated details before submitting.": [
+    "हाँ, पुष्टि से पहले। भेजने से पहले नए विवरण जाँचें।",
+    "होय, पुष्टीपूर्वी. सादर करण्यापूर्वी अद्ययावत तपशील तपासा."
+  ],
+  "What if the resolution is unsatisfactory?": [
+    "समाधान संतोषजनक न हो तो क्या करें?",
+    "निराकरण समाधानकारक नसल्यास काय करावे?"
+  ],
+  "Open the resolution and submit a dispute with a reason. An authorized reviewer must assess it.": [
+    "समाधान खोलें और कारण सहित विवाद दर्ज करें। अधिकृत समीक्षक इसकी जाँच करेगा।",
+    "निराकरण उघडा आणि कारणासह आक्षेप नोंदवा. अधिकृत पुनरावलोकनकर्ता त्याचे मूल्यांकन करेल."
+  ],
+  "Why can I only see the citizen workspace?": [
+    "मुझे केवल नागरिक कार्यक्षेत्र क्यों दिखता है?",
+    "मला फक्त नागरिक कार्यक्षेत्र का दिसते?"
+  ],
+  "New accounts receive citizen access. Staff workspaces require permission assigned by an authorized administrator.": [
+    "नए खातों को नागरिक प्रवेश मिलता है। कर्मचारी कार्यक्षेत्र के लिए अधिकृत प्रशासक की अनुमति आवश्यक है।",
+    "नवीन खात्यांना नागरिक प्रवेश मिळतो. कर्मचारी कार्यक्षेत्रासाठी अधिकृत प्रशासकाची परवानगी आवश्यक आहे."
+  ],
+  "Does AI make final decisions?": [
+    "क्या एआई अंतिम निर्णय लेता है?",
+    "एआय अंतिम निर्णय घेते का?"
+  ],
+  "No. AI recommendations are advisory and protected decisions require human authorization.": [
+    "नहीं। एआई सुझाव सलाहकारी हैं और संरक्षित निर्णयों के लिए मानवीय अनुमति चाहिए।",
+    "नाही. एआय शिफारसी सल्लागार आहेत आणि संरक्षित निर्णयांसाठी मानवी अधिकृतता आवश्यक आहे."
+  ],
+  "Should I enter real personal information?": [
+    "क्या मुझे वास्तविक व्यक्तिगत जानकारी देनी चाहिए?",
+    "मी खरी वैयक्तिक माहिती द्यावी का?"
+  ],
+  "No. Use fictional demonstration data. Never enter passwords, identity numbers or confidential information.": [
+    "नहीं। काल्पनिक प्रदर्शन डेटा उपयोग करें। पासवर्ड, पहचान संख्या या गोपनीय जानकारी कभी न भरें।",
+    "नाही. काल्पनिक प्रात्यक्षिक डेटा वापरा. पासवर्ड, ओळख क्रमांक किंवा गोपनीय माहिती कधीही भरू नका."
+  ],
+  "Skip to content": [
+    "मुख्य सामग्री पर जाएँ",
+    "मुख्य मजकुराकडे जा"
+  ],
+  "HackFusion project · Demonstration service · Not an official government portal": [
+    "HackFusion परियोजना · प्रदर्शन सेवा · आधिकारिक सरकारी पोर्टल नहीं",
+    "HackFusion प्रकल्प · प्रात्यक्षिक सेवा · अधिकृत सरकारी पोर्टल नाही"
+  ],
+  "Citizen-first grievance management": [
+    "नागरिक-केंद्रित शिकायत प्रबंधन",
+    "नागरिक-केंद्रित तक्रार व्यवस्थापन"
+  ],
+  "Main navigation": [
+    "मुख्य नेविगेशन",
+    "मुख्य नेव्हिगेशन"
+  ],
+  "My workspace": [
+    "मेरा कार्यक्षेत्र",
+    "माझे कार्यक्षेत्र"
+  ],
+  "Sign in": [
+    "साइन इन",
+    "साइन इन"
+  ],
+  "Register": [
+    "पंजीकरण करें",
+    "नोंदणी करा"
+  ],
+  "Choose sign-in portal": [
+    "साइन-इन पोर्टल चुनें",
+    "साइन-इन पोर्टल निवडा"
+  ],
+  "Choose your portal": [
+    "अपना पोर्टल चुनें",
+    "तुमचे पोर्टल निवडा"
+  ],
+  "Citizen": [
+    "नागरिक",
+    "नागरिक"
+  ],
+  "Register and track grievances": [
+    "शिकायतें दर्ज करें और स्थिति देखें",
+    "तक्रारी नोंदवा आणि स्थिती पहा"
+  ],
+  "Grievance officer": [
+    "शिकायत अधिकारी",
+    "तक्रार अधिकारी"
+  ],
+  "Review evidence and AI recommendations": [
+    "साक्ष्य और एआई सुझावों की समीक्षा",
+    "पुरावे आणि एआय शिफारसी तपासा"
+  ],
+  "Department": [
+    "विभाग",
+    "विभाग"
+  ],
+  "Manage assignments and work orders": [
+    "आवंटन और कार्य आदेश प्रबंधित करें",
+    "कामाचे वाटप आणि कार्य आदेश व्यवस्थापित करा"
+  ],
+  "Administrator": [
+    "प्रशासक",
+    "प्रशासक"
+  ],
+  "District intelligence and recovery": [
+    "जिला विश्लेषण और पुनर्प्राप्ति",
+    "जिल्हा विश्लेषण आणि पुनर्प्राप्ती"
+  ],
+  "Register as": [
+    "के रूप में पंजीकरण",
+    "म्हणून नोंदणी"
+  ],
+  "Sign in as": [
+    "के रूप में साइन इन",
+    "म्हणून साइन इन"
+  ],
+  "Cancel": [
+    "रद्द करें",
+    "रद्द करा"
+  ],
+  "Sign-in unavailable. Try again later.": [
+    "साइन इन उपलब्ध नहीं है। बाद में प्रयास करें।",
+    "साइन इन उपलब्ध नाही. नंतर पुन्हा प्रयत्न करा."
+  ],
+  "Citizen registration is open. Staff registration creates an identity but privileged access requires approval.": [
+    "नागरिक पंजीकरण खुला है। कर्मचारी पंजीकरण पहचान बनाता है, लेकिन विशेष प्रवेश के लिए अनुमोदन चाहिए।",
+    "नागरिक नोंदणी खुली आहे. कर्मचारी नोंदणीने ओळख तयार होते, परंतु विशेष प्रवेशासाठी मंजुरी आवश्यक आहे."
+  ],
+  "Accessible · Accountable · Human-led": [
+    "सुलभ · जवाबदेह · मानव-नेतृत्व",
+    "सुलभ · उत्तरदायी · मानवी नेतृत्व"
+  ],
+  "Your concerns deserve a clear path to resolution.": [
+    "आपकी समस्याओं के समाधान का स्पष्ट मार्ग होना चाहिए।",
+    "तुमच्या समस्यांच्या निराकरणासाठी स्पष्ट मार्ग असावा."
+  ],
+  "Register a civic issue, follow its progress and review the outcome through one transparent platform.": [
+    "एक पारदर्शी मंच पर नागरिक समस्या दर्ज करें, प्रगति देखें और परिणाम की समीक्षा करें।",
+    "एका पारदर्शक मंचावर नागरी समस्या नोंदवा, प्रगती पहा आणि निकाल तपासा."
+  ],
+  "Register a grievance": [
+    "शिकायत दर्ज करें",
+    "तक्रार नोंदवा"
+  ],
+  "Track a grievance": [
+    "शिकायत की स्थिति देखें",
+    "तक्रारीची स्थिती पहा"
+  ],
+  "Your service journey": [
+    "आपकी सेवा यात्रा",
+    "तुमचा सेवा प्रवास"
+  ],
+  "Common civic concerns": [
+    "सामान्य नागरिक समस्याएँ",
+    "सामान्य नागरी समस्या"
+  ],
+  "Roads and public infrastructure": [
+    "सड़कें और सार्वजनिक बुनियादी ढाँचा",
+    "रस्ते आणि सार्वजनिक पायाभूत सुविधा"
+  ],
+  "Water supply": [
+    "जल आपूर्ति",
+    "पाणीपुरवठा"
+  ],
+  "Sanitation and waste": [
+    "स्वच्छता और कचरा",
+    "स्वच्छता आणि कचरा"
+  ],
+  "Street lighting": [
+    "सड़क प्रकाश",
+    "रस्त्यावरील दिवे"
+  ],
+  "Public service delivery": [
+    "सार्वजनिक सेवा वितरण",
+    "सार्वजनिक सेवा वितरण"
+  ],
+  "Other civic issues": [
+    "अन्य नागरिक समस्याएँ",
+    "इतर नागरी समस्या"
+  ],
+  "Report an issue →": [
+    "समस्या दर्ज करें →",
+    "समस्या नोंदवा →"
+  ],
+  "Built for a transparent process": [
+    "पारदर्शी प्रक्रिया के लिए निर्मित",
+    "पारदर्शक प्रक्रियेसाठी निर्मित"
+  ],
+  "Explore all features →": [
+    "सभी विशेषताएँ देखें →",
+    "सर्व वैशिष्ट्ये पहा →"
+  ],
+  "Platform features": [
+    "मंच की विशेषताएँ",
+    "मंचाची वैशिष्ट्ये"
+  ],
+  "Tools for citizens, reviewers and operational teams.": [
+    "नागरिकों, समीक्षकों और संचालन दलों के लिए उपकरण।",
+    "नागरिक, पुनरावलोकनकर्ते आणि कार्यसंचालन पथकांसाठी साधने."
+  ],
+  "Open workspace": [
+    "कार्यक्षेत्र खोलें",
+    "कार्यक्षेत्र उघडा"
+  ],
+  "What happens behind the scenes?": [
+    "प्रक्रिया के भीतर क्या होता है?",
+    "प्रक्रियेमध्ये काय होते?"
+  ],
+  "Authorized reviewers examine the complaint and applicable policy. Approved assignments proceed to department work, resolution review and citizen confirmation. A dispute may lead to independent review and reopening.": [
+    "अधिकृत समीक्षक शिकायत और लागू नीति की जाँच करते हैं। अनुमोदित कार्य विभागीय कार्यवाही, समाधान समीक्षा और नागरिक पुष्टि तक जाते हैं। विवाद होने पर स्वतंत्र समीक्षा और पुनः खोलना संभव है।",
+    "अधिकृत पुनरावलोकनकर्ते तक्रार आणि लागू धोरण तपासतात. मंजूर कामे विभागीय कार्यवाही, निराकरण समीक्षा आणि नागरिक पुष्टीपर्यंत जातात. आक्षेपानंतर स्वतंत्र पुनरावलोकन व पुन्हा उघडणे शक्य आहे."
+  ],
+  "Get started": [
+    "शुरू करें",
+    "सुरू करा"
+  ],
+  "About JanSahayak AI": [
+    "जनसहायक एआई के बारे में",
+    "जनसहायक एआयविषयी"
+  ],
+  "Our purpose": [
+    "हमारा उद्देश्य",
+    "आमचा उद्देश"
+  ],
+  "A student-built HackFusion prototype exploring accessible civic grievance management, accountable AI assistance and transparent public-service workflows.": [
+    "छात्रों द्वारा बनाया गया HackFusion प्रोटोटाइप, जो सुलभ शिकायत प्रबंधन, जवाबदेह एआई सहायता और पारदर्शी सार्वजनिक सेवा प्रक्रियाओं पर केंद्रित है।",
+    "विद्यार्थ्यांनी तयार केलेला HackFusion प्रोटोटाइप, जो सुलभ तक्रार व्यवस्थापन, उत्तरदायी एआय सहाय्य आणि पारदर्शक सार्वजनिक सेवा प्रक्रियांवर केंद्रित आहे."
+  ],
+  "Our approach": [
+    "हमारा दृष्टिकोण",
+    "आमचा दृष्टिकोन"
+  ],
+  "Human authorization, role-based access, audit history and explicit citizen confirmation are central to the design.": [
+    "मानवीय अनुमति, भूमिका-आधारित प्रवेश, ऑडिट इतिहास और स्पष्ट नागरिक पुष्टि डिज़ाइन के केंद्र में हैं।",
+    "मानवी अधिकृतता, भूमिका-आधारित प्रवेश, लेखापरीक्षण इतिहास आणि स्पष्ट नागरिक पुष्टी या रचनेच्या केंद्रस्थानी आहेत."
+  ],
+  "Service boundaries": [
+    "सेवा की सीमाएँ",
+    "सेवेच्या मर्यादा"
+  ],
+  "This prototype does not connect to government grievance systems or guarantee a real-world resolution. Historical intelligence is based on synthetic records.": [
+    "यह प्रोटोटाइप सरकारी शिकायत प्रणालियों से जुड़ा नहीं है और वास्तविक समाधान की गारंटी नहीं देता। ऐतिहासिक विश्लेषण कृत्रिम रिकॉर्ड पर आधारित है।",
+    "हा प्रोटोटाइप सरकारी तक्रार प्रणालींशी जोडलेला नाही आणि प्रत्यक्ष निराकरणाची हमी देत नाही. ऐतिहासिक विश्लेषण कृत्रिम नोंदींवर आधारित आहे."
+  ],
+  "Frequently asked questions": [
+    "अक्सर पूछे जाने वाले प्रश्न",
+    "वारंवार विचारले जाणारे प्रश्न"
+  ],
+  "Contact and support": [
+    "संपर्क और सहायता",
+    "संपर्क आणि मदत"
+  ],
+  "Prototype support": [
+    "प्रोटोटाइप सहायता",
+    "प्रोटोटाइप मदत"
+  ],
+  "For technical issues, contact the project team through your hackathon coordinator. Include the page name, error message and steps to reproduce, without personal information or tokens. No dedicated support mailbox has been configured.": [
+    "तकनीकी समस्याओं के लिए हैकाथॉन समन्वयक के माध्यम से प्रोजेक्ट टीम से संपर्क करें। व्यक्तिगत जानकारी या टोकन के बिना पृष्ठ का नाम, त्रुटि संदेश और समस्या दोहराने के चरण दें। अलग सहायता ईमेल उपलब्ध नहीं है।",
+    "तांत्रिक समस्यांसाठी हॅकाथॉन समन्वयकाद्वारे प्रकल्प पथकाशी संपर्क साधा. वैयक्तिक माहिती किंवा टोकन न देता पृष्ठाचे नाव, त्रुटी संदेश आणि समस्या पुन्हा निर्माण करण्याच्या पायऱ्या द्या. स्वतंत्र मदत ईमेल उपलब्ध नाही."
+  ],
+  "Read common questions": [
+    "सामान्य प्रश्न पढ़ें",
+    "सामान्य प्रश्न वाचा"
+  ],
+  "Actual government grievances": [
+    "वास्तविक सरकारी शिकायतें",
+    "प्रत्यक्ष सरकारी तक्रारी"
+  ],
+  "Use the official public grievance service for real complaints.": [
+    "वास्तविक शिकायतों के लिए आधिकारिक जनशिकायत सेवा उपयोग करें।",
+    "प्रत्यक्ष तक्रारींसाठी अधिकृत जनतक्रार सेवा वापरा."
+  ],
+  "Official CPGRAMS portal": [
+    "आधिकारिक CPGRAMS पोर्टल",
+    "अधिकृत CPGRAMS पोर्टल"
+  ],
+  "Official contact information": [
+    "आधिकारिक संपर्क जानकारी",
+    "अधिकृत संपर्क माहिती"
+  ],
+  "Track your grievance": [
+    "अपनी शिकायत की स्थिति देखें",
+    "तुमच्या तक्रारीची स्थिती पहा"
+  ],
+  "Keep your registration reference ready": [
+    "पंजीकरण संदर्भ तैयार रखें",
+    "नोंदणी संदर्भ तयार ठेवा"
+  ],
+  "For privacy, tracking is available only to the account that submitted the complaint. Open your citizen workspace and use My grievances or Find grievance.": [
+    "गोपनीयता के लिए स्थिति केवल उस खाते में उपलब्ध है जिसने शिकायत दर्ज की थी। नागरिक कार्यक्षेत्र में मेरी शिकायतें या शिकायत खोजें उपयोग करें।",
+    "गोपनीयतेसाठी स्थिती फक्त तक्रार सादर केलेल्या खात्यात उपलब्ध आहे. नागरिक कार्यक्षेत्रात माझ्या तक्रारी किंवा तक्रार शोधा वापरा."
+  ],
+  "Sign in / open workspace": [
+    "साइन इन / कार्यक्षेत्र खोलें",
+    "साइन इन / कार्यक्षेत्र उघडा"
+  ],
+  "Privacy and safe use": [
+    "गोपनीयता और सुरक्षित उपयोग",
+    "गोपनीयता आणि सुरक्षित वापर"
+  ],
+  "Use synthetic demonstration information only. Authentication is handled by the configured identity provider. Grievance access is restricted by account permissions. Do not enter confidential documents, identity numbers or passwords. AI processing and analytics are subject to application safeguards; this prototype is not a certified government service.": [
+    "केवल कृत्रिम प्रदर्शन जानकारी उपयोग करें। प्रमाणीकरण कॉन्फ़िगर किए गए पहचान प्रदाता द्वारा होता है। शिकायत प्रवेश खाते की अनुमतियों तक सीमित है। गोपनीय दस्तावेज़, पहचान संख्या या पासवर्ड न भरें। एआई प्रसंस्करण और विश्लेषण सुरक्षा उपायों के अधीन हैं; यह प्रमाणित सरकारी सेवा नहीं है।",
+    "फक्त कृत्रिम प्रात्यक्षिक माहिती वापरा. प्रमाणीकरण संरचित ओळख प्रदात्याद्वारे होते. तक्रारींचा प्रवेश खात्याच्या परवानग्यांपुरता मर्यादित आहे. गोपनीय दस्तऐवज, ओळख क्रमांक किंवा पासवर्ड भरू नका. एआय प्रक्रिया आणि विश्लेषण सुरक्षा उपायांच्या अधीन आहेत; ही प्रमाणित सरकारी सेवा नाही."
+  ],
+  "HackFusion demonstration project": [
+    "HackFusion प्रदर्शन परियोजना",
+    "HackFusion प्रात्यक्षिक प्रकल्प"
+  ],
+  "Help & FAQ": [
+    "सहायता और सामान्य प्रश्न",
+    "मदत आणि सामान्य प्रश्न"
+  ],
+  "Official grievance portal": [
+    "आधिकारिक शिकायत पोर्टल",
+    "अधिकृत तक्रार पोर्टल"
+  ]
+});
 export function tr(lang:string,key:string):string{return lang==='en'?key:catalog[key]?.[lang==='hi'?0:1]??key}
