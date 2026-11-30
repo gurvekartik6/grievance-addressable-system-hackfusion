@@ -36,6 +36,12 @@ async def operate(db, gid, data, actor, action):
             orders = (await db.scalars(select(WorkOrder).where(WorkOrder.grievance_id==gid))).all()
             if not orders or any(o.status!="completed" for o in orders) or not data.text.strip():
                 conflict()
+            evidence_items=[]
+            allowed_orders={o.id for o in orders}
+            for item in getattr(data,"evidence_items",[]):
+                if item.order_id not in allowed_orders or not item.observation.strip():
+                    raise HTTPException(422,"Evidence must reference completed work on this grievance")
+                evidence_items.append({"order_id":str(item.order_id),"observation":item.observation.strip(),"recorded_by":str(actor.user_id),"recorded_at":datetime.now(timezone.utc).isoformat()})
             if r:
                 previous=r.evidence or {}
                 old_ids=set(previous.get("order_ids",[]))
@@ -46,9 +52,9 @@ async def operate(db, gid, data, actor, action):
                 r.resolved_by_user_id=actor.user_id
                 r.resolved_at=datetime.now(timezone.utc)
                 r.citizen_confirmed=False
-                r.evidence={"policy_id":str(p.id),"policy_version":p.version,"order_ids":[str(o.id) for o in orders],"revisions":history}
+                r.evidence={"policy_id":str(p.id),"policy_version":p.version,"order_ids":[str(o.id) for o in orders],"revisions":history,"observations":evidence_items}
             else:
-                r = ResolutionRecord(id=uuid4(),grievance_id=gid,resolved_by_user_id=actor.user_id,resolution_summary=data.text.strip(),resolved_at=datetime.now(timezone.utc),citizen_confirmed=False,evidence={"policy_id":str(p.id),"policy_version":p.version,"order_ids":[str(o.id) for o in orders]})
+                r = ResolutionRecord(id=uuid4(),grievance_id=gid,resolved_by_user_id=actor.user_id,resolution_summary=data.text.strip(),resolved_at=datetime.now(timezone.utc),citizen_confirmed=False,evidence={"policy_id":str(p.id),"policy_version":p.version,"order_ids":[str(o.id) for o in orders],"observations":evidence_items})
                 db.add(r)
             target="resolution_proposed"
         else:
