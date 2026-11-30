@@ -81,3 +81,21 @@ async def queue(db,actor,review_id=None):
         if not result: raise HTTPException(404,'Review unavailable')
         return result[0]
     return result
+
+
+async def prepare_review(db, grievance_id, version, actor):
+    """Explicit officer fallback for cases waiting for unavailable enrichment."""
+    async with db.begin():
+        g,c,d=await context(db,grievance_id)
+        authorize(actor,d,bool(g.is_sensitive or g.identity_hidden or c.sensitive or c.identity_hiding))
+        if g.status not in ('submitted','enrichment_pending','enrichment_delayed') or g.version!=version:
+            raise HTTPException(409,'Case state or version conflict')
+        p=await active_policy(db,c.id)
+        try: evaluate(p.rules,g,c)
+        except ValueError: raise HTTPException(409,'Unsupported policy')
+        if g.status=='submitted':
+            transition(db,g,'enrichment_pending',actor,p,'enrichment.started')
+        if g.status=='enrichment_pending':
+            transition(db,g,'enrichment_delayed',actor,p,'enrichment.manual_fallback')
+        transition(db,g,'triage',actor,p,'enrichment.manual_triage')
+        return {'status':g.status,'version':g.version,'analysis':'manual_fallback','execution_authorized':False}
