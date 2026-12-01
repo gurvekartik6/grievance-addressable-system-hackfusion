@@ -56,3 +56,20 @@ def test_submitted_event_advances_once():
         finally:
             await dispose_database_engine()
     asyncio.run(run())
+
+
+def test_checkpoint_fallback_records_safe_reason(monkeypatch):
+    from backend.app.core.config import settings
+    from backend.app.agents import durable_intake
+    from scripts.data_validation.loader import load_all_datasets
+    row=load_all_datasets()['grievance_category_master.csv'][0]
+    monkeypatch.setattr(settings,'environment','production')
+    monkeypatch.setattr(settings,'durable_intake_checkpoints',True)
+    def fail(*args):
+        raise OSError('sensitive connection details must not appear')
+    monkeypatch.setattr(durable_intake,'resume_intake',fail)
+    result=assess({'category_id':row['category_id'],'description':'Synthetic issue','locality':'Demo','sensitive':False,'identity_hidden':False,'policy_rules':{'schema_version':1,'require_human_review':True},'_checkpoint_thread':'synthetic'})
+    assert result['checkpoint_mode']=='local_fallback'
+    assert result['checkpoint_error_code']=='CHECKPOINT_DATABASE_UNAVAILABLE'
+    assert 'sensitive connection details' not in str(result)
+    assert result['execution_authorized'] is False

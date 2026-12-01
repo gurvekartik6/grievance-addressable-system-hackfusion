@@ -1,0 +1,100 @@
+"""Explicit one-shot operational diagnostic, using only vetted synthetic text.
+Credentials stay in the deployed process. No grievance or identity data is read.
+"""
+import asyncio
+import os
+from datetime import datetime,timezone,timedelta
+from hashlib import sha256
+from uuid import uuid4
+from sqlalchemy import select, update, text
+from sqlalchemy.dialects.postgresql import insert
+from backend.app.models.registry import IdempotencyRecord
+from backend.app.agents.gemini import Gemini,GeminiFailure
+from backend.app.agents.pipeline import run_synthetic
+from backend.app.core.config import settings
+
+SCOPE='operations:ai-diagnostic'
+
+async def claim(db,key):
+    now=datetime.now(timezone.utc)
+    stmt=insert(IdempotencyRecord).values(scope=SCOPE,idempotency_key=key,request_hash=sha256(key.encode()).hexdigest(),status='pending',response_snapshot={'status':'running','observed_at':now.isoformat()},expires_at=now+timedelta(days=30))
+    return await db.scalar(stmt.on_conflict_do_nothing(index_elements=['scope','idempotency_key']).returning(IdempotencyRecord.id))
+
+def create_trace(trace_id):
+    # SDK v3 is pinned. Explicit authentication, metadata-only span and flush.
+    from langfuse import get_client
+    if os.getenv('LANGFUSE_ENABLED')!='1' or not all(os.getenv(k) for k in ('LANGFUSE_PUBLIC_KEY','LANGFUSE_SECRET_KEY')):
+        return 'not_configured'
+    client=get_client()
+    if not client.auth_check(): return 'authentication_failed'
+    with client.start_as_current_observation(name='synthetic-provider-diagnostic',as_type='span',trace_context={'trace_id':trace_id}):
+        pass
+    client.flush()
+    return 'submitted'
+
+def trace_visible(trace_id):
+    from langfuse import get_client
+    # Fetch by exact trace identifier; never return the trace payload.
+    try:
+        record=get_client().api.trace.get(trace_id)
+        return getattr(record,'id',None)==trace_id
+    except Exception:
+        return False
+
+async def check_trace(trace_id):
+    try:
+        status=await asyncio.wait_for(asyncio.to_thread(create_trace,trace_id),timeout=35)
+        if status!='submitted':return status
+        for _ in range(3):
+            if await asyncio.wait_for(asyncio.to_thread(trace_visible,trace_id),timeout=10):
+                return 'verified'
+            await asyncio.sleep(10)
+        return 'submitted_unconfirmed'
+    except Exception:
+        return 'unconfirmed'
+
+async def run_once(key):
+    if settings.environment!='production' or not key or len(key)>80:return
+    from backend.app.infrastructure.database.session import AsyncSessionFactory
+    from backend.app.api.v1.endpoints.intelligence import eligible_rows
+    from backend.app.services.worker_health import record_provider_observation
+    from scripts.data_validation.loader import load_all_datasets
+    # Only an explicitly enabled run is claimed; restarts cannot repeat a claimed ID.
+    try:
+        async with AsyncSessionFactory() as db:
+            async with db.begin():
+                marker=await claim(db,key)
+        if marker is None:return
+    except Exception:
+        return
+    result={'status':'completed','observed_at':datetime.now(timezone.utc).isoformat(),'gemini':'unconfirmed','semantic':'unconfirmed','langfuse':'unconfirmed'}
+    try:
+        datasets=load_all_datasets()
+        source=eligible_rows(datasets)[0]['grievance_id']
+        async with AsyncSessionFactory() as db:
+            value=await asyncio.wait_for(run_synthetic(db,Gemini(),datasets,source,external_processing_allowed=True),timeout=80)
+        result['gemini']='verified'
+        result['semantic']='verified' if value.get('semantic',{}).get('evidence') else 'no_verified_matches'
+        result['gemini_trace_reference']=value.get('trace_reference')
+        await record_provider_observation(True)
+    except Exception as exc:
+        code=exc.code if isinstance(exc,GeminiFailure) else 'assessment_failed'
+        result['gemini']=code
+        await record_provider_observation(False,code)
+    # Verify delivery separately even if Gemini fails.
+    trace_id=uuid4().hex
+    result['langfuse_trace_reference']=trace_id
+    result['langfuse']=await check_trace(trace_id)
+    result['observed_at']=datetime.now(timezone.utc).isoformat()
+    try:
+        async with AsyncSessionFactory() as db:
+            async with db.begin():
+                await db.execute(update(IdempotencyRecord).where(IdempotencyRecord.id==marker).values(status='completed',response_snapshot=result))
+    except Exception:
+        return
+
+async def latest_diagnostic(db):
+    row=await db.scalar(select(IdempotencyRecord).where(IdempotencyRecord.scope==SCOPE).order_by(IdempotencyRecord.created_at.desc()).limit(1))
+    if not row:return None
+    data=row.response_snapshot or {}
+    return {k:data.get(k) for k in ('status','observed_at','gemini','semantic','langfuse','gemini_trace_reference','langfuse_trace_reference')}

@@ -55,7 +55,7 @@ async def preview_case(db, actor, case_id, datasets):
     execution=workflow_metadata(saved,steps) if not protected else None
     analysis=None
     if saved and not protected and saved.checkpoint:
-        analysis={k:saved.checkpoint.get(k) for k in ('outcome','evidence','warning','execution_authorized','policy_version','version','checkpoint_mode','trace_reference')}
+        analysis={k:saved.checkpoint.get(k) for k in ('outcome','evidence','warning','execution_authorized','policy_version','version','checkpoint_mode','checkpoint_error_code','trace_reference')}
     return {'case_summary':{'reference':g.public_reference,'description':g.description,'category':c.name,'locality':g.locality_code,'language':g.language,'status':g.status},'workflow_analysis':analysis,'workflow_execution':execution,'protected':protected,'case_id':str(g.id),'version':g.version,'policy_id':str(p.id),'policy_version':p.version,'outcome':decision['outcome'],'sla':risk(g.due_at,datetime.now(timezone.utc)),'missing_fields':[k for k,v in [('description',g.description),('locality',g.locality_code)] if not v or not v.strip()],'evidence':[{'source_reference':r.source_id,'content_hash':r.content_hash,'lexical_score':r.score} for r in refs],'duplicate_candidates':[r.source_id for r in refs if r.score>=.5],'verification':'historical references only; current conditions unverified'}
 
 
@@ -68,11 +68,18 @@ async def semantic_demo(db, gemini, source_id, datasets):
     row=next((r for r in rows if r['grievance_id']==source_id),None)
     if not row or row['data_origin']!='SYNTHETIC_DEMO' or row['sensitive']!='FALSE' or row['identity_hiding']!='FALSE': raise ValueError('Source unavailable')
     import asyncio
-    vector=await asyncio.to_thread(gemini.embed,row['complaint_text'])
+    from backend.app.agents.gemini import GeminiFailure
+    from sqlalchemy import text
+    count=await db.scalar(text('SELECT count(*) FROM synthetic_evidence_embeddings WHERE model=:model AND vector_dims(embedding)=768'),{'model':gemini.embedding_model})
+    if not count: raise GeminiFailure('embedding_index_missing')
+    try:
+        vector=await asyncio.to_thread(gemini.embed,row['complaint_text'])
+    except ValueError:
+        raise GeminiFailure('embedding_mismatch') from None
     with trace_step("retrieval"):
         raw = await search(db,vector,row['category_id'],gemini.embedding_model)
     with trace_step("verification"):
-        refs=verify_refs(raw,rows,row['category_id'])
+        refs=[r for r in verify_refs(raw,rows,row['category_id']) if r['source_reference']!=source_id]
     lexical = retrieve(row['complaint_text'], rows, row['category_id'], limit=10)
     hybrid = fuse_refs(refs, lexical, source_id)
     return {'hybrid_evidence':hybrid,'evidence':refs,'duplicate_candidates':[r['source_reference'] for r in refs if r['source_reference']!=source_id and r['similarity']>=SEMANTIC_DUPLICATE_THRESHOLD],'verification':'synthetic historical references only'}

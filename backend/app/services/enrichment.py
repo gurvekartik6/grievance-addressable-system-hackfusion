@@ -17,20 +17,23 @@ def assess(state):
     thread=state.get('_checkpoint_thread')
     trace_id=uuid4().hex
     checkpoint_mode='local'
+    checkpoint_error_code=None
     with trace_step('intake_advisory',trace_id) as traced:
         if settings.environment=='production' and settings.durable_intake_checkpoints and thread:
             try:
                 from backend.app.agents.durable_intake import resume_intake
                 result=resume_intake(datasets,state,thread)
                 checkpoint_mode='durable'
-            except Exception:
+            except Exception as exc:
+                from psycopg import Error as DatabaseError
+                checkpoint_error_code='CHECKPOINT_DATABASE_UNAVAILABLE' if isinstance(exc,(DatabaseError,OSError,TimeoutError)) else 'CHECKPOINT_RESUME_FAILED'
                 # If checkpoint storage is temporarily unavailable, retain local human-reviewed intake.
                 result=build_intake_graph(datasets).invoke(state)
                 checkpoint_mode='local_fallback'
         else:
             result=build_intake_graph(datasets).invoke(state)
     return {'outcome':result['outcome'],'evidence':result.get('evidence',[]),
-            'warning':result.get('warning'),'checkpoint_mode':checkpoint_mode,'trace_reference':trace_id if traced else None,'sla':result.get('sla'),'missing_fields':result.get('missing_fields',[]),'stages':result.get('stages',[]),'execution_authorized':False}
+            'warning':result.get('warning'),'checkpoint_mode':checkpoint_mode,'checkpoint_error_code':checkpoint_error_code,'trace_reference':trace_id if traced else None,'sla':result.get('sla'),'missing_fields':result.get('missing_fields',[]),'stages':result.get('stages',[]),'execution_authorized':False}
 
 def move(db,g,target,policy):
     old=g.status

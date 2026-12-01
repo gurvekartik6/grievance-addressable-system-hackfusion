@@ -42,12 +42,20 @@ async def lifespan(app: FastAPI):
     from contextlib import suppress
     from backend.app.infrastructure.database.session import AsyncSessionFactory
     worker = None
+    diagnostic = None
     if settings.environment == 'production' and settings.embedded_worker and AsyncSessionFactory is not None:
         from scripts.execution_worker import run
         worker = asyncio.create_task(run())
+    if settings.environment=='production' and settings.ai_diagnostic_run_id and AsyncSessionFactory is not None:
+        from backend.app.services.provider_diagnostic import run_once
+        diagnostic=asyncio.create_task(run_once(settings.ai_diagnostic_run_id))
     try:
         yield
     finally:
+        if diagnostic is not None:
+            diagnostic.cancel()
+            with suppress(asyncio.CancelledError):
+                await diagnostic
         if worker is not None:
             worker.cancel()
             with suppress(asyncio.CancelledError):

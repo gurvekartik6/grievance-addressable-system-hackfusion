@@ -38,6 +38,8 @@ class Settings(BaseSettings):
     durable_intake_checkpoints: bool = False
     distributed_rate_limits: bool = True
     embedded_worker: bool = True
+    # Explicit operator opt-in, one execution per unique diagnostic ID.
+    ai_diagnostic_run_id: str = Field(default='',max_length=80)
 
     @model_validator(mode="after")
     def validate_security(self):

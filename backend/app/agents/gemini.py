@@ -8,7 +8,7 @@ import urllib.error
 import time
 from pydantic import BaseModel, ConfigDict, Field
 
-PROVIDER_ERROR_CODES={'not_configured','invalid_request','authentication_failed','model_unavailable','quota_exceeded','provider_unavailable','invalid_response','assessment_failed'}
+PROVIDER_ERROR_CODES={'not_configured','invalid_request','authentication_failed','model_unavailable','quota_exceeded','provider_unavailable','invalid_response','assessment_failed','embedding_mismatch','retrieval_unavailable','embedding_index_missing'}
 class GeminiFailure(RuntimeError):
     """Safe diagnostic code only; never propagate provider response or credentials."""
     def __init__(self,code):
@@ -68,7 +68,10 @@ class Gemini:
         if not 1 <= len(text) <= 8000 or task not in ('RETRIEVAL_QUERY','RETRIEVAL_DOCUMENT'):
             raise ValueError('Invalid embedding input')
         result = self.transport(self.embedding_model,'embedContent',{'content':{'parts':[{'text':text}]},'taskType':task,'outputDimensionality':768})
-        values = result['embedding']['values']
+        try:
+            values = result['embedding']['values']
+        except (KeyError,TypeError):
+            raise GeminiFailure('invalid_response') from None
         if len(values)!=768 or any(type(v) not in (int,float) or not math.isfinite(v) for v in values) or not any(values):
             raise ValueError('Invalid embedding')
         return values
