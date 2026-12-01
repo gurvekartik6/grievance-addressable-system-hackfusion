@@ -14,3 +14,6 @@ test('regional staff and public guidance translations',()=>{for(const lang of ['
 test('provider failures have safe localized labels',()=>{for(const lang of ['hi','mr','gu','te'])for(const key of ['quota exceeded','model unavailable','authentication failed','invalid response'])assert.notEqual(tr(lang,key),key)});
 
 test('project-specific support copy is localized',()=>{for(const lang of ['hi','mr','gu','te'])for(const key of ['What is JanSahayak AI?','Portal assistance','Grievance assistance','Evaluation deployment · Use sample information only.'])assert.notEqual(tr(lang,key),key)});
+
+const {guideLabels,guideRoles,guideCopy}=require('../lib/guide.ts');
+test('four complete role guides in five supported languages',()=>{assert.equal(guideRoles.length,4);for(const role of guideRoles){assert.equal(role.steps.length,5);for(const row of [role.title,...role.steps.flat(),...Object.values(guideLabels)]){assert.equal(row.length,5);for(const lang of ['en','hi','mr','gu','te']){assert.ok(guideCopy(lang,row).trim());if(lang!=='en')assert.notEqual(guideCopy(lang,row),row[0]);}}}for(const lang of ['hi','mr','gu','te'])assert.notEqual(tr(lang,'User guide'),'User guide');});
