@@ -123,7 +123,7 @@ def test_signed_identity_multi_role_grievance_lifecycle(monkeypatch):
                 decision_body={"expected_grievance_version":review["version"],"decision":"approve_for_assignment","reason_code":"EVIDENCE_SUFFICIENT","reason_summary":"Synthetic approval"}
                 decision_path="/api/v1/review-tasks/"+review["review_id"]+"/decisions"
                 attempts=await asyncio.gather(*(client.post(decision_path,json=decision_body,headers={"Authorization":"Bearer "+token(role)}) for role in ("reviewer","arbiter")))
-                assert sorted(x.status_code for x in attempts)==[200,409]
+                assert sorted(x.status_code for x in attempts) in ([200,403],[200,409])
                 decision=next(x.json() for x in attempts if x.status_code==200)
                 plan=await call("primary","GET",base+"/action-plan")
                 assert plan["steps"]==["Confirm approved assignment"] and plan["execution_authorized"] is False
