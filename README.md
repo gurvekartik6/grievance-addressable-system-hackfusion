@@ -176,3 +176,12 @@ Staff invitations optionally target an active department; a blank scope is expli
 ## Finalization: local agent stages and monitoring
 
 Automatic intake runs six bounded local LangGraph stages (classification, policy, retrieval, verification, risk, recommendation). The transactional outbox and database workflow records persist completed stage metadata; interrupted transactions are replayed from the start, not resumed at a partial stage. No complaint text is exported and no AI stage authorizes execution. Authorized officers may retry delayed enrichment or use manual review. The operations dashboard includes department filters, historical scenario visualization and configuration-only AI health indicators. Worker status is process-local; free web hosting can suspend it. Production-grade continuous processing requires an always-on worker and separately approved hosting configuration.
+
+## Release candidate walkthrough (synthetic data only)
+
+1. Sign in as administrator. In Invitations, issue a separate invitation for a grievance officer and department officer. Select the responsible department for scoped accounts, or explicitly choose global demonstration access for cross-department scenarios. Never share invitation codes publicly.
+2. Register each staff identity separately, activate it using the role-specific invitation, and register an independent citizen. Use only fictional complaint and profile information.
+3. Citizen: submit a draft and record its public reference. Officer: open Queue, review AI evidence and approve routing or request clarification. Use retry/manual review for delayed enrichment.
+4. Department: confirm approved assignment, designate an eligible officer, acknowledge using that officer identity, create and complete work orders, then propose a resolution. Independent reviewer approves; citizen accepts or disputes. A different reviewer must assess a dispute.
+5. Administrator: inspect Operations, service health, invitation history, recovery and synthetic historical intelligence. The simulation does not change live cases. Gemini demonstration requires consent and only sends approved synthetic examples.
+6. Production acceptance checks and live provider diagnostics are a separate phase. Keep CI enabled; no release tag is warranted until verification. See scripts/production_smoke.py and scripts/check_connections.py. Backup and restore should be rehearsed in a disposable database. Never restore onto production without approval.

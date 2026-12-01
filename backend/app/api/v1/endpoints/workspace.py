@@ -45,11 +45,32 @@ async def notifications(actor=Depends(principal), db=Depends(get_db_session)):
     rows = (await db.scalars(select(Notification).where(owned, Notification.channel == 'in_app').order_by(Notification.created_at.desc(), Notification.id).limit(100))).all()
     return [{'id': str(n.id), 'event': n.template_key, 'status': n.status, 'at': n.created_at,'reference':(n.payload or {}).get('reference')} for n in rows]
 
+@router.post('/workspace/notifications/{notification_id}/read')
+async def read_notification(notification_id: str,actor=Depends(principal),db=Depends(get_db_session)):
+    from uuid import UUID
+    try: nid=UUID(notification_id)
+    except ValueError: raise HTTPException(404,'Notification unavailable') from None
+    if not actor.user_id: raise HTTPException(403,'Forbidden')
+    async with db.begin():
+        citizen_ids=select(Citizen.id).where(Citizen.user_id==actor.user_id)
+        owned=Notification.recipient_user_id==actor.user_id
+        if actor.allows('citizen:self'):
+            owned=or_(owned,and_(Notification.recipient_user_id.is_(None),Notification.citizen_id.in_(citizen_ids)))
+        row=await db.scalar(select(Notification).where(Notification.id==nid,owned,Notification.channel=='in_app').with_for_update())
+        if not row: raise HTTPException(404,'Notification unavailable')
+        row.status='read'
+        return {'status':'read'}
+
 @router.get('/officer/work-orders')
-async def queue(offset: int=Query(0,ge=0), limit: int=Query(50,ge=1,le=100), actor=Depends(principal), db=Depends(get_db_session)):
+async def queue(offset: int=Query(0,ge=0), limit: int=Query(50,ge=1,le=100), actor=Depends(principal), db=Depends(get_db_session), case_id:str|None=None):
     if not actor.user_id or not capabilities(actor)['department']:
         raise HTTPException(403,'Forbidden')
     q = select(WorkOrder, Grievance.version).join(Grievance, WorkOrder.grievance_id == Grievance.id).join(GrievanceCategory, Grievance.category_id == GrievanceCategory.id).where(scope_filter(actor,'execution:write'), or_(and_(Grievance.is_sensitive.is_(False), Grievance.identity_hidden.is_(False), GrievanceCategory.sensitive.is_(False), GrievanceCategory.identity_hiding.is_(False)), scope_filter(actor,'review:sensitive'))).order_by(WorkOrder.created_at.desc(),WorkOrder.id).offset(offset).limit(limit)
+    if case_id:
+        from uuid import UUID
+        try: cid=UUID(case_id)
+        except ValueError: raise HTTPException(422,'Invalid case reference') from None
+        q=q.where(WorkOrder.grievance_id==cid)
     rows = (await db.execute(q)).all()
     ids = [o.id for o,_ in rows]
     prerequisite = aliased(WorkOrder)
