@@ -65,18 +65,18 @@ async def read_notification(notification_id: str,actor=Depends(principal),db=Dep
 async def queue(offset: int=Query(0,ge=0), limit: int=Query(50,ge=1,le=100), actor=Depends(principal), db=Depends(get_db_session), case_id:str|None=None):
     if not actor.user_id or not capabilities(actor)['department']:
         raise HTTPException(403,'Forbidden')
-    q = select(WorkOrder, Grievance.version).join(Grievance, WorkOrder.grievance_id == Grievance.id).join(GrievanceCategory, Grievance.category_id == GrievanceCategory.id).where(scope_filter(actor,'execution:write'), or_(and_(Grievance.is_sensitive.is_(False), Grievance.identity_hidden.is_(False), GrievanceCategory.sensitive.is_(False), GrievanceCategory.identity_hiding.is_(False)), scope_filter(actor,'review:sensitive'))).order_by(WorkOrder.created_at.desc(),WorkOrder.id).offset(offset).limit(limit)
+    q = select(WorkOrder, Grievance.version, GrievanceCategory.responsible_department_id, Grievance.is_sensitive, Grievance.identity_hidden, GrievanceCategory.sensitive, GrievanceCategory.identity_hiding).join(Grievance, WorkOrder.grievance_id == Grievance.id).join(GrievanceCategory, Grievance.category_id == GrievanceCategory.id).where(scope_filter(actor,'execution:write'), or_(and_(Grievance.is_sensitive.is_(False), Grievance.identity_hidden.is_(False), GrievanceCategory.sensitive.is_(False), GrievanceCategory.identity_hiding.is_(False)), scope_filter(actor,'review:sensitive'))).order_by(WorkOrder.created_at.desc(),WorkOrder.id).offset(offset).limit(limit)
     if case_id:
         from uuid import UUID
         try: cid=UUID(case_id)
         except ValueError: raise HTTPException(422,'Invalid case reference') from None
         q=q.where(WorkOrder.grievance_id==cid)
     rows = (await db.execute(q)).all()
-    ids = [o.id for o,_ in rows]
+    ids = [row[0].id for row in rows]
     prerequisite = aliased(WorkOrder)
     blocked = set((await db.scalars(select(WorkOrderDependency.work_order_id).join(prerequisite, prerequisite.id == WorkOrderDependency.depends_on_work_order_id).where(WorkOrderDependency.work_order_id.in_(ids), prerequisite.status != 'completed'))).all())
     deps=(await db.execute(select(WorkOrderDependency.work_order_id,prerequisite.id,prerequisite.status,prerequisite.due_at).join(prerequisite,prerequisite.id==WorkOrderDependency.depends_on_work_order_id).where(WorkOrderDependency.work_order_id.in_(ids)))).all()
-    return [{'id':str(o.id),'grievance_id':str(o.grievance_id),'department_id':str(o.department_id),'title':o.title,'status':o.status,'due_at':o.due_at,'version':o.version,'grievance_version':v,'blocked':o.id in blocked,'prerequisites':[{'id':str(pid),'status':status,'due_at':due} for oid,pid,status,due in deps if oid==o.id]} for o,v in rows]
+    return [{'id':str(o.id),'grievance_id':str(o.grievance_id),'department_id':str(o.department_id),'title':o.title,'status':o.status,'due_at':o.due_at,'version':o.version,'grievance_version':v,'primary_access':actor.allows('execution:write',primary) and (not any(protection) or actor.allows('review:sensitive',primary)),'blocked':o.id in blocked,'prerequisites':[{'id':str(pid),'status':status,'due_at':due} for oid,pid,status,due in deps if oid==o.id]} for o,v,primary,*protection in rows]
 
 
 from backend.app.models.registry import Department, User, UserRole, RolePermission, Permission, Assignment
@@ -171,11 +171,15 @@ async def support_requests(actor=Depends(principal),db=Depends(get_db_session),o
     for route,g,c,name in rows:
         protected=bool(g.is_sensitive or g.identity_hidden or c.sensitive or c.identity_hiding)
         can_accept=actor.allows('execution:write',route.department_id) and (not protected or actor.allows('review:sensitive',route.department_id))
+        from backend.app.services.execution import cycle_order_filter
+        assignment=await db.scalar(select(Assignment).where(Assignment.grievance_id==g.id,Assignment.department_id==c.responsible_department_id,Assignment.status=='assigned'))
+        ready=bool(assignment and assignment.assignee_user_id and assignment.accepted_at)
         own=[]
-        if can_accept and route.confirmation_status=='confirmed':
-            orders=(await db.scalars(select(WorkOrder).where(WorkOrder.grievance_id==g.id,WorkOrder.department_id==route.department_id).order_by(WorkOrder.created_at,WorkOrder.id).limit(100))).all()
+        if assignment and can_accept and route.confirmation_status=='confirmed':
+            orders=(await db.scalars(select(WorkOrder).where(WorkOrder.grievance_id==g.id,WorkOrder.department_id==route.department_id,cycle_order_filter(assignment)).order_by(WorkOrder.created_at,WorkOrder.id).limit(100))).all()
             for o in orders:
                 blocked=await db.scalar(select(WorkOrderDependency.id).join(WorkOrder,WorkOrder.id==WorkOrderDependency.depends_on_work_order_id).where(WorkOrderDependency.work_order_id==o.id,WorkOrder.status!='completed').limit(1))
-                own.append({'id':str(o.id),'title':o.title,'instructions':o.instructions,'status':o.status,'version':o.version,'blocked':bool(blocked)})
-        result.append({'id':str(route.id),'case_id':str(g.id),'reference':g.public_reference,'category':c.name,'version':g.version,'department_id':str(route.department_id),'department':name,'status':route.confirmation_status,'can_accept':can_accept,'can_cancel':actor.allows('execution:write',c.responsible_department_id) and (not protected or actor.allows('review:sensitive',c.responsible_department_id)),'orders':own})
+                overdue=await db.scalar(select(WorkOrderDependency.id).join(WorkOrder,WorkOrder.id==WorkOrderDependency.depends_on_work_order_id).where(WorkOrderDependency.work_order_id==o.id,WorkOrder.status!='completed',WorkOrder.due_at<=datetime.now(timezone.utc)).limit(1))
+                own.append({'overdue_dependency':bool(overdue),'id':str(o.id),'title':o.title,'instructions':o.instructions,'status':o.status,'version':o.version,'blocked':bool(blocked)})
+        result.append({'execution_ready':ready,'id':str(route.id),'case_id':str(g.id),'reference':g.public_reference,'category':c.name,'version':g.version,'department_id':str(route.department_id),'department':name,'status':route.confirmation_status,'can_accept':can_accept,'can_cancel':actor.allows('execution:write',c.responsible_department_id) and (not protected or actor.allows('review:sensitive',c.responsible_department_id)),'orders':own})
     return result

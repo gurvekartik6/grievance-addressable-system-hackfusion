@@ -94,6 +94,7 @@ async def create_order(db,gid,data,actor):
     async with db.begin():
         g,c,d=await context(db,gid)
         target=data.department_id; authorize(actor,target,g,c)
+        if not data.title.strip() or not data.instructions.strip(): deny('Work order title and instructions required')
         if g.status not in ('assigned','in_progress') or g.version!=data.version: deny()
         p=await approved(db,g,c,d)
         dep=await db.get(Department,target)
@@ -106,7 +107,7 @@ async def create_order(db,gid,data,actor):
             confirmed=set((await db.scalars(select(GrievanceDepartment.department_id).where(GrievanceDepartment.grievance_id==gid,GrievanceDepartment.confirmation_status=='confirmed'))).all())
             if any(o.id in data.dependencies and o.department_id not in confirmed for o in orders): deny('Dependency requires confirmed routing')
         oid=uuid4()
-        db.add(WorkOrder(id=oid,grievance_id=gid,department_id=target,assignment_id=a.id if target==d else None,work_order_number=str(oid),title=data.title,instructions=data.instructions,due_at=g.due_at))
+        db.add(WorkOrder(id=oid,grievance_id=gid,department_id=target,assignment_id=a.id if target==d else None,work_order_number=str(oid),title=data.title.strip(),instructions=data.instructions.strip(),due_at=g.due_at))
         await db.flush()
         for depid in set(data.dependencies): db.add(WorkOrderDependency(work_order_id=oid,depends_on_work_order_id=depid))
         g.version+=1

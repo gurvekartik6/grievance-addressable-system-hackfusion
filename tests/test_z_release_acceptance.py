@@ -153,6 +153,12 @@ def test_signed_identity_multi_role_grievance_lifecycle(monkeypatch):
                 await call("primary","POST",base+"/resolution/propose",{"version":accepted["version"],"text":"Premature resolution"},409)
                 support_order=await call("support","POST",base+"/work-orders",{"version":accepted["version"],"department_id":str(s),"title":"Supporting synthetic work","instructions":"Synthetic supporting work","dependencies":[oid]})
                 so=support_order["order_id"]
+                support_queue=await call("support","GET","/officer/work-orders?case_id="+str(gid))
+                assert any(o["id"]==so and o["primary_access"] is False for o in support_queue)
+                primary_queue=await call("primary","GET","/officer/work-orders?case_id="+str(gid))
+                assert any(o["id"]==oid and o["primary_access"] is True for o in primary_queue)
+                routes=await call("support","GET","/workspace/support-requests")
+                assert any(row["case_id"]==str(gid) and row["execution_ready"] is True for row in routes)
                 await call("primary","PATCH",base+"/work-orders/"+so,{"version":1,"status":"in_progress"},403)
                 await call("support","PATCH",base+"/work-orders/"+so,{"version":1,"status":"in_progress"},409)
                 await call("primary","PATCH",base+"/work-orders/"+oid,{"version":started["version"],"status":"completed"})
