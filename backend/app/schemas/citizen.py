@@ -7,7 +7,7 @@ class Strict(BaseModel):
 
 class Profile(Strict):
     full_name: str = Field(min_length=1, max_length=180)
-    preferred_language: Literal['mr','hi','en'] = 'mr'
+    preferred_language: Literal['mr','hi','en','gu','te'] = 'mr'
 
 class DraftFields(Strict):
     description: str | None = Field(None, min_length=1, max_length=10000)
@@ -15,7 +15,7 @@ class DraftFields(Strict):
     category_candidate: UUID | None = None
 
 class DraftCreate(Strict):
-    language: Literal['mr','hi','en'] = 'mr'
+    language: Literal['mr','hi','en','gu','te'] = 'mr'
     input_mode: Literal['text','voice','manual'] = 'manual'
     transcript: str | None = Field(None, max_length=10000)
     draft_fields: DraftFields

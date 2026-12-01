@@ -27,7 +27,10 @@ TERMS={
 'C024':('veterinary','पशुवैद्यकीय','पशु चिकित्सालय'),
 'C025':('ration shop','ration card','राशन','रेशन'),
 'C026':('immediate danger','public safety threat','तातडीचा धोका','तत्काल खतरा')}
-PROTECTED={'C010','C017','C018','C026'}
+TERMS.update({'C027':('flooding','storm damage','पूर','बाढ़','પૂર','వరద'),'C028':('wrong department','गलत विभाग','चुकीचा विभाग','ખોટો વિભાગ','తప్పు శాఖ'),'C029':('repeated unresolved','बार-बार','वारंवार','વારંવાર','పదేపదే'),'C030':('confidential medical','गोपनीय चिकित्सा','गोपनीय वैद्यकीय','ગોપનીય તબીબી','గోప్య వైద్య')})
+REGIONAL={'C001':('ખાડા','ખરાબ રસ્તા','గుంత','పాడైన రోడ్డు'),'C002':('ફૂટપાથ','పాదచారి మార్గం'),'C003':('પાઇપ લીક','પાણી લીક','పైపు లీక్'),'C004':('પાણી પુરવઠો','પાણી નથી','నీటి సరఫరా','నీరు రావడం లేదు'),'C005':('ગંદુ પાણી','మురికి నీరు'),'C006':('કચરો ઉપાડ','చెత్త సేకరణ'),'C007':('કચરાનો ઢગલો','చెత్త కుప్ప'),'C008':('ગટર','మురుగు కాలువ'),'C009':('શેરીની લાઇટ','સ્ટ્રીટ લાઇટ','వీధి దీపం'),'C010':('ખુલ્લો વાયર','విద్యుత్ తీగ'),'C017':('મહિલા સુરક્ષા','మహిళల భద్రత'),'C018':('બાળ સુરક્ષા','పిల్లల భద్రత'),'C025':('રેશન','రేషన్'),'C026':('તાત્કાલિક જોખમ','తక్షణ ప్రమాదం')}
+for code,terms in REGIONAL.items(): TERMS[code]+=terms
+PROTECTED={'C010','C017','C018','C026','C030'}
 def rank_categories(description,available):
     value=unicodedata.normalize('NFKC',description).casefold()
     scored=[(sum(len(term) for term in terms if term in value),code) for code,terms in TERMS.items() if code in available]

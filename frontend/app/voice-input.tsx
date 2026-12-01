@@ -12,7 +12,7 @@ export default function VoiceInput({lang,onTranscript}:{lang:string;onTranscript
   const RecognitionClass=constructor();if(!RecognitionClass)return;
   if(!window.confirm(tr(lang,'Voice recognition may send audio to your browser speech service. Use fictional demonstration information only. Continue?')))return;
   try{
-   const r=new RecognitionClass();active.current=r;r.lang=({en:'en-IN',hi:'hi-IN',mr:'mr-IN'} as Record<string,string>)[lang]||'en-IN';r.continuous=false;r.interimResults=false;
+   const r=new RecognitionClass();active.current=r;r.lang=({en:'en-IN',hi:'hi-IN',mr:'mr-IN',gu:'gu-IN',te:'te-IN'} as Record<string,string>)[lang]||'en-IN';r.continuous=false;r.interimResults=false;
    r.onresult=e=>{const transcript=Array.from(e.results).map(x=>x[0]?.transcript||'').join(' ').trim();if(transcript){onTranscript(transcript.slice(0,10000));Message(tr(lang,'Review the transcript before saving.'))}};
    r.onerror=()=>Message(tr(lang,'Voice recognition unavailable. Type your complaint instead.'));
    r.onend=()=>{Listening(false);active.current=null};
