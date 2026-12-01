@@ -65,3 +65,7 @@ async def request_support(gid:UUID,data:SupportDepartment,actor=Depends(principa
 @router.post('/{gid}/support-requests/accept')
 async def accept_support(gid:UUID,data:SupportDepartment,actor=Depends(principal),db=Depends(get_db_session)):
     return await execution.request_support(db,gid,data,actor,accept=True)
+
+@router.post('/{gid}/support-requests/cancel')
+async def cancel_support(gid:UUID,data:SupportDepartment,actor=Depends(principal),db=Depends(get_db_session)):
+    return await execution.request_support(db,gid,data,actor,cancel=True)

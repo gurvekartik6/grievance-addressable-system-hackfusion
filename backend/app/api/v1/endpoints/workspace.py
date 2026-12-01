@@ -135,7 +135,13 @@ async def department_detail(gid:UUID,actor=Depends(principal),db=Depends(get_db_
         assignment=await db.scalar(select(Assignment).where(Assignment.grievance_id==gid,Assignment.department_id==d,Assignment.status=='assigned').order_by(Assignment.assigned_at.desc()).limit(1))
         counts=dict((await db.execute(select(WorkOrder.status,func.count()).where(WorkOrder.grievance_id==gid).group_by(WorkOrder.status))).all())
         total=sum(counts.values())
-        return {'reference':g.public_reference,'description':g.description,'category':c.name,'locality':g.locality_code,'status':g.status,'version':g.version,'due_at':g.due_at,'primary_department_id':str(d),'assignment':{'designated':bool(assignment.assignee_user_id),'acknowledged':bool(assignment.accepted_at),'assigned_to_me':assignment.assignee_user_id==actor.user_id} if assignment else None,'work_order_total':total,'work_order_completed':counts.get('completed',0)}
+        from backend.app.models.registry import GrievanceDepartment
+        support_blockers=(await db.scalars(select(GrievanceDepartment.confirmation_status).where(GrievanceDepartment.grievance_id==gid,GrievanceDepartment.involvement_type=='supporting',or_(GrievanceDepartment.confirmation_status=='suggested',and_(GrievanceDepartment.confirmation_status=='confirmed',~select(WorkOrder.id).where(WorkOrder.grievance_id==gid,WorkOrder.department_id==GrievanceDepartment.department_id,WorkOrder.status=='completed').exists()))))).all()
+        summaries=[]
+        for o,name in (await db.execute(select(WorkOrder,Department.name).join(Department,Department.id==WorkOrder.department_id).where(WorkOrder.grievance_id==gid).order_by(WorkOrder.created_at,WorkOrder.id).limit(100))).all():
+            permitted=actor.allows('execution:write',o.department_id) and (not (g.is_sensitive or g.identity_hidden or c.sensitive or c.identity_hiding) or actor.allows('review:sensitive',o.department_id))
+            summaries.append({'id':str(o.id),'title':o.title if permitted else name+' — supporting work order','status':o.status,'department_id':str(o.department_id)})
+        return {'support_blocked':bool(support_blockers),'order_summaries':summaries,'reference':g.public_reference,'description':g.description,'category':c.name,'locality':g.locality_code,'status':g.status,'version':g.version,'due_at':g.due_at,'primary_department_id':str(d),'assignment':{'designated':bool(assignment.assignee_user_id),'acknowledged':bool(assignment.accepted_at),'assigned_to_me':assignment.assignee_user_id==actor.user_id} if assignment else None,'work_order_total':total,'work_order_completed':counts.get('completed',0)}
 
 
 @router.get('/workspace/support-directory')
@@ -167,5 +173,5 @@ async def support_requests(actor=Depends(principal),db=Depends(get_db_session),o
             for o in orders:
                 blocked=await db.scalar(select(WorkOrderDependency.id).join(WorkOrder,WorkOrder.id==WorkOrderDependency.depends_on_work_order_id).where(WorkOrderDependency.work_order_id==o.id,WorkOrder.status!='completed').limit(1))
                 own.append({'id':str(o.id),'title':o.title,'instructions':o.instructions,'status':o.status,'version':o.version,'blocked':bool(blocked)})
-        result.append({'id':str(route.id),'case_id':str(g.id),'reference':g.public_reference,'category':c.name,'version':g.version,'department_id':str(route.department_id),'department':name,'status':route.confirmation_status,'can_accept':can_accept,'orders':own})
+        result.append({'id':str(route.id),'case_id':str(g.id),'reference':g.public_reference,'category':c.name,'version':g.version,'department_id':str(route.department_id),'department':name,'status':route.confirmation_status,'can_accept':can_accept,'can_cancel':actor.allows('execution:write',c.responsible_department_id) and (not protected or actor.allows('review:sensitive',c.responsible_department_id)),'orders':own})
     return result

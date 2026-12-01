@@ -2,8 +2,8 @@
 from datetime import datetime, timezone
 from uuid import uuid4
 from fastapi import HTTPException
-from sqlalchemy import select
-from backend.app.models.registry import Citizen, ResolutionRecord, CitizenDispute, WorkOrder, Assignment
+from sqlalchemy import select, and_, or_
+from backend.app.models.registry import Citizen, ResolutionRecord, CitizenDispute, WorkOrder, Assignment, GrievanceDepartment
 from backend.app.services.governance import context, active_policy, transition, authorize
 from backend.app.services.execution import approved, authorize as execution_authorize
 from backend.app.domain.policy import evaluate
@@ -36,6 +36,9 @@ async def operate(db, gid, data, actor, action):
             orders = (await db.scalars(select(WorkOrder).where(WorkOrder.grievance_id==gid))).all()
             if not orders or any(o.status!="completed" for o in orders) or not data.text.strip():
                 conflict()
+            support_blockers=(await db.scalars(select(GrievanceDepartment.confirmation_status).where(GrievanceDepartment.grievance_id==gid,GrievanceDepartment.involvement_type=='supporting',or_(GrievanceDepartment.confirmation_status=='suggested',and_(GrievanceDepartment.confirmation_status=='confirmed',~select(WorkOrder.id).where(WorkOrder.grievance_id==gid,WorkOrder.department_id==GrievanceDepartment.department_id,WorkOrder.status=='completed').exists()))))).all()
+            if any(state in ('suggested','confirmed') for state in support_blockers):
+                raise HTTPException(409,'Pending or unfinished departmental support')
             evidence_items=[]
             allowed_orders={o.id for o in orders}
             for item in getattr(data,"evidence_items",[]):

@@ -87,8 +87,9 @@ async def create_order(db,gid,data,actor):
         if a.assignee_user_id is not None and a.accepted_at is None: deny('Officer acknowledgement required')
         orders=(await db.scalars(select(WorkOrder).where(WorkOrder.grievance_id==gid))).all()
         if len(orders)>=100 or not set(data.dependencies)<= {o.id for o in orders}: deny('Invalid dependencies or order limit')
-        for prerequisite in orders:
-            if prerequisite.id in data.dependencies: authorize(actor,prerequisite.department_id,g,c)
+        if data.dependencies:
+            confirmed=set((await db.scalars(select(GrievanceDepartment.department_id).where(GrievanceDepartment.grievance_id==gid,GrievanceDepartment.confirmation_status=='confirmed'))).all())
+            if any(o.id in data.dependencies and o.department_id not in confirmed for o in orders): deny('Dependency requires confirmed routing')
         oid=uuid4()
         db.add(WorkOrder(id=oid,grievance_id=gid,department_id=target,assignment_id=a.id if target==d else None,work_order_number=str(oid),title=data.title,instructions=data.instructions,due_at=g.due_at))
         await db.flush()
@@ -140,13 +141,13 @@ async def notify(db,event):
     d=c.responsible_department_id
     if event.event_type in ('review.requested','lifecycle.resolution_proposed','lifecycle.disputed','lifecycle.clarification_answered','enrichment.manual_triage'):
         capabilities={'review:decide'}
-    elif event.event_type in ('review.decision_recorded','execution.officer_designated','execution.officer_reassigned','execution.dependency_escalated','execution.support_confirmed','execution.support_requested'):
+    elif event.event_type in ('review.decision_recorded','execution.officer_designated','execution.officer_reassigned','execution.dependency_escalated','execution.support_confirmed','execution.support_requested','execution.support_cancelled'):
         capabilities={'execution:write'}
     elif event.event_type=='execution.sla_alert':
         capabilities={'review:decide','execution:write','intelligence:admin'}
     else: return
     departments={d}
-    if event.event_type in ('execution.support_requested','execution.support_confirmed'):
+    if event.event_type in ('execution.support_requested','execution.support_confirmed','execution.support_cancelled'):
         from uuid import UUID
         target=event.payload.get('department_id')
         if target: departments.add(UUID(target))
@@ -255,7 +256,7 @@ from backend.app.services.enrichment import enrich
 HANDLERS['grievance.submitted']=enrich
 
 
-async def request_support(db,gid,data,actor,accept=False):
+async def request_support(db,gid,data,actor,accept=False,cancel=False):
     """Separate primary request and target-department acceptance; never grant roles."""
     async with db.begin():
         g,c,d=await context(db,gid)
@@ -265,18 +266,25 @@ async def request_support(db,gid,data,actor,accept=False):
             deny('Support request state changed')
         p=await approved(db,g,c,d)
         department=await db.get(Department,target)
-        if not department or not department.is_active: deny('Department unavailable')
+        if not department or (not cancel and not department.is_active): deny('Department unavailable')
         route=await db.scalar(select(GrievanceDepartment).where(GrievanceDepartment.grievance_id==gid,GrievanceDepartment.department_id==target).with_for_update())
-        if accept:
+        if cancel:
+            if not route or route.involvement_type!='supporting' or route.confirmation_status!='suggested': deny('Pending support request required')
+            route.confirmation_status='cancelled'
+            event='execution.support_cancelled'
+        elif accept:
             if not route or route.involvement_type!='supporting' or route.confirmation_status!='suggested': deny('Pending support request required')
             route.confirmation_status='confirmed'
             event='execution.support_confirmed'
         else:
-            if route: deny('Support route already exists')
-            db.add(GrievanceDepartment(grievance_id=gid,department_id=target,involvement_type='supporting',confirmation_status='suggested'))
+            if route:
+                if route.involvement_type!='supporting' or route.confirmation_status!='cancelled': deny('Support route already exists')
+                route.confirmation_status='suggested'
+            else: db.add(GrievanceDepartment(grievance_id=gid,department_id=target,involvement_type='supporting',confirmation_status='suggested'))
             event='execution.support_requested'
         g.version+=1
         record(db,g,actor,p,event,{'department_id':str(target),'version':g.version})
-        return {'version':g.version,'status':'confirmed' if accept else 'suggested'}
+        return {'version':g.version,'status':'cancelled' if cancel else 'confirmed' if accept else 'suggested'}
 
 HANDLERS['execution.support_requested']=notify
+HANDLERS['execution.support_cancelled']=notify
