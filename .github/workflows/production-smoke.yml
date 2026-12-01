@@ -1,0 +1,23 @@
+name: Read-only production smoke
+on:
+  workflow_dispatch:
+  workflow_run:
+    workflows: ["Backend foundation"]
+    types: [completed]
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  public-endpoints:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Read-only readiness, anonymous access and CORS
+        run: python -m scripts.production_smoke

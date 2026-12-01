@@ -1,0 +1,182 @@
+"""HTTP/API acceptance on a disposable PostgreSQL database, with locally signed OIDC tokens."""
+import asyncio
+import os
+from datetime import datetime, timezone, timedelta
+from uuid import uuid4, UUID
+import pytest
+
+pytestmark=pytest.mark.skipif(os.getenv("RUN_DB_INTEGRATION")!="1",reason="Disposable PostgreSQL only")
+
+def test_signed_identity_multi_role_grievance_lifecycle(monkeypatch):
+    import httpx
+    import jwt
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    from cryptography.hazmat.primitives import serialization
+    from sqlalchemy import select
+    from backend.app.main import app
+    from backend.app.core.config import settings
+    from backend.app.infrastructure.database.session import AsyncSessionFactory
+    from backend.app.infrastructure.database.engine import dispose_database_engine
+    from backend.app.models.registry import Department,GrievanceCategory,PolicyVersion,User,ExternalIdentity,UserRole,Role,Permission,RolePermission,Grievance,OutboxEvent,WorkflowExecution,Notification,AuditLog
+    from backend.app.api.v1.endpoints.enrollment import ensure_demo_role
+    from backend.app.services.enrichment import enrich
+    from backend.app.services.execution import notify
+    from scripts.isolated_target import require_isolated_target
+    require_isolated_target(settings.database_url)
+    private=rsa.generate_private_key(public_exponent=65537,key_size=2048)
+    public=private.public_key().public_bytes(serialization.Encoding.PEM,serialization.PublicFormat.SubjectPublicKeyInfo).decode()
+    for key,value in {"oidc_issuer":"https://acceptance.example.test/","oidc_audience":"release-acceptance","oidc_jwks_url":"","oidc_public_key":public,"oidc_provider":"release-acceptance","oidc_auto_provision_citizens":True}.items():
+        monkeypatch.setattr(settings,key,value)
+    subjects={role:"test-"+role+"-"+uuid4().hex for role in ("admin","citizen","reviewer","primary","support","arbiter","outsider")}
+    def token(role,audience="release-acceptance"):
+        now=datetime.now(timezone.utc)
+        return jwt.encode({"sub":subjects[role],"iss":settings.oidc_issuer,"aud":audience,"iat":now,"exp":now+timedelta(minutes=10)},private,algorithm="RS256")
+    async def run():
+        d,s,c,a=[uuid4() for _ in range(4)]
+        try:
+            async with AsyncSessionFactory() as db:
+                async with db.begin():
+                    db.add_all([Department(id=d,code=d.hex,name="Synthetic primary"),Department(id=s,code=s.hex,name="Synthetic support"),User(id=a,display_name="Synthetic admin")])
+                    await db.flush()
+                    db.add(GrievanceCategory(id=c,code=c.hex,name="Synthetic category",responsible_department_id=d,sla_days=5))
+                    await db.flush()
+                    db.add(PolicyVersion(policy_key=f"category:{c}",version=1,status="active",rules={"schema_version":1,"require_human_review":True},effective_from=datetime.now(timezone.utc)))
+                    citizen_role=await db.scalar(select(Role).where(Role.code=="self_registered_citizen"))
+                    if citizen_role is None:
+                        citizen_role=Role(code="self_registered_citizen",name="Citizen")
+                        db.add(citizen_role)
+                        await db.flush()
+                    perm=await db.scalar(select(Permission).where(Permission.code=="citizen:self"))
+                    if perm is None:
+                        perm=Permission(code="citizen:self")
+                        db.add(perm)
+                        await db.flush()
+                    grant=await db.scalar(select(RolePermission).where(RolePermission.role_id==citizen_role.id,RolePermission.permission_id==perm.id))
+                    if grant is None: db.add(RolePermission(role_id=citizen_role.id,permission_id=perm.id))
+                    admin_role=await ensure_demo_role(db,"admin")
+                    db.add_all([ExternalIdentity(user_id=a,provider=settings.oidc_provider,subject=subjects["admin"]),UserRole(user_id=a,role_id=admin_role.id)])
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),base_url="http://test") as client:
+                async def call(role,method,path,body=None,status=200,extra=None):
+                    headers={"Authorization":"Bearer "+token(role)} if role else {}
+                    headers.update(extra or {})
+                    response=await client.request(method,"/api/v1"+path,json=body,headers=headers)
+                    assert response.status_code==status,(method,path,response.status_code,response.text[:500])
+                    return response.json()
+                await call(None,"GET","/workspace/access",status=401)
+                wrong=await client.get("/api/v1/workspace/access",headers={"Authorization":"Bearer "+token("citizen","wrong-audience")})
+                assert wrong.status_code==401
+                assert (await call("admin","GET","/workspace/access"))["admin"]
+                for role in ("citizen","outsider","reviewer","primary","support","arbiter"):
+                    assert (await call(role,"GET","/workspace/access"))["citizen"]
+                await call("citizen","POST","/admin/staff-invitations",{"portal":"department"},403)
+                for role,portal,department in (("reviewer","officer",d),("arbiter","officer",d),("primary","department",d),("support","department",s)):
+                    invite=await call("admin","POST","/admin/staff-invitations",{"portal":portal,"department_id":str(department)},201)
+                    await call(role,"POST","/workspace/enroll",{"portal":portal,"display_name":"Synthetic "+role,"invitation":invite["invitation"]})
+                    access=await call(role,"GET","/workspace/access")
+                    assert access[portal] and not access["citizen"] and not access["admin"]
+                    await call("outsider","POST","/workspace/enroll",{"portal":portal,"display_name":"Synthetic replay","invitation":invite["invitation"]},403)
+                await call("citizen","PUT","/citizen/profile",{"full_name":"Synthetic citizen","preferred_language":"en"})
+                fields={"description":"Synthetic road issue","locality_reference":"Demo locality","category_candidate":str(c)}
+                draft=await call("citizen","POST","/citizen/drafts",{"language":"en","input_mode":"text","draft_fields":fields},201)
+                path="/citizen/drafts/"+draft["draft_id"]
+                await call("outsider","GET",path,status=404)
+                confirm={"expected_draft_version":draft["version"],"citizen_confirmed":True,"confirmed_fields":fields}
+                receipt=await call("citizen","POST",path+"/confirm",confirm,extra={"Idempotency-Key":uuid4().hex})
+                gid=UUID(receipt["grievance_id"]); base="/officer/grievances/"+str(gid); citizen="/citizen/grievances/"+str(gid)
+                await call("outsider","GET",citizen+"/lifecycle",status=404)
+                await call("primary","POST",base+"/assignment",{"version":1},409)
+                async with AsyncSessionFactory() as db:
+                    async with db.begin():
+                        event=await db.scalar(select(OutboxEvent).where(OutboxEvent.aggregate_id==gid,OutboxEvent.event_type=="grievance.submitted"))
+                        await enrich(db,event)
+                case=await call("reviewer","GET",base+"/lifecycle")
+                assert case["status"]=="triage"
+                await call("support","GET",base+"/intelligence",status=404)
+                await call("reviewer","GET",base+"/intelligence")
+                clarification=await call("reviewer","POST",base+"/clarification",{"version":case["version"],"text":"Synthetic clarification?"})
+                await call("citizen","POST",citizen+"/clarification",{"version":clarification["version"],"text":"Synthetic answer"})
+                case=await call("reviewer","GET",base+"/lifecycle")
+                assert any(x["response"]=="Synthetic answer" for x in case["clarifications"])
+                review=await call("reviewer","POST",base+"/review",{"expected_grievance_version":case["version"]})
+                tasks=await call("reviewer","GET","/officer/review-tasks?offset=0&limit=100")
+                assert any(t["review_id"]==review["review_id"] for t in tasks)
+                async with AsyncSessionFactory() as db:
+                    async with db.begin():
+                        event=await db.scalar(select(OutboxEvent).where(OutboxEvent.aggregate_id==gid,OutboxEvent.event_type=="review.requested"))
+                        await notify(db,event)
+                notes=await call("reviewer","GET","/workspace/notifications")
+                assert notes
+                await call("outsider","POST","/workspace/notifications/"+notes[0]["id"]+"/read",status=404)
+                await call("reviewer","POST","/workspace/notifications/"+notes[0]["id"]+"/read")
+                decision=await call("reviewer","POST","/review-tasks/"+review["review_id"]+"/decisions",{"expected_grievance_version":review["version"],"decision":"approve_for_assignment","reason_code":"EVIDENCE_SUFFICIENT","reason_summary":"Synthetic approval"})
+                assigned=await call("primary","POST",base+"/assignment",{"version":decision["version"]})
+                detail=await call("primary","GET","/workspace/grievances/"+str(gid)+"/department-detail")
+                assert detail["version"]==assigned["version"]
+                order=await call("primary","POST",base+"/work-orders",{"version":detail["version"],"department_id":str(d),"title":"Primary synthetic work","instructions":"Synthetic work only","dependencies":[]})
+                oid=order["order_id"]
+                started=await call("primary","PATCH",base+"/work-orders/"+oid,{"version":1,"status":"in_progress"})
+                await call("primary","PATCH",base+"/work-orders/"+oid,{"version":started["version"],"status":"completed"})
+                case=await call("primary","GET","/workspace/grievances/"+str(gid)+"/department-detail")
+                requested=await call("primary","POST",base+"/support-requests",{"version":case["version"],"department_id":str(s)})
+                await call("primary","POST",base+"/support-requests/accept",{"version":requested["version"],"department_id":str(s)},403)
+                await call("primary","POST",base+"/resolution/propose",{"version":requested["version"],"text":"Premature resolution"},409)
+                accepted=await call("support","POST",base+"/support-requests/accept",{"version":requested["version"],"department_id":str(s)})
+                await call("primary","POST",base+"/resolution/propose",{"version":accepted["version"],"text":"Premature resolution"},409)
+                support_order=await call("support","POST",base+"/work-orders",{"version":accepted["version"],"department_id":str(s),"title":"Supporting synthetic work","instructions":"Synthetic supporting work","dependencies":[oid]})
+                so=support_order["order_id"]
+                await call("primary","PATCH",base+"/work-orders/"+so,{"version":1,"status":"in_progress"},403)
+                started=await call("support","PATCH",base+"/work-orders/"+so,{"version":1,"status":"in_progress"})
+                await call("support","PATCH",base+"/work-orders/"+so,{"version":started["version"],"status":"completed"})
+                detail=await call("primary","GET","/workspace/grievances/"+str(gid)+"/department-detail")
+                assert detail["work_order_total"]==detail["work_order_completed"]==2 and not detail["support_blocked"]
+                proposed=await call("primary","POST",base+"/resolution/propose",{"version":detail["version"],"text":"Synthetic resolution","evidence_items":[{"order_id":oid,"observation":"Primary evidence"},{"order_id":so,"observation":"Supporting evidence"}]})
+                resolved=await call("reviewer","POST",base+"/resolution/approve",{"version":proposed["version"]})
+                closed=await call("citizen","POST",citizen+"/resolution/accept",{"version":resolved["version"]})
+                assert closed["status"]=="closed"
+                timeline=await call("citizen","GET","/citizen/grievances/"+receipt["tracking_reference"]+"/timeline")
+                assert timeline[-1]["status"]=="closed"
+                await call("citizen","GET","/admin/operations",status=403)
+                await call("admin","GET","/admin/operations")
+                await call("admin","GET","/admin/service-health")
+                await call("admin","GET","/admin/operations/failures")
+                await call("admin","GET","/admin/staff-invitations")
+                accounts=await call("admin","GET","/admin/staff-accounts")
+                primary=next(x for x in accounts if x["name"]=="Synthetic primary" and str(d) in x["department_ids"])
+                await call("admin","POST","/admin/staff-accounts/"+primary["id"]+"/update",{"active":True,"department_ids":[str(d),str(s)]})
+                await call("admin","POST","/admin/staff-accounts/"+primary["id"]+"/update",{"active":False,"department_ids":[str(d),str(s)]})
+                await call("primary","GET","/workspace/access",status=403)
+                async with AsyncSessionFactory() as db:
+                    assert (await db.get(Grievance,gid)).status=="closed"
+                    assert await db.scalar(select(WorkflowExecution.id).where(WorkflowExecution.subject_id==gid))
+                    assert await db.scalar(select(AuditLog.id).where(AuditLog.subject_id==gid,AuditLog.action=="lifecycle.closed"))
+        finally:
+            await dispose_database_engine()
+    asyncio.run(run())
+
+def test_persistent_stage_resume_on_disposable_postgres():
+    from backend.app.core.config import settings
+    from scripts.isolated_target import require_isolated_target
+    from scripts.data_validation.loader import load_all_datasets
+    from backend.app.agents.durable_intake import checkpoint_connection,resume_intake
+    from backend.app.agents.workflow import build_intake_graph
+    from langgraph.checkpoint.postgres import PostgresSaver
+    require_isolated_target(settings.database_url)
+    data=load_all_datasets()
+    row=data["grievance_category_master.csv"][0]
+    context={"category_id":row["category_id"],"description":"Synthetic checkpoint-only secret marker","locality":"Synthetic location marker","sensitive":False,"identity_hidden":False,"policy_rules":{"schema_version":1,"require_human_review":True},"due_at":""}
+    thread="acceptance-"+uuid4().hex
+    config={"configurable":{"thread_id":thread}}
+    with PostgresSaver.from_conn_string(checkpoint_connection()) as saver:
+        saver.setup()
+        graph=build_intake_graph(data,checkpointer=saver,local_context=context)
+        graph.invoke({"stages":[]},config,interrupt_after=["policy"])
+        state=graph.get_state(config)
+        assert state.next==("retrieval",)
+        stages=state.values["stages"]
+        assert [x["key"] for x in stages]==["classification","policy"]
+        assert "description" not in state.values and "locality" not in state.values
+    result=resume_intake(data,context,thread)
+    assert result["outcome"]=="human_review_required"
+    assert result["stages"][:2]==stages
+    assert len(result["stages"])==6
+    assert resume_intake(data,context,thread)["stages"]==result["stages"]
