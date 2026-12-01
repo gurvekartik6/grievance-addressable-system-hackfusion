@@ -77,6 +77,10 @@ def test_signed_identity_multi_role_grievance_lifecycle(monkeypatch):
                     await call("outsider","POST","/workspace/enroll",{"portal":portal,"display_name":"Synthetic replay","invitation":invite["invitation"]},403)
                 await call("citizen","PUT","/citizen/profile",{"full_name":"Synthetic citizen","preferred_language":"en"})
                 fields={"description":"Synthetic road issue","locality_reference":"Demo locality","category_candidate":str(c)}
+                guidance=await call("citizen","POST","/citizen/intake-assistance",fields)
+                assert guidance["submission_authorized"] is False and guidance["external_processing"] is False
+                assert guidance["next_prompt"]=="Review your details and save the draft."
+                await call("reviewer","POST","/citizen/intake-assistance",fields,403)
                 draft=await call("citizen","POST","/citizen/drafts",{"language":"en","input_mode":"text","draft_fields":fields},201)
                 path="/citizen/drafts/"+draft["draft_id"]
                 await call("outsider","GET",path,status=404)
@@ -91,6 +95,10 @@ def test_signed_identity_multi_role_grievance_lifecycle(monkeypatch):
                         await enrich(db,event)
                 case=await call("reviewer","GET",base+"/lifecycle")
                 assert case["status"]=="triage"
+                progress=await call("citizen","GET",citizen+"/agent-progress")
+                assert progress["workflow_execution"]["status"]=="completed"
+                assert len(progress["workflow_execution"]["steps"])==7 or len(progress["workflow_execution"]["steps"])==6
+                await call("outsider","GET",citizen+"/agent-progress",status=404)
                 await call("support","GET",base+"/intelligence",status=404)
                 await call("reviewer","GET",base+"/intelligence")
                 clarification=await call("reviewer","POST",base+"/clarification",{"version":case["version"],"text":"Synthetic clarification?"})
@@ -109,6 +117,9 @@ def test_signed_identity_multi_role_grievance_lifecycle(monkeypatch):
                 await call("outsider","POST","/workspace/notifications/"+notes[0]["id"]+"/read",status=404)
                 await call("reviewer","POST","/workspace/notifications/"+notes[0]["id"]+"/read")
                 decision=await call("reviewer","POST","/review-tasks/"+review["review_id"]+"/decisions",{"expected_grievance_version":review["version"],"decision":"approve_for_assignment","reason_code":"EVIDENCE_SUFFICIENT","reason_summary":"Synthetic approval"})
+                plan=await call("primary","GET",base+"/action-plan")
+                assert plan["steps"]==["Confirm approved assignment"] and plan["execution_authorized"] is False
+                await call("support","GET",base+"/action-plan",status=403)
                 assigned=await call("primary","POST",base+"/assignment",{"version":decision["version"]})
                 detail=await call("primary","GET","/workspace/grievances/"+str(gid)+"/department-detail")
                 assert detail["version"]==assigned["version"]
