@@ -197,3 +197,7 @@ The public homepage shows the designed six-stage intake architecture (explicitly
 ## Civic-service interface refresh
 
 The public portal uses a restrained civic-service design with a separate citizen registration and tracking route, clear service areas and staff entry points. The footer identifies the independent student project and directs actual grievances to official services. The citizen registration form remains the single source of draft fields; category suggestions are optional, local and advisory. Technical workflow and external synthetic AI details remain available in authorized workspaces. English, Hindi and Marathi interface labels and the current configured service categories/departments are localized. User-entered descriptions and evidence are intentionally not automatically translated.
+
+## M14 release acceptance
+
+See [M14 release acceptance](docs/M14_release_acceptance.md) for the final four-role demonstration, regression coverage, five-language acceptance, provider checks and approval gates. Do not treat automated CI or a trace reference as completed live acceptance.

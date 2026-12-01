@@ -11,7 +11,11 @@ const assert = require('node:assert/strict');
   await page.getByRole('heading',{name:'Quick services'}).waitFor();
   assert.equal(await page.locator('.m13-node').count(),0);
   assert.equal(await page.locator('.demo-strip').count(),0);
-  await page.getByRole('combobox',{name:'Language'}).selectOption('mr');
+  await page.getByRole('combobox',{name:'Language'}).selectOption('gu');
+  await page.getByRole('heading',{name:'ઝડપી સેવાઓ',exact:true}).waitFor();
+  await page.getByRole('combobox',{name:'ભાષા'}).selectOption('te');
+  await page.getByRole('heading',{name:'త్వరిత సేవలు',exact:true}).waitFor();
+  await page.getByRole('combobox',{name:'భాష'}).selectOption('mr');
   await page.getByRole('heading',{name:'सार्वजनिक तक्रार सेवा',exact:true}).waitFor();
   await page.getByRole('heading',{name:'जलद सेवा',exact:true}).waitFor();
   await page.getByRole('combobox',{name:'भाषा'}).selectOption('hi');
@@ -147,6 +151,13 @@ const assert = require('node:assert/strict');
     if(portal==='admin'){await staffPage.getByRole('heading',{name:'Live operational intelligence'}).waitFor();await staffPage.getByRole('button',{name:'Invitations',exact:true}).click();await staffPage.getByRole('button',{name:'Generate invitation'}).click();await staffPage.getByLabel('Generated invitation code').waitFor();assert.equal(await staffPage.getByLabel('Generated invitation code').inputValue(),'synthetic-generated-invitation-123');await staffPage.getByRole('button',{name:'Hide code'}).click();assert.equal(await staffPage.getByLabel('Generated invitation code').count(),0);}
     if(portal!=='admin'){await staffPage.getByRole('button',{name:'Queue',exact:true}).click();await staffPage.getByText('TEST-STAFF-001',{exact:true}).waitFor();await staffPage.getByLabel('Search cases').fill('not-a-case');await staffPage.getByText('No matching cases.',{exact:true}).waitFor();await staffPage.getByLabel('Search cases').fill('TEST-STAFF');await staffPage.getByRole('button',{name:'Open case',exact:true}).click();if(portal==='department'){await staffPage.getByRole('button',{name:'Confirm assignment',exact:true}).waitFor();await staffPage.getByRole('heading',{name:'Recommended next actions'}).waitFor();await staffPage.getByText('Confirm approved assignment',{exact:true}).waitFor();assert.equal(await staffPage.getByRole('button',{name:'Create work order',exact:true}).isDisabled(),true)}else{await staffPage.getByRole('button',{name:'Open human assignment review',exact:true}).waitFor();await staffPage.getByRole('button',{name:'Intelligence',exact:true}).click();await staffPage.getByRole('button',{name:'Load advisory intelligence',exact:true}).click();await staffPage.getByText('Recorded workflow execution',{exact:true}).click();await staffPage.getByText('Synthetic complaint',{exact:true}).waitFor();await staffPage.getByText('External AI · Synthetic data only',{exact:true}).click();await staffPage.getByLabel('Synthetic example',{exact:true}).selectOption('SYN-1');assert.equal(await staffPage.getByRole('button',{name:'Run Gemini assessment'}).isDisabled(),true);await staffPage.getByLabel('I agree to send the selected synthetic example to Gemini.').check();await staffPage.getByRole('button',{name:'Run Gemini assessment'}).click();await staffPage.getByRole('heading',{name:'Gemini assessment returned'}).waitFor();await staffPage.getByRole('button',{name:'Open case lifecycle',exact:true}).click();await staffPage.getByRole('button',{name:'Open human assignment review',exact:true}).waitFor()}}
     assert.equal(await staffPage.getByRole('link',{name:'Citizen portal'}).count(),0);
+    await staffPage.setViewportSize({width:390,height:844});
+    assert.ok(await staffPage.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),'Mobile staff portal overflow: '+portal);
+    await staffPage.getByRole('combobox',{name:'Language'}).selectOption('gu');
+    assert.equal(await staffPage.getByRole('button',{name:'સાઇન આઉટ',exact:true}).count(),1);
+    await staffPage.getByRole('combobox',{name:'ભાષા'}).selectOption('te');
+    assert.equal(await staffPage.getByRole('button',{name:'నిష్క్రమించండి',exact:true}).count(),1);
+    await staffPage.getByRole('combobox',{name:'భాష'}).selectOption('en');
    }finally{await context.close()}
   }
   console.log('Browser anonymous, callback, citizen role isolation and 401 session clearing checks passed');

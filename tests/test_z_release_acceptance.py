@@ -116,17 +116,33 @@ def test_signed_identity_multi_role_grievance_lifecycle(monkeypatch):
                 assert notes
                 await call("outsider","POST","/workspace/notifications/"+notes[0]["id"]+"/read",status=404)
                 await call("reviewer","POST","/workspace/notifications/"+notes[0]["id"]+"/read")
-                decision=await call("reviewer","POST","/review-tasks/"+review["review_id"]+"/decisions",{"expected_grievance_version":review["version"],"decision":"approve_for_assignment","reason_code":"EVIDENCE_SUFFICIENT","reason_summary":"Synthetic approval"})
+                rejected=await call("reviewer","POST","/review-tasks/"+review["review_id"]+"/decisions",{"expected_grievance_version":review["version"],"decision":"reject","reason_code":"EVIDENCE_INSUFFICIENT","reason_summary":"Synthetic request for further evidence"})
+                assert rejected["status"]=="triage"
+                await call("primary","POST",base+"/assignment",{"version":rejected["version"]},409)
+                review=await call("reviewer","POST",base+"/review",{"expected_grievance_version":rejected["version"]})
+                decision_body={"expected_grievance_version":review["version"],"decision":"approve_for_assignment","reason_code":"EVIDENCE_SUFFICIENT","reason_summary":"Synthetic approval"}
+                decision_path="/api/v1/review-tasks/"+review["review_id"]+"/decisions"
+                attempts=await asyncio.gather(*(client.post(decision_path,json=decision_body,headers={"Authorization":"Bearer "+token(role)}) for role in ("reviewer","arbiter")))
+                assert sorted(x.status_code for x in attempts)==[200,409]
+                decision=next(x.json() for x in attempts if x.status_code==200)
                 plan=await call("primary","GET",base+"/action-plan")
                 assert plan["steps"]==["Confirm approved assignment"] and plan["execution_authorized"] is False
                 await call("support","GET",base+"/action-plan",status=403)
                 assigned=await call("primary","POST",base+"/assignment",{"version":decision["version"]})
                 detail=await call("primary","GET","/workspace/grievances/"+str(gid)+"/department-detail")
                 assert detail["version"]==assigned["version"]
-                order=await call("primary","POST",base+"/work-orders",{"version":detail["version"],"department_id":str(d),"title":"Primary synthetic work","instructions":"Synthetic work only","dependencies":[]})
+                options=await call("primary","GET","/workspace/grievances/"+str(gid)+"/assignee-options")
+                designated_id=next(x["id"] for x in options if x["name"]=="Synthetic primary")
+                assigned=await call("primary","POST",base+"/assignment/designate",{"version":detail["version"],"assignee_user_id":designated_id,"reason":"Synthetic assignment"})
+                order_body={"version":assigned["version"],"department_id":str(d),"title":"Primary synthetic work","instructions":"Synthetic work only","dependencies":[]}
+                await call("primary","POST",base+"/work-orders",order_body,409)
+                await call("admin","POST","/admin/staff-accounts/"+designated_id+"/update",{"active":False,"department_ids":[str(d)]},409)
+                acknowledged=await call("primary","POST",base+"/assignment/acknowledge",{"version":assigned["version"]})
+                await call("primary","POST",base+"/assignment/acknowledge",{"version":assigned["version"]},409)
+                order=await call("primary","POST",base+"/work-orders",{**order_body,"version":acknowledged["version"]})
                 oid=order["order_id"]
                 started=await call("primary","PATCH",base+"/work-orders/"+oid,{"version":1,"status":"in_progress"})
-                await call("primary","PATCH",base+"/work-orders/"+oid,{"version":started["version"],"status":"completed"})
+                await call("primary","PATCH",base+"/work-orders/"+oid,{"version":1,"status":"completed"},409)
                 case=await call("primary","GET","/workspace/grievances/"+str(gid)+"/department-detail")
                 requested=await call("primary","POST",base+"/support-requests",{"version":case["version"],"department_id":str(s)})
                 await call("primary","POST",base+"/support-requests/accept",{"version":requested["version"],"department_id":str(s)},403)
@@ -136,11 +152,27 @@ def test_signed_identity_multi_role_grievance_lifecycle(monkeypatch):
                 support_order=await call("support","POST",base+"/work-orders",{"version":accepted["version"],"department_id":str(s),"title":"Supporting synthetic work","instructions":"Synthetic supporting work","dependencies":[oid]})
                 so=support_order["order_id"]
                 await call("primary","PATCH",base+"/work-orders/"+so,{"version":1,"status":"in_progress"},403)
+                await call("support","PATCH",base+"/work-orders/"+so,{"version":1,"status":"in_progress"},409)
+                await call("primary","PATCH",base+"/work-orders/"+oid,{"version":started["version"],"status":"completed"})
                 started=await call("support","PATCH",base+"/work-orders/"+so,{"version":1,"status":"in_progress"})
                 await call("support","PATCH",base+"/work-orders/"+so,{"version":started["version"],"status":"completed"})
                 detail=await call("primary","GET","/workspace/grievances/"+str(gid)+"/department-detail")
                 assert detail["work_order_total"]==detail["work_order_completed"]==2 and not detail["support_blocked"]
                 proposed=await call("primary","POST",base+"/resolution/propose",{"version":detail["version"],"text":"Synthetic resolution","evidence_items":[{"order_id":oid,"observation":"Primary evidence"},{"order_id":so,"observation":"Supporting evidence"}]})
+                resolved=await call("reviewer","POST",base+"/resolution/approve",{"version":proposed["version"]})
+                disputed=await call("citizen","POST",citizen+"/resolution/dispute",{"version":resolved["version"],"text":"Synthetic issue remains"})
+                await call("reviewer","POST",base+"/resolution/dispute-review",{"version":disputed["version"],"text":"Synthetic review","outcome":"reopen"},403)
+                reopened=await call("arbiter","POST",base+"/resolution/dispute-review",{"version":disputed["version"],"text":"Independent synthetic review","outcome":"reopen"})
+                assert reopened["status"]=="reopened"
+                review=await call("reviewer","POST",base+"/review",{"expected_grievance_version":reopened["version"]})
+                decision=await call("reviewer","POST","/review-tasks/"+review["review_id"]+"/decisions",{"expected_grievance_version":review["version"],"decision":"approve_for_assignment","reason_code":"EVIDENCE_SUFFICIENT","reason_summary":"Synthetic reapproval"})
+                assigned=await call("primary","POST",base+"/assignment",{"version":decision["version"]})
+                order=await call("primary","POST",base+"/work-orders",{"version":assigned["version"],"department_id":str(d),"title":"Fresh synthetic repair","instructions":"Synthetic follow-up","dependencies":[]})
+                fresh=order["order_id"]
+                started=await call("primary","PATCH",base+"/work-orders/"+fresh,{"version":1,"status":"in_progress"})
+                await call("primary","PATCH",base+"/work-orders/"+fresh,{"version":started["version"],"status":"completed"})
+                detail=await call("primary","GET","/workspace/grievances/"+str(gid)+"/department-detail")
+                proposed=await call("primary","POST",base+"/resolution/propose",{"version":detail["version"],"text":"Synthetic follow-up resolution","evidence_items":[{"order_id":fresh,"observation":"Fresh evidence"}]})
                 resolved=await call("reviewer","POST",base+"/resolution/approve",{"version":proposed["version"]})
                 closed=await call("citizen","POST",citizen+"/resolution/accept",{"version":resolved["version"]})
                 assert closed["status"]=="closed"
