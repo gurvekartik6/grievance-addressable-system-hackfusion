@@ -46,18 +46,18 @@ const assert = require('node:assert/strict');
   const state='s'.repeat(43), verifier='v'.repeat(43);
   const token='e30.'+Buffer.from(JSON.stringify({exp:Math.floor(Date.now()/1000)+120})).toString('base64url')+'.synthetic';
   await page.route('https://identity.example.test/oauth/token',route=>route.fulfill({json:{access_token:token,token_type:'Bearer'}}));
-  let lifecycleStatus='resolved', lifecycleVersion=5;
+  let lifecycleStatus='resolved', lifecycleVersion=5, draftAttempts=0;
   const syntheticCase=()=>({grievance_id:'synthetic-case',tracking_reference:'TEST-1',status:lifecycleStatus,description:'Synthetic issue',submitted_at:'2026-01-01T00:00:00Z',version:lifecycleVersion});
   await page.route('https://api.example.test/api/v1/**',async route=>{
    const path=new URL(route.request().url()).pathname;
    assert.equal(route.request().headers().authorization,'Bearer '+token);
    if(path.endsWith('/workspace/access')) return route.fulfill({json:{citizen:true,officer:false,department:false,admin:false}});
    if(path.endsWith('/me'))return route.fulfill({json:{profile:null}});
-   if(path.endsWith('/citizen/intake-assistance')){const body=route.request().postDataJSON();assert.equal(body.description,'Synthetic road concern');return route.fulfill({json:{mode:'local_category_assistance',next_prompt:body.locality_reference?'Choose or confirm the suggested category.':'Where did the issue occur?',candidates:[{id:'synthetic-category',name:'Synthetic category',department:'Synthetic department',sla_days:5,protected:false}]}})}
+   if(path.endsWith('/citizen/intake-assistance')){await new Promise(resolve=>setTimeout(resolve,650));const body=route.request().postDataJSON();assert.equal(body.description,'Synthetic road concern');return route.fulfill({json:{mode:'local_category_assistance',next_prompt:body.locality_reference?'Choose or confirm the suggested category.':'Where did the issue occur?',candidates:[{id:'synthetic-category',name:'Synthetic category',department:'Synthetic department',sla_days:5,protected:false}]}})}
    if(path.endsWith('/agent-progress'))return route.fulfill({json:{reference:'TEST-1',status:lifecycleStatus,version:lifecycleVersion,protected:false,sla:'within_sla',workflow_execution:{status:'completed',steps:[{key:'classification',status:'completed',attempts:1,started_at:null,completed_at:null}]}}});
    if(path.endsWith('/citizen/profile'))return route.fulfill({json:route.request().postDataJSON()});
    if(path.endsWith('/categories')) return route.fulfill({json:[{id:'synthetic-category',code:'TEST',name:'Synthetic category'}]});
-   if(path.endsWith('/citizen/drafts')&&route.request().method()==='POST')return route.fulfill({json:{draft_id:'demo-draft',version:1,status:'awaiting_confirmation',draft_fields:route.request().postDataJSON().draft_fields,missing_fields:[]}});
+   if(path.endsWith('/citizen/drafts')&&route.request().method()==='POST'){draftAttempts++;if(draftAttempts===1)return route.fulfill({status:409,headers:{'X-Request-ID':'12345678-1234-1234-1234-123456789abc'},json:{detail:'Case state or version conflict'}});return route.fulfill({json:{draft_id:'demo-draft',version:1,status:'awaiting_confirmation',draft_fields:route.request().postDataJSON().draft_fields,missing_fields:[]}});}
    if(path.endsWith('/demo-draft/confirm')){assert.equal(route.request().postDataJSON().citizen_confirmed,true);assert.ok(route.request().headers()['idempotency-key']);return route.fulfill({json:{tracking_reference:'TEST-NEW',status:'submitted'}})}
    if(path.endsWith('/citizen/grievances')) return route.fulfill({json:[syntheticCase()]});
    if(path.endsWith('/synthetic-case/lifecycle')) return route.fulfill({json:{status:lifecycleStatus,version:lifecycleVersion,resolution:'Synthetic resolution'}});
@@ -83,10 +83,14 @@ const assert = require('node:assert/strict');
   await page.getByLabel('Description',{exact:true}).fill('Synthetic road concern');
   await page.getByLabel('Locality',{exact:true}).fill('Demo locality');
   await page.getByRole('button',{name:'Suggest category',exact:true}).click();
+  await page.locator('.civic-assistance .civic-spinner').waitFor({state:'visible'});
   await page.getByRole('button',{name:/Synthetic category.*Synthetic department/}).click();
   assert.equal(await page.getByLabel('Description',{exact:true}).inputValue(),'Synthetic road concern');
   assert.equal(await page.getByLabel('Locality',{exact:true}).inputValue(),'Demo locality');
   assert.equal(await page.getByLabel('Category',{exact:true}).inputValue(),'synthetic-category');
+  await page.getByRole('button',{name:'Save draft',exact:true}).click();
+  await page.getByRole('alert').filter({hasText:'Case state or version conflict'}).waitFor();
+  assert.equal(await page.getByLabel('Description',{exact:true}).inputValue(),'Synthetic road concern');
   await page.getByRole('button',{name:'Save draft',exact:true}).click();
   await page.getByLabel('I confirm these details').check();
   await page.getByRole('button',{name:'Confirm registration'}).click();
