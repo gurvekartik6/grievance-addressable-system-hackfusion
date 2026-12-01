@@ -4,14 +4,15 @@ from datetime import datetime, timezone, timedelta
 from hmac import compare_digest
 from secrets import token_urlsafe
 from typing import Literal
+from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
-from sqlalchemy import select, text
+from sqlalchemy import select, text, func
 from sqlalchemy.dialects.postgresql import insert
 from backend.app.core.config import settings
 from backend.app.core.auth import principal
 from backend.app.infrastructure.database.session import get_db_session
-from backend.app.models.registry import IdempotencyRecord, Role, RolePermission, Permission, UserRole, User, Citizen, AuditLog, OfficerProfile
+from backend.app.models.registry import IdempotencyRecord, Role, RolePermission, Permission, UserRole, User, Citizen, AuditLog, OfficerProfile, Department, DepartmentMembership
 
 router = APIRouter()
 GRANTS = {
@@ -31,6 +32,7 @@ class InvitationRequest(BaseModel):
     model_config = ConfigDict(extra='forbid')
     portal: Literal['officer', 'department', 'admin']
     expires_hours: int = Field(default=24, ge=1, le=72)
+    department_id: UUID | None = None
 
 
 async def enrollment_lock(db):
@@ -63,13 +65,17 @@ async def issue_invitation(data: InvitationRequest, response: Response, actor=De
     expires = datetime.now(timezone.utc) + timedelta(hours=data.expires_hours)
     async with db.begin():
         await enrollment_lock(db)
+        if data.department_id is not None:
+            department=await db.get(Department,data.department_id)
+            if data.portal=='admin' or not department or not department.is_active:
+                raise HTTPException(422,'Active staff department required')
         await ensure_demo_role(db, data.portal)
         invite = IdempotencyRecord(scope='staff_enrollment', idempotency_key=digest,
-            request_hash=digest, status='pending', response_snapshot={'portal': data.portal}, expires_at=expires)
+            request_hash=digest, status='pending', response_snapshot={'portal': data.portal, **({'department_id':str(data.department_id)} if data.department_id else {})}, expires_at=expires)
         db.add(invite)
         await db.flush()
         db.add(AuditLog(actor_user_id=actor.user_id, actor_type='user', action='identity.staff_invitation_issued',
-            subject_type='staff_invitation', subject_id=invite.id, after_snapshot={'portal': data.portal, 'expires_at': expires.isoformat()}))
+            subject_type='staff_invitation', subject_id=invite.id, after_snapshot={'portal': data.portal, 'department_id':str(data.department_id) if data.department_id else None, 'expires_at': expires.isoformat()}))
     response.headers['Cache-Control'] = 'no-store'
     return {'invitation': code, 'portal': data.portal, 'expires_at': expires}
 
@@ -114,11 +120,17 @@ async def enroll(data: Enrollment, actor=Depends(principal), db=Depends(get_db_s
             IdempotencyRecord.idempotency_key == digest).with_for_update())
         if invite is None:
             invite = await initial_admin_invitation(db, digest, data.portal)
-        if not invite or invite.status != 'pending' or not invite.expires_at or invite.expires_at <= datetime.now(timezone.utc) or invite.response_snapshot != {'portal': data.portal}:
+        if not invite or invite.status != 'pending' or not invite.expires_at or invite.expires_at <= datetime.now(timezone.utc) or (invite.response_snapshot or {}).get('portal') != data.portal:
             raise HTTPException(403, 'Invalid or expired invitation')
         roles = (await db.scalars(select(Role.code).join(UserRole, UserRole.role_id == Role.id).where(UserRole.user_id == user.id))).all()
         if set(roles) != {'self_registered_citizen'} or await db.scalar(select(Citizen.id).where(Citizen.user_id == user.id)):
             raise HTTPException(409, 'Use a separate account without a citizen profile')
+        scope=(invite.response_snapshot or {}).get('department_id')
+        department_id=UUID(scope) if scope else None
+        if department_id is not None:
+            department=await db.get(Department,department_id)
+            if data.portal=='admin' or not department or not department.is_active:
+                raise HTTPException(409,'Invitation department unavailable')
         role = await ensure_demo_role(db, data.portal)
         user.display_name = data.display_name.strip()
         # Replace only this fresh account's bootstrap grant; preserve existing citizen accounts.
@@ -126,7 +138,9 @@ async def enroll(data: Enrollment, actor=Depends(principal), db=Depends(get_db_s
         if not bootstrap:
             raise HTTPException(409, 'Enrollment unavailable')
         await db.delete(bootstrap)
-        db.add(UserRole(user_id=user.id, role_id=role.id))
+        db.add(UserRole(user_id=user.id, role_id=role.id,scope_department_id=department_id))
+        if department_id:
+            db.add(DepartmentMembership(user_id=user.id,department_id=department_id,is_primary=True))
         if data.portal in ('officer','department'):
             db.add(OfficerProfile(user_id=user.id, designation='Demonstration '+data.portal))
         invite.status = 'completed'
@@ -134,3 +148,83 @@ async def enroll(data: Enrollment, actor=Depends(principal), db=Depends(get_db_s
         invite.resource_id = user.id
         db.add(AuditLog(actor_user_id=user.id, actor_type='user', action='identity.staff_enrolled', subject_type='user', subject_id=user.id, after_snapshot={'portal':data.portal, 'role':role.code}))
         return {'portal':data.portal, 'status':'enrolled'}
+
+
+def require_admin(actor):
+    if not actor.user_id or not actor.allows('intelligence:admin'):
+        raise HTTPException(403,'Administrator permission required')
+
+
+@router.get('/admin/staff-departments')
+async def staff_departments(actor=Depends(principal),db=Depends(get_db_session)):
+    require_admin(actor)
+    rows=(await db.scalars(select(Department).where(Department.is_active.is_(True)).order_by(Department.name))).all()
+    return [{'id':str(d.id),'name':d.name} for d in rows]
+
+
+@router.get('/admin/staff-invitations')
+async def list_invitations(actor=Depends(principal),db=Depends(get_db_session)):
+    require_admin(actor)
+    now=datetime.now(timezone.utc)
+    rows=(await db.scalars(select(IdempotencyRecord).where(IdempotencyRecord.scope=='staff_enrollment').order_by(IdempotencyRecord.created_at.desc()).limit(100))).all()
+    return [{'id':str(x.id),'portal':(x.response_snapshot or {}).get('portal'),
+        'department_id':(x.response_snapshot or {}).get('department_id'),
+        'status':'expired' if x.status=='pending' and x.expires_at and x.expires_at<=now else x.status,
+        'expires_at':x.expires_at,'created_at':x.created_at} for x in rows]
+
+
+@router.post('/admin/staff-invitations/{invitation_id}/revoke')
+async def revoke_invitation(invitation_id:UUID,actor=Depends(principal),db=Depends(get_db_session)):
+    require_admin(actor)
+    async with db.begin():
+        await enrollment_lock(db)
+        invite=await db.scalar(select(IdempotencyRecord).where(IdempotencyRecord.scope=='staff_enrollment',IdempotencyRecord.id==invitation_id).with_for_update())
+        if not invite or invite.status!='pending' or not invite.expires_at or invite.expires_at<=datetime.now(timezone.utc):
+            raise HTTPException(409,'Invitation no longer pending')
+        invite.status='revoked'
+        db.add(AuditLog(actor_user_id=actor.user_id,actor_type='user',action='identity.staff_invitation_revoked',subject_type='staff_invitation',subject_id=invite.id))
+        return {'status':'revoked'}
+
+
+@router.get('/admin/staff-accounts')
+async def staff_accounts(actor=Depends(principal),db=Depends(get_db_session)):
+    require_admin(actor)
+    rows=(await db.execute(select(User,UserRole,Role).join(UserRole,UserRole.user_id==User.id).join(Role,Role.id==UserRole.role_id).where(Role.code.in_(['demo_officer','demo_department','demo_admin']),User.is_service_account.is_(False)).order_by(User.display_name,User.id).limit(200))).all()
+    return [{'id':str(u.id),'name':u.display_name,'active':u.is_active,'portal':role.code.removeprefix('demo_'),'department_id':str(grant.scope_department_id) if grant.scope_department_id else None,'self':u.id==actor.user_id} for u,grant,role in rows]
+
+
+class StaffUpdate(BaseModel):
+    model_config=ConfigDict(extra='forbid')
+    active: bool
+    department_id: UUID | None = None
+
+
+@router.post('/admin/staff-accounts/{user_id}/update')
+async def update_staff(user_id:UUID,data:StaffUpdate,actor=Depends(principal),db=Depends(get_db_session)):
+    require_admin(actor)
+    if actor.user_id==user_id:
+        raise HTTPException(403,'Cannot modify your own administrator account')
+    async with db.begin():
+        await enrollment_lock(db)
+        user=await db.scalar(select(User).where(User.id==user_id,User.is_service_account.is_(False)).with_for_update())
+        grants=(await db.execute(select(UserRole,Role).join(Role,Role.id==UserRole.role_id).where(UserRole.user_id==user_id))).all()
+        if not user or len(grants)!=1 or grants[0][1].code not in ('demo_officer','demo_department','demo_admin') or await db.scalar(select(Citizen.id).where(Citizen.user_id==user_id)):
+            raise HTTPException(404,'Managed staff account unavailable')
+        grant,role=grants[0]
+        if role.code=='demo_admin':
+            raise HTTPException(403,'Administrator accounts require separate governance')
+        if data.department_id:
+            department=await db.get(Department,data.department_id)
+            if not department or not department.is_active:
+                raise HTTPException(422,'Active department required')
+        before={'active':user.is_active,'department_id':str(grant.scope_department_id) if grant.scope_department_id else None}
+        user.is_active=data.active
+        grant.scope_department_id=data.department_id
+        memberships=(await db.scalars(select(DepartmentMembership).where(DepartmentMembership.user_id==user_id))).all()
+        for membership in memberships:
+            await db.delete(membership)
+        await db.flush()
+        if data.department_id:
+            db.add(DepartmentMembership(user_id=user_id,department_id=data.department_id,is_primary=True))
+        db.add(AuditLog(actor_user_id=actor.user_id,actor_type='user',action='identity.staff_account_updated',subject_type='user',subject_id=user_id,before_snapshot=before,after_snapshot={'active':data.active,'department_id':str(data.department_id) if data.department_id else None}))
+        return {'status':'updated'}

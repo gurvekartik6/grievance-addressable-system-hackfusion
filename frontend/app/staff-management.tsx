@@ -1,0 +1,17 @@
+'use client';
+import {useState} from 'react';
+import {request,ApiError} from '../lib/api';
+import {tr} from '../lib/i18n';
+type Invitation={id:string;portal:string;department_id:string|null;status:string;expires_at:string};
+type Staff={id:string;name:string;portal:string;department_id:string|null;active:boolean;self:boolean};
+type Department={id:string;name:string};
+export default function StaffManagement({token,lang,logout}:{token:string;lang:string;logout:()=>void}){
+ const [invites,I]=useState<Invitation[]|null>(null),[staff,S]=useState<Staff[]|null>(null),[departments,D]=useState<Department[]>([]),[busy,B]=useState(false),[message,M]=useState('');
+ const t=(k:string)=>tr(lang,k);
+ async function run(fn:()=>Promise<void>){B(true);M('');try{await fn()}catch(e){if(e instanceof ApiError&&e.status===401)logout();M(e instanceof Error?e.message:'Request failed')}finally{B(false)}}
+ async function load(){const [a,b,c]=await Promise.all([request<Invitation[]>(token,'/admin/staff-invitations'),request<Staff[]>(token,'/admin/staff-accounts'),request<Department[]>(token,'/admin/staff-departments')]);I(a);S(b);D(c)}
+ const name=(id:string|null)=>departments.find(d=>d.id===id)?.name||t('All departments (demo access)');
+ return <section><h3>{t('Staff administration')}</h3><button disabled={busy} onClick={()=>void run(load)}>{t('Load staff and invitation history')}</button><p role="status">{message}</p>
+ {invites&&<><h4>{t('Invitation history')}</h4>{invites.length===0&&<p>{t('No records.')}</p>}<div className="table-scroll"><table><thead><tr><th>{t('Role')}</th><th>{t('Department scope')}</th><th>{t('Status')}</th><th>{t('Expires')}</th><th>{t('Action')}</th></tr></thead><tbody>{invites.map(i=><tr key={i.id}><td>{t(i.portal==='officer'?'Grievance officer':i.portal==='department'?'Department officer':'Administrator')}</td><td>{name(i.department_id)}</td><td>{t(i.status)}</td><td>{new Date(i.expires_at).toLocaleString(lang)}</td><td><button disabled={busy||i.status!=='pending'} onClick={()=>{if(window.confirm(t('Revoke invitation?')))void run(async()=>{await request(token,'/admin/staff-invitations/'+i.id+'/revoke','POST');await load()})}}>{t('Revoke')}</button></td></tr>)}</tbody></table></div></>}
+ {staff&&<><h4>{t('Staff accounts')}</h4>{staff.map(u=><article key={u.id}><strong>{u.name}</strong><p>{t(u.portal==='officer'?'Grievance officer':u.portal==='department'?'Department officer':'Administrator')} · {t(u.active?'Active':'Inactive')}</p>{u.portal!=='admin'&&!u.self&&<><label>{t('Department scope')}<select disabled={busy} aria-label={t('Department scope')+' '+u.name} value={u.department_id||''} onChange={e=>{const value=e.target.value;S(old=>old?.map(x=>x.id===u.id?{...x,department_id:value||null}:x)||null)}}><option value="">{t('All departments (demo access)')}</option>{departments.map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label><button disabled={busy} onClick={()=>{if(window.confirm(t('Update staff permissions?')))void run(async()=>{await request(token,'/admin/staff-accounts/'+u.id+'/update','POST',{active:u.active,department_id:u.department_id});await load()})}}>{t('Save scope')}</button><button disabled={busy} onClick={()=>{if(window.confirm(t('Update staff permissions?')))void run(async()=>{await request(token,'/admin/staff-accounts/'+u.id+'/update','POST',{active:!u.active,department_id:u.department_id});await load()})}}>{t(u.active?'Deactivate':'Reactivate')}</button></>}</article>)}</>}</section>
+}

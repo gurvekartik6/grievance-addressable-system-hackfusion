@@ -1,6 +1,6 @@
 """Read-only workspace projections; never return internal notes or notification payloads."""
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import select, or_, and_, false
+from sqlalchemy import select, or_, and_, false, func
 from sqlalchemy.orm import aliased
 from backend.app.core.auth import principal
 from backend.app.infrastructure.database.session import get_db_session
@@ -43,7 +43,7 @@ async def notifications(actor=Depends(principal), db=Depends(get_db_session)):
     if actor.allows('citizen:self'):
         owned = or_(owned, and_(Notification.recipient_user_id.is_(None), Notification.citizen_id.in_(citizen_ids)))
     rows = (await db.scalars(select(Notification).where(owned, Notification.channel == 'in_app').order_by(Notification.created_at.desc(), Notification.id).limit(100))).all()
-    return [{'id': str(n.id), 'event': n.template_key, 'status': n.status, 'at': n.created_at} for n in rows]
+    return [{'id': str(n.id), 'event': n.template_key, 'status': n.status, 'at': n.created_at,'reference':(n.payload or {}).get('reference')} for n in rows]
 
 @router.get('/officer/work-orders')
 async def queue(offset: int=Query(0,ge=0), limit: int=Query(50,ge=1,le=100), actor=Depends(principal), db=Depends(get_db_session)):
@@ -57,7 +57,7 @@ async def queue(offset: int=Query(0,ge=0), limit: int=Query(50,ge=1,le=100), act
     return [{'id':str(o.id),'grievance_id':str(o.grievance_id),'department_id':str(o.department_id),'title':o.title,'status':o.status,'due_at':o.due_at,'version':o.version,'grievance_version':v,'blocked':o.id in blocked} for o,v in rows]
 
 
-from backend.app.models.registry import Department, User, UserRole, RolePermission, Permission
+from backend.app.models.registry import Department, User, UserRole, RolePermission, Permission, Assignment
 
 def department_scope(actor, capability, column):
     return True if actor.allows(capability) else column.in_([scope for code,scope in actor.grants if code==capability and scope is not None])
@@ -102,4 +102,7 @@ async def department_detail(gid:UUID,actor=Depends(principal),db=Depends(get_db_
     async with db.begin():
         g,c,d=await context(db,gid)
         authorize(actor,d,g,c)
-        return {'reference':g.public_reference,'description':g.description,'category':c.name,'locality':g.locality_code,'status':g.status,'version':g.version,'due_at':g.due_at,'primary_department_id':str(d)}
+        assignment=await db.scalar(select(Assignment).where(Assignment.grievance_id==gid,Assignment.department_id==d,Assignment.status=='assigned').order_by(Assignment.assigned_at.desc()).limit(1))
+        counts=dict((await db.execute(select(WorkOrder.status,func.count()).where(WorkOrder.grievance_id==gid).group_by(WorkOrder.status))).all())
+        total=sum(counts.values())
+        return {'reference':g.public_reference,'description':g.description,'category':c.name,'locality':g.locality_code,'status':g.status,'version':g.version,'due_at':g.due_at,'primary_department_id':str(d),'assignment':{'designated':bool(assignment.assignee_user_id),'acknowledged':bool(assignment.accepted_at),'assigned_to_me':assignment.assignee_user_id==actor.user_id} if assignment else None,'work_order_total':total,'work_order_completed':counts.get('completed',0)}

@@ -132,7 +132,7 @@ async def notify(db,event):
         db.add(Notification(citizen_id=g.citizen_id,channel='in_app',template_key=event.event_type,payload={'reference':g.public_reference},status='pending'))
 
 HANDLERS={name:notify for name in ('execution.assigned','execution.started','execution.order_created','execution.order_updated','execution.sla_alert')}
-HANDLERS.update({name:notify for name in ('lifecycle.clarification_requested','lifecycle.clarification_answered')})
+HANDLERS.update({name:notify for name in ('lifecycle.clarification_requested','lifecycle.clarification_answered','review.requested','review.decision_recorded','grievance.status_changed','enrichment.started','enrichment.manual_fallback','enrichment.manual_triage')})
 
 HANDLERS.update({name:notify for name in ('lifecycle.resolution_proposed','lifecycle.resolved','lifecycle.closed','lifecycle.disputed','lifecycle.reopened')})
 

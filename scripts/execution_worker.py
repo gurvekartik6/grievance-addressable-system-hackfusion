@@ -10,7 +10,7 @@ async def run(factory=None, once=False):
     while True:
         try:
             async with factory() as db: monitored=await monitor_one(db)
-            async with factory() as db: processed=await process_one(db,HANDLERS)
+            async with factory() as db: processed=await process_one(db,HANDLERS,quarantine_unknown=True)
         except Exception:
             if once: raise
             logging.error('Execution worker iteration failed')

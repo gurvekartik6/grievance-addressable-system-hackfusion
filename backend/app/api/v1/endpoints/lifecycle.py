@@ -81,4 +81,5 @@ async def officer_lifecycle(gid:UUID,actor=Depends(principal),db=Depends(get_db_
         authorize(actor,d,bool(g.is_sensitive or g.identity_hidden or c.sensitive or c.identity_hiding))
         r=await db.scalar(select(ResolutionRecord).where(ResolutionRecord.grievance_id==gid))
         dispute=await db.scalar(select(CitizenDispute).where(CitizenDispute.grievance_id==gid,CitizenDispute.status=='submitted').limit(1))
-        return {'status':g.status,'version':g.version,'resolution':r.resolution_summary if r else None,'dispute':dispute.dispute_reason if dispute else None,'observations':(r.evidence or {}).get('observations',[]) if r else []}
+        clarifications=(await db.scalars(select(HumanReview).where(HumanReview.subject_id==gid,HumanReview.subject_type=='grievance',HumanReview.review_type=='clarification').order_by(HumanReview.created_at.desc()).limit(30))).all()
+        return {'clarifications':[{'question':(x.evidence_snapshot or {}).get('question'),'response':(x.evidence_snapshot or {}).get('response'),'status':x.status} for x in clarifications],'status':g.status,'version':g.version,'resolution':r.resolution_summary if r else None,'dispute':dispute.dispute_reason if dispute else None,'observations':(r.evidence or {}).get('observations',[]) if r else []}

@@ -3,12 +3,19 @@ from datetime import datetime, timezone, timedelta
 from sqlalchemy import select
 from backend.app.models.registry import OutboxEvent
 
-async def process_one(db, handlers, max_attempts=5):
+async def process_one(db, handlers, max_attempts=5, *, quarantine_unknown=False):
     if not handlers: return False
     async with db.begin():
         now=datetime.now(timezone.utc)
-        event=await db.scalar(select(OutboxEvent).where(OutboxEvent.status=='pending',OutboxEvent.available_at<=now,OutboxEvent.event_type.in_(list(handlers))).order_by(OutboxEvent.available_at,OutboxEvent.id).limit(1).with_for_update(skip_locked=True))
+        query=select(OutboxEvent).where(OutboxEvent.status=='pending',OutboxEvent.available_at<=now)
+        if not quarantine_unknown:
+            query=query.where(OutboxEvent.event_type.in_(list(handlers)))
+        event=await db.scalar(query.order_by(OutboxEvent.available_at,OutboxEvent.id).limit(1).with_for_update(skip_locked=True))
         if event is None: return False
+        if event.event_type not in handlers:
+            event.status='dead_letter'
+            event.last_error='Unsupported event type'
+            return True
         event.attempt_count+=1
         try:
             async with db.begin_nested():
