@@ -19,5 +19,5 @@ export default function VoiceInput({lang,onTranscript}:{lang:string;onTranscript
    r.start();Listening(true);Message('');
   }catch{Listening(false);Message(tr(lang,'Voice recognition unavailable. Type your complaint instead.'))}
  }
- return <div><button type="button" disabled={!supported} onClick={start}>{tr(lang,listening?'Stop recording':'Speak your complaint')}</button><p role="status">{message||(!supported?tr(lang,'Voice recognition is unavailable in this browser. Text entry is available.'):tr(lang,'Optional voice entry. Review and edit the transcript before confirmation.'))}</p></div>
+ return <div><button type="button" disabled={!supported} onClick={start}>{tr(lang,listening?'Stop recording':'Speak your complaint')}</button><p role="status">{message?tr(lang,message):(!supported?tr(lang,'Voice recognition is unavailable in this browser. Text entry is available.'):tr(lang,'Optional voice entry. Review and edit the transcript before confirmation.'))}</p></div>
 }
