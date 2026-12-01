@@ -57,3 +57,11 @@ async def escalate_dependency(gid:UUID,oid:UUID,data:Version,actor=Depends(princ
 @router.post('/{gid}/assignment/reassign')
 async def reassign(gid:UUID,data:OfficerDesignation,actor=Depends(principal),db=Depends(get_db_session)):
     return await execution.designate(db,gid,data,actor,reassign=True)
+
+@router.post('/{gid}/support-requests')
+async def request_support(gid:UUID,data:SupportDepartment,actor=Depends(principal),db=Depends(get_db_session)):
+    return await execution.request_support(db,gid,data,actor)
+
+@router.post('/{gid}/support-requests/accept')
+async def accept_support(gid:UUID,data:SupportDepartment,actor=Depends(principal),db=Depends(get_db_session)):
+    return await execution.request_support(db,gid,data,actor,accept=True)

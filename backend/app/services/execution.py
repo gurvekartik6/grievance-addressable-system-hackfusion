@@ -75,10 +75,10 @@ async def assign(db,gid,version,actor):
 
 async def create_order(db,gid,data,actor):
     async with db.begin():
-        g,c,d=await context(db,gid); authorize(actor,d,g,c)
+        g,c,d=await context(db,gid)
+        target=data.department_id; authorize(actor,target,g,c)
         if g.status not in ('assigned','in_progress') or g.version!=data.version: deny()
         p=await approved(db,g,c,d)
-        target=data.department_id; authorize(actor,target,g,c)
         dep=await db.get(Department,target)
         route=await db.scalar(select(GrievanceDepartment).where(GrievanceDepartment.grievance_id==gid,GrievanceDepartment.department_id==target,GrievanceDepartment.confirmation_status=='confirmed'))
         if not dep or not dep.is_active or not route: deny('Confirmed active routing required')
@@ -87,6 +87,8 @@ async def create_order(db,gid,data,actor):
         if a.assignee_user_id is not None and a.accepted_at is None: deny('Officer acknowledgement required')
         orders=(await db.scalars(select(WorkOrder).where(WorkOrder.grievance_id==gid))).all()
         if len(orders)>=100 or not set(data.dependencies)<= {o.id for o in orders}: deny('Invalid dependencies or order limit')
+        for prerequisite in orders:
+            if prerequisite.id in data.dependencies: authorize(actor,prerequisite.department_id,g,c)
         oid=uuid4()
         db.add(WorkOrder(id=oid,grievance_id=gid,department_id=target,assignment_id=a.id if target==d else None,work_order_number=str(oid),title=data.title,instructions=data.instructions,due_at=g.due_at))
         await db.flush()
@@ -138,18 +140,23 @@ async def notify(db,event):
     d=c.responsible_department_id
     if event.event_type in ('review.requested','lifecycle.resolution_proposed','lifecycle.disputed','lifecycle.clarification_answered','enrichment.manual_triage'):
         capabilities={'review:decide'}
-    elif event.event_type in ('review.decision_recorded','execution.officer_designated','execution.officer_reassigned','execution.dependency_escalated','execution.support_confirmed'):
+    elif event.event_type in ('review.decision_recorded','execution.officer_designated','execution.officer_reassigned','execution.dependency_escalated','execution.support_confirmed','execution.support_requested'):
         capabilities={'execution:write'}
     elif event.event_type=='execution.sla_alert':
         capabilities={'review:decide','execution:write','intelligence:admin'}
     else: return
-    rows=(await db.execute(select(UserRole.user_id,Permission.code,UserRole.scope_department_id).join(User,User.id==UserRole.user_id).join(RolePermission,RolePermission.role_id==UserRole.role_id).join(Permission,Permission.id==RolePermission.permission_id).where(User.is_active.is_(True),User.is_service_account.is_(False),Permission.code.in_(capabilities|{'review:sensitive'}),or_(UserRole.scope_department_id.is_(None),UserRole.scope_department_id==d)))).all()
+    departments={d}
+    if event.event_type in ('execution.support_requested','execution.support_confirmed'):
+        from uuid import UUID
+        target=event.payload.get('department_id')
+        if target: departments.add(UUID(target))
+    rows=(await db.execute(select(UserRole.user_id,Permission.code,UserRole.scope_department_id).join(User,User.id==UserRole.user_id).join(RolePermission,RolePermission.role_id==UserRole.role_id).join(Permission,Permission.id==RolePermission.permission_id).where(User.is_active.is_(True),User.is_service_account.is_(False),Permission.code.in_(capabilities|{'review:sensitive'}),or_(UserRole.scope_department_id.is_(None),UserRole.scope_department_id.in_(departments))))).all()
     grants={}
     for uid,code,scope in rows: grants.setdefault(uid,set()).add((code,scope))
     protected=bool(g.is_sensitive or g.identity_hidden or c.sensitive or c.identity_hiding)
     for uid,permissions in grants.items():
         target=Principal(frozenset(permissions),uid)
-        if any(target.allows(cap,d) for cap in capabilities) and (not protected or target.allows('review:sensitive',d)):
+        if any(target.allows(cap,department) and (not protected or target.allows('review:sensitive',department)) for cap in capabilities for department in departments):
             db.add(Notification(recipient_user_id=uid,channel='in_app',template_key='staff.queue_updated',payload={},status='pending'))
 
 HANDLERS={name:notify for name in ('execution.assigned','execution.started','execution.order_created','execution.order_updated','execution.sla_alert')}
@@ -246,3 +253,30 @@ HANDLERS['execution.dependency_escalated']=notify
 
 from backend.app.services.enrichment import enrich
 HANDLERS['grievance.submitted']=enrich
+
+
+async def request_support(db,gid,data,actor,accept=False):
+    """Separate primary request and target-department acceptance; never grant roles."""
+    async with db.begin():
+        g,c,d=await context(db,gid)
+        target=data.department_id
+        authorize(actor,target if accept else d,g,c)
+        if target==d or g.status not in ('assigned','in_progress') or g.version!=data.version:
+            deny('Support request state changed')
+        p=await approved(db,g,c,d)
+        department=await db.get(Department,target)
+        if not department or not department.is_active: deny('Department unavailable')
+        route=await db.scalar(select(GrievanceDepartment).where(GrievanceDepartment.grievance_id==gid,GrievanceDepartment.department_id==target).with_for_update())
+        if accept:
+            if not route or route.involvement_type!='supporting' or route.confirmation_status!='suggested': deny('Pending support request required')
+            route.confirmation_status='confirmed'
+            event='execution.support_confirmed'
+        else:
+            if route: deny('Support route already exists')
+            db.add(GrievanceDepartment(grievance_id=gid,department_id=target,involvement_type='supporting',confirmation_status='suggested'))
+            event='execution.support_requested'
+        g.version+=1
+        record(db,g,actor,p,event,{'department_id':str(target),'version':g.version})
+        return {'version':g.version,'status':'confirmed' if accept else 'suggested'}
+
+HANDLERS['execution.support_requested']=notify

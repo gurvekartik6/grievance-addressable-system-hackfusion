@@ -136,3 +136,36 @@ async def department_detail(gid:UUID,actor=Depends(principal),db=Depends(get_db_
         counts=dict((await db.execute(select(WorkOrder.status,func.count()).where(WorkOrder.grievance_id==gid).group_by(WorkOrder.status))).all())
         total=sum(counts.values())
         return {'reference':g.public_reference,'description':g.description,'category':c.name,'locality':g.locality_code,'status':g.status,'version':g.version,'due_at':g.due_at,'primary_department_id':str(d),'assignment':{'designated':bool(assignment.assignee_user_id),'acknowledged':bool(assignment.accepted_at),'assigned_to_me':assignment.assignee_user_id==actor.user_id} if assignment else None,'work_order_total':total,'work_order_completed':counts.get('completed',0)}
+
+
+@router.get('/workspace/support-directory')
+async def support_directory(actor=Depends(principal),db=Depends(get_db_session)):
+    if not actor.user_id or not capabilities(actor)['department']: raise HTTPException(403,'Forbidden')
+    rows=(await db.scalars(select(Department).where(Department.is_active.is_(True)).order_by(Department.name))).all()
+    return [{'id':str(d.id),'name':d.name} for d in rows]
+
+
+@router.get('/workspace/support-requests')
+async def support_requests(actor=Depends(principal),db=Depends(get_db_session),offset:int=Query(0,ge=0),limit:int=Query(50,ge=1,le=100)):
+    from backend.app.models.registry import GrievanceDepartment
+    if not actor.user_id or not capabilities(actor)['department']: raise HTTPException(403,'Forbidden')
+    target=GrievanceDepartment.department_id
+    primary=GrievanceCategory.responsible_department_id
+    ordinary=and_(Grievance.is_sensitive.is_(False),Grievance.identity_hidden.is_(False),GrievanceCategory.sensitive.is_(False),GrievanceCategory.identity_hiding.is_(False))
+    q=select(GrievanceDepartment,Grievance,GrievanceCategory,Department.name).join(Grievance,Grievance.id==GrievanceDepartment.grievance_id).join(GrievanceCategory,Grievance.category_id==GrievanceCategory.id).join(Department,Department.id==target).where(
+        GrievanceDepartment.involvement_type=='supporting',GrievanceDepartment.confirmation_status.in_(['suggested','confirmed']),Grievance.status.in_(['assigned','in_progress']),or_(
+        and_(department_scope(actor,'execution:write',target),or_(ordinary,department_scope(actor,'review:sensitive',target))),
+        and_(department_scope(actor,'execution:write',primary),or_(ordinary,department_scope(actor,'review:sensitive',primary)))))
+    rows=(await db.execute(q.order_by(GrievanceDepartment.created_at.desc(),GrievanceDepartment.id).offset(offset).limit(limit))).all()
+    result=[]
+    for route,g,c,name in rows:
+        protected=bool(g.is_sensitive or g.identity_hidden or c.sensitive or c.identity_hiding)
+        can_accept=actor.allows('execution:write',route.department_id) and (not protected or actor.allows('review:sensitive',route.department_id))
+        own=[]
+        if can_accept and route.confirmation_status=='confirmed':
+            orders=(await db.scalars(select(WorkOrder).where(WorkOrder.grievance_id==g.id,WorkOrder.department_id==route.department_id).order_by(WorkOrder.created_at,WorkOrder.id).limit(100))).all()
+            for o in orders:
+                blocked=await db.scalar(select(WorkOrderDependency.id).join(WorkOrder,WorkOrder.id==WorkOrderDependency.depends_on_work_order_id).where(WorkOrderDependency.work_order_id==o.id,WorkOrder.status!='completed').limit(1))
+                own.append({'id':str(o.id),'title':o.title,'instructions':o.instructions,'status':o.status,'version':o.version,'blocked':bool(blocked)})
+        result.append({'id':str(route.id),'case_id':str(g.id),'reference':g.public_reference,'category':c.name,'version':g.version,'department_id':str(route.department_id),'department':name,'status':route.confirmation_status,'can_accept':can_accept,'orders':own})
+    return result
