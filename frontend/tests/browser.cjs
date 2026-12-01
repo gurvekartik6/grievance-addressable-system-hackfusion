@@ -47,13 +47,15 @@ const assert = require('node:assert/strict');
   const token='e30.'+Buffer.from(JSON.stringify({exp:Math.floor(Date.now()/1000)+120})).toString('base64url')+'.synthetic';
   await page.route('https://identity.example.test/oauth/token',route=>route.fulfill({json:{access_token:token,token_type:'Bearer'}}));
   let lifecycleStatus='resolved', lifecycleVersion=5, draftAttempts=0;
+  let releaseIntake;
+  const intakeGate=new Promise(resolve=>{releaseIntake=resolve});
   const syntheticCase=()=>({grievance_id:'synthetic-case',tracking_reference:'TEST-1',status:lifecycleStatus,description:'Synthetic issue',submitted_at:'2026-01-01T00:00:00Z',version:lifecycleVersion});
   await page.route('https://api.example.test/api/v1/**',async route=>{
    const path=new URL(route.request().url()).pathname;
    assert.equal(route.request().headers().authorization,'Bearer '+token);
    if(path.endsWith('/workspace/access')) return route.fulfill({json:{citizen:true,officer:false,department:false,admin:false}});
    if(path.endsWith('/me'))return route.fulfill({json:{profile:null}});
-   if(path.endsWith('/citizen/intake-assistance')){await new Promise(resolve=>setTimeout(resolve,650));const body=route.request().postDataJSON();assert.equal(body.description,'Synthetic road concern');return route.fulfill({json:{mode:'local_category_assistance',next_prompt:body.locality_reference?'Choose or confirm the suggested category.':'Where did the issue occur?',candidates:[{id:'synthetic-category',name:'Synthetic category',department:'Synthetic department',sla_days:5,protected:false}]}})}
+   if(path.endsWith('/citizen/intake-assistance')){const body=route.request().postDataJSON();assert.equal(body.description,'Synthetic road concern');await intakeGate;return route.fulfill({json:{mode:'local_category_assistance',next_prompt:body.locality_reference?'Choose or confirm the suggested category.':'Where did the issue occur?',candidates:[{id:'synthetic-category',name:'Synthetic category',department:'Synthetic department',sla_days:5,protected:false}]}})}
    if(path.endsWith('/agent-progress'))return route.fulfill({json:{reference:'TEST-1',status:lifecycleStatus,version:lifecycleVersion,protected:false,sla:'within_sla',workflow_execution:{status:'completed',steps:[{key:'classification',status:'completed',attempts:1,started_at:null,completed_at:null}]}}});
    if(path.endsWith('/citizen/profile'))return route.fulfill({json:route.request().postDataJSON()});
    if(path.endsWith('/categories')) return route.fulfill({json:[{id:'synthetic-category',code:'TEST',name:'Synthetic category'}]});
@@ -71,10 +73,10 @@ const assert = require('node:assert/strict');
   await page.evaluate(({state,verifier})=>sessionStorage.setItem('jansahayak.pkce',JSON.stringify({state,verifier,redirect:location.origin+'/',created:Date.now()})),{state,verifier});
   await page.goto('http://127.0.0.1:3000/?code=synthetic&state='+state);
   await page.waitForURL('**/citizen');
+  await page.getByRole('heading',{name:'Citizen portal',exact:true}).waitFor({state:'visible'});
+  await page.getByRole('button',{name:'Sign out',exact:true}).waitFor({state:'visible'});
+  await page.getByRole('heading',{name:'Start complaint',exact:true}).waitFor({state:'visible'});
   assert.equal(await page.getByRole('link',{name:'Officer workspace'}).count(),0);
-  assert.equal(await page.getByRole('heading',{name:'Citizen portal',exact:true}).count(),1);
-  assert.equal(await page.getByRole('button',{name:'Sign out',exact:true}).count(),1);
-  await page.getByRole('heading',{name:'Start complaint',exact:true}).waitFor();
   assert.ok(await page.locator('.dashboard-layout').evaluate(el=>el.getBoundingClientRect().top<270),'Workspace starts too far down the screen');
 
   await page.getByRole('button',{name:'Register',exact:true}).click();
@@ -83,15 +85,26 @@ const assert = require('node:assert/strict');
   await page.getByLabel('Description',{exact:true}).fill('Synthetic road concern');
   await page.getByLabel('Locality',{exact:true}).fill('Demo locality');
   await page.getByRole('button',{name:'Suggest category',exact:true}).click();
-  await page.locator('.civic-assistance .civic-spinner').waitFor({state:'visible'});
+  const spinner=page.locator('.civic-assistance .civic-spinner');
+  try{
+   await spinner.waitFor({state:'visible'});
+   assert.equal(await page.getByRole('button',{name:'Analyzing details…',exact:true}).isDisabled(),true);
+  }finally{releaseIntake();}
+  await spinner.waitFor({state:'hidden'});
   await page.getByRole('button',{name:/Synthetic category.*Synthetic department/}).click();
   assert.equal(await page.getByLabel('Description',{exact:true}).inputValue(),'Synthetic road concern');
   assert.equal(await page.getByLabel('Locality',{exact:true}).inputValue(),'Demo locality');
   assert.equal(await page.getByLabel('Category',{exact:true}).inputValue(),'synthetic-category');
   await page.getByRole('button',{name:'Save draft',exact:true}).click();
   await page.getByRole('alert').filter({hasText:'Case state or version conflict'}).waitFor();
+  assert.equal(draftAttempts,1,'Conflict must not trigger an automatic mutation retry');
   assert.equal(await page.getByLabel('Description',{exact:true}).inputValue(),'Synthetic road concern');
+  assert.equal(await page.getByLabel('Locality',{exact:true}).inputValue(),'Demo locality');
+  assert.equal(await page.getByLabel('Category',{exact:true}).inputValue(),'synthetic-category');
+  assert.equal(await page.getByLabel('Profile name',{exact:true}).inputValue(),'Demo Citizen');
   await page.getByRole('button',{name:'Save draft',exact:true}).click();
+  await page.getByRole('heading',{name:'Review the saved draft',exact:true}).waitFor();
+  assert.equal(draftAttempts,2,'Only the explicit retry should save the draft');
   await page.getByLabel('I confirm these details').check();
   await page.getByRole('button',{name:'Confirm registration'}).click();
   await page.getByRole('heading',{name:'Grievance registered'}).waitFor();
@@ -110,7 +123,7 @@ const assert = require('node:assert/strict');
   await page.getByRole('button',{name:'Notifications',exact:true}).click();
   await page.getByRole('button',{name:'Refresh notifications'}).click();
   await page.getByRole('button',{name:'Sign in with identity provider'}).waitFor();
-  assert.equal(await page.getByRole('button',{name:'Sign out'}).count(),0);
+  await page.getByRole('button',{name:'Sign out'}).waitFor({state:'hidden'});
 
   // Each staff portal uses a separate account and only unlocks after enrollment.
   for(const [portal,title,heading,menu] of [['officer','Grievance officer','Officer workspace','Reviews'],['department','Department','Department coordination','Execution'],['admin','Administrator','District analytics','Operations']]){
@@ -162,9 +175,9 @@ const assert = require('node:assert/strict');
     await staffPage.setViewportSize({width:390,height:844});
     assert.ok(await staffPage.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),'Mobile staff portal overflow: '+portal);
     await staffPage.getByRole('combobox',{name:'Language'}).selectOption('gu');
-    assert.equal(await staffPage.getByRole('button',{name:'સાઇન આઉટ',exact:true}).count(),1);
+    await staffPage.getByRole('button',{name:'સાઇન આઉટ',exact:true}).waitFor({state:'visible'});
     await staffPage.getByRole('combobox',{name:'ભાષા'}).selectOption('te');
-    assert.equal(await staffPage.getByRole('button',{name:'నిష్క్రమించండి',exact:true}).count(),1);
+    await staffPage.getByRole('button',{name:'నిష్క్రమించండి',exact:true}).waitFor({state:'visible'});
     await staffPage.getByRole('combobox',{name:'భాష'}).selectOption('en');
    }finally{await context.close()}
   }
