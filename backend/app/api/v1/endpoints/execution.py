@@ -53,3 +53,7 @@ async def acknowledge(gid:UUID,data:Version,actor=Depends(principal),db=Depends(
 @router.post('/{gid}/work-orders/{oid}/escalate-dependency')
 async def escalate_dependency(gid:UUID,oid:UUID,data:Version,actor=Depends(principal),db=Depends(get_db_session)):
     return await execution.escalate_dependency(db,gid,oid,data,actor)
+
+@router.post('/{gid}/assignment/reassign')
+async def reassign(gid:UUID,data:OfficerDesignation,actor=Depends(principal),db=Depends(get_db_session)):
+    return await execution.designate(db,gid,data,actor,reassign=True)

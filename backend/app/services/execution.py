@@ -2,7 +2,7 @@
 from datetime import datetime, timezone, timedelta
 from uuid import uuid4
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import select, or_
 from backend.app.models.registry import (Assignment, WorkOrder, WorkOrderDependency, Department, GrievanceCategory, GrievanceDepartment, HumanReview, AuditLog, OutboxEvent, SLARecord, Grievance, Notification)
 from backend.app.services.governance import context, active_policy, snapshot_matches, transition
 from backend.app.domain.policy import evaluate
@@ -117,10 +117,12 @@ async def update_order(db,gid,oid,data,actor):
 async def monitor_one(db):
     now=datetime.now(timezone.utc)
     async with db.begin():
-        row=(await db.execute(select(Grievance,SLARecord).join(SLARecord,SLARecord.grievance_id==Grievance.id).where(Grievance.status.in_(['assigned','in_progress','assignment_pending']), SLARecord.target_at<=now+timedelta(hours=24), SLARecord.status.not_in(['breached']), ((SLARecord.target_at<=now)|(SLARecord.status!='warning'))).order_by(SLARecord.target_at).limit(1).with_for_update(skip_locked=True,of=Grievance))).first()
+        row=(await db.execute(select(Grievance,SLARecord).join(SLARecord,SLARecord.grievance_id==Grievance.id).where(Grievance.status.in_(['submitted','enrichment_pending','enrichment_delayed','triage','awaiting_clarification','human_review','assignment_pending','assigned','in_progress','awaiting_dependency','resolution_proposed','disputed','reopened']), SLARecord.target_at<=now+timedelta(hours=24), SLARecord.status.not_in(['breached']), ((SLARecord.target_at<=now)|(SLARecord.status!='warning'))).order_by(SLARecord.target_at).limit(1).with_for_update(skip_locked=True,of=Grievance))).first()
         if not row: return False
         g,s=row; breached=s.target_at<=now; s.status='breached' if breached else 'warning'
-        if breached: s.breached_at=now
+        if breached:
+            s.breached_at=now
+            db.add(AuditLog(actor_type='system',action='execution.sla_breached',subject_type='grievance',subject_id=g.id,after_snapshot={'status':'breached'}))
         db.add(OutboxEvent(aggregate_type='grievance',aggregate_id=g.id,event_type='execution.sla_alert',payload={'grievance_id':str(g.id),'status':s.status}))
         return True
 
@@ -130,6 +132,25 @@ async def notify(db,event):
     c=await db.get(GrievanceCategory,g.category_id) if g else None
     if g and c and g.citizen_id and not (g.is_sensitive or g.identity_hidden or c.sensitive or c.identity_hiding):
         db.add(Notification(citizen_id=g.citizen_id,channel='in_app',template_key=event.event_type,payload={'reference':g.public_reference},status='pending'))
+    if not g or not c or not c.responsible_department_id: return
+    from backend.app.models.registry import User, UserRole, RolePermission, Permission
+    from backend.app.core.auth import Principal
+    d=c.responsible_department_id
+    if event.event_type in ('review.requested','lifecycle.resolution_proposed','lifecycle.disputed','lifecycle.clarification_answered','enrichment.manual_triage'):
+        capabilities={'review:decide'}
+    elif event.event_type in ('review.decision_recorded','execution.officer_designated','execution.officer_reassigned','execution.dependency_escalated','execution.support_confirmed'):
+        capabilities={'execution:write'}
+    elif event.event_type=='execution.sla_alert':
+        capabilities={'review:decide','execution:write','intelligence:admin'}
+    else: return
+    rows=(await db.execute(select(UserRole.user_id,Permission.code,UserRole.scope_department_id).join(User,User.id==UserRole.user_id).join(RolePermission,RolePermission.role_id==UserRole.role_id).join(Permission,Permission.id==RolePermission.permission_id).where(User.is_active.is_(True),User.is_service_account.is_(False),Permission.code.in_(capabilities|{'review:sensitive'}),or_(UserRole.scope_department_id.is_(None),UserRole.scope_department_id==d)))).all()
+    grants={}
+    for uid,code,scope in rows: grants.setdefault(uid,set()).add((code,scope))
+    protected=bool(g.is_sensitive or g.identity_hidden or c.sensitive or c.identity_hiding)
+    for uid,permissions in grants.items():
+        target=Principal(frozenset(permissions),uid)
+        if any(target.allows(cap,d) for cap in capabilities) and (not protected or target.allows('review:sensitive',d)):
+            db.add(Notification(recipient_user_id=uid,channel='in_app',template_key='staff.queue_updated',payload={},status='pending'))
 
 HANDLERS={name:notify for name in ('execution.assigned','execution.started','execution.order_created','execution.order_updated','execution.sla_alert')}
 HANDLERS.update({name:notify for name in ('lifecycle.clarification_requested','lifecycle.clarification_answered','review.requested','review.decision_recorded','grievance.status_changed','enrichment.started','enrichment.manual_fallback','enrichment.manual_triage')})
@@ -156,7 +177,7 @@ async def coordinate(db,gid,data,actor):
         record(db,g,actor,p,'execution.support_confirmed',{'department_id':str(data.department_id),'version':g.version})
         return {'version':g.version}
 
-async def designate(db,gid,data,actor):
+async def designate(db,gid,data,actor,reassign=False):
     from backend.app.models.registry import User, UserRole, RolePermission, Permission
     from backend.app.core.auth import Principal
     async with db.begin():
@@ -165,16 +186,20 @@ async def designate(db,gid,data,actor):
         if g.status not in ('assigned','in_progress') or g.version!=data.version: deny()
         p=await approved(db,g,c,d)
         a=await db.scalar(select(Assignment).where(Assignment.grievance_id==gid,Assignment.department_id==d,Assignment.status=='assigned'))
-        if not a or a.assignee_user_id is not None: deny('Assignment unavailable or already designated')
+        if not a or (not reassign and a.assignee_user_id is not None) or (reassign and (a.assignee_user_id is None or a.assignee_user_id==data.assignee_user_id)):
+            deny('Assignment unavailable or invalid reassignment')
+        if not data.reason.strip(): deny('Assignment reason required')
+        previous=a.assignee_user_id
         user=await db.get(User,data.assignee_user_id)
         if not user or not user.is_active or user.is_service_account: deny('Assignee unavailable')
         grants=(await db.execute(select(Permission.code,UserRole.scope_department_id).select_from(UserRole).join(RolePermission,RolePermission.role_id==UserRole.role_id).join(Permission,Permission.id==RolePermission.permission_id).where(UserRole.user_id==user.id))).all()
         authorize(Principal(frozenset(tuple(row) for row in grants),user.id),d,g,c)
         a.assignee_user_id=user.id
+        a.accepted_at=None
         a.assignment_reason=data.reason
         a.version+=1
         g.version+=1
-        record(db,g,actor,p,'execution.officer_designated',{'assignment_id':str(a.id),'version':g.version})
+        record(db,g,actor,p,'execution.officer_reassigned' if reassign else 'execution.officer_designated',{'assignment_id':str(a.id),'previous_assignee':str(previous) if previous else None,'version':g.version})
         return {'assignment_id':str(a.id),'version':g.version}
 
 async def acknowledge(db,gid,version,actor):
@@ -192,7 +217,7 @@ async def acknowledge(db,gid,version,actor):
         record(db,g,actor,p,'execution.assignment_acknowledged',{'assignment_id':str(a.id),'version':g.version})
         return {'version':g.version}
 
-HANDLERS.update({name:notify for name in ('execution.support_confirmed','execution.officer_designated','execution.assignment_acknowledged')})
+HANDLERS.update({name:notify for name in ('execution.support_confirmed','execution.officer_designated','execution.officer_reassigned','execution.assignment_acknowledged')})
 
 
 async def escalate_dependency(db,gid,oid,data,actor):

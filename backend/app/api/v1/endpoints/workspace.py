@@ -75,7 +75,8 @@ async def queue(offset: int=Query(0,ge=0), limit: int=Query(50,ge=1,le=100), act
     ids = [o.id for o,_ in rows]
     prerequisite = aliased(WorkOrder)
     blocked = set((await db.scalars(select(WorkOrderDependency.work_order_id).join(prerequisite, prerequisite.id == WorkOrderDependency.depends_on_work_order_id).where(WorkOrderDependency.work_order_id.in_(ids), prerequisite.status != 'completed'))).all())
-    return [{'id':str(o.id),'grievance_id':str(o.grievance_id),'department_id':str(o.department_id),'title':o.title,'status':o.status,'due_at':o.due_at,'version':o.version,'grievance_version':v,'blocked':o.id in blocked} for o,v in rows]
+    deps=(await db.execute(select(WorkOrderDependency.work_order_id,prerequisite.id,prerequisite.status,prerequisite.due_at).join(prerequisite,prerequisite.id==WorkOrderDependency.depends_on_work_order_id).where(WorkOrderDependency.work_order_id.in_(ids)))).all()
+    return [{'id':str(o.id),'grievance_id':str(o.grievance_id),'department_id':str(o.department_id),'title':o.title,'status':o.status,'due_at':o.due_at,'version':o.version,'grievance_version':v,'blocked':o.id in blocked,'prerequisites':[{'id':str(pid),'status':status,'due_at':due} for oid,pid,status,due in deps if oid==o.id]} for o,v in rows]
 
 
 from backend.app.models.registry import Department, User, UserRole, RolePermission, Permission, Assignment
@@ -121,8 +122,10 @@ async def assignee_options(gid:UUID,actor=Depends(principal),db=Depends(get_db_s
         if g.is_sensitive or g.identity_hidden or c.sensitive or c.identity_hiding:
             sensitive=select(UserRole.user_id).join(RolePermission,RolePermission.role_id==UserRole.role_id).join(Permission,Permission.id==RolePermission.permission_id).where(Permission.code=='review:sensitive',or_(UserRole.scope_department_id.is_(None),UserRole.scope_department_id==d))
             q=q.where(User.id.in_(sensitive))
-        rows=(await db.scalars(q.order_by(User.display_name,User.id).limit(100))).all()
-        return [{'id':str(u.id),'name':u.display_name} for u in rows]
+        from backend.app.models.registry import OfficerProfile
+        workload=select(Assignment.assignee_user_id.label('uid'),func.count().label('n')).where(Assignment.status=='assigned').group_by(Assignment.assignee_user_id).subquery()
+        ranked=(await db.execute(q.add_columns(OfficerProfile.max_active_workload,func.coalesce(workload.c.n,0)).join(OfficerProfile,OfficerProfile.user_id==User.id).outerjoin(workload,workload.c.uid==User.id).where(OfficerProfile.is_available.is_(True),func.coalesce(workload.c.n,0)<OfficerProfile.max_active_workload).order_by(func.coalesce(workload.c.n,0),User.display_name,User.id).limit(100))).all()
+        return [{'id':str(u.id),'name':u.display_name,'active_workload':int(n),'capacity':capacity} for u,capacity,n in ranked]
 
 @router.get('/workspace/grievances/{gid}/department-detail')
 async def department_detail(gid:UUID,actor=Depends(principal),db=Depends(get_db_session)):
