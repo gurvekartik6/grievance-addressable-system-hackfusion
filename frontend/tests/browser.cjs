@@ -70,7 +70,7 @@ const assert = require('node:assert/strict');
   await page.getByLabel('Your locality message',{exact:true}).fill('Demo locality');
   await page.getByRole('button',{name:'Send to assistant'}).click();
   await page.getByRole('button',{name:/Synthetic category.*Synthetic department/}).click();
-  assert.equal(await page.getByLabel('Description',{exact:true}).inputValue(),'Synthetic road concern');
+  assert.equal(await page.getByLabel(/^Description/).inputValue(),'Synthetic road concern');
   assert.equal(await page.getByLabel('Locality',{exact:true}).inputValue(),'Demo locality');
   assert.equal(await page.getByLabel('Category',{exact:true}).inputValue(),'synthetic-category');
   await page.getByRole('button',{name:'Save draft',exact:true}).click();
