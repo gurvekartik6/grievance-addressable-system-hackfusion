@@ -10,7 +10,7 @@ from sqlalchemy import select
 from backend.app.core.auth import Principal
 from backend.app.api.v1.endpoints.enrollment import Enrollment, enroll, GRANTS, InvitationRequest, issue_invitation
 from backend.app.api.v1.endpoints.workspace import capabilities
-from backend.app.models.registry import User, Role, Permission, RolePermission, UserRole, IdempotencyRecord, Citizen, AuditLog
+from backend.app.models.registry import User, Role, Permission, RolePermission, UserRole, IdempotencyRecord, Citizen, AuditLog, Department
 
 @pytest.mark.skipif(os.getenv('RUN_DB_INTEGRATION')!='1',reason='Disposable PostgreSQL only')
 def test_staff_invitation_transaction():
@@ -24,7 +24,7 @@ def test_staff_invitation_transaction():
             async with AsyncSessionFactory() as db:
                 code=uuid4().hex
                 digest=sha256(code.encode()).hexdigest()
-                user,other,existing=uuid4(),uuid4(),uuid4()
+                user,other,existing,department=uuid4(),uuid4(),uuid4(),uuid4()
                 async with db.begin():
                     bootstrap=await db.scalar(select(Role).where(Role.code=='self_registered_citizen'))
                     if bootstrap is None:
@@ -41,17 +41,21 @@ def test_staff_invitation_transaction():
                             db.add(perm)
                             await db.flush()
                         db.add(RolePermission(role_id=role.id,permission_id=perm.id))
+                    db.add(Department(id=department,code=department.hex,name='Synthetic staff department'))
                     db.add_all([User(id=u,display_name='Synthetic') for u in (user,other,existing)])
                     await db.flush()
                     db.add_all([UserRole(user_id=u,role_id=bootstrap.id) for u in (user,other,existing)])
                     db.add(Citizen(user_id=existing))
-                    db.add(IdempotencyRecord(scope='staff_enrollment',idempotency_key=digest,request_hash=digest,status='pending',response_snapshot={'portal':'officer'},expires_at=datetime.now(timezone.utc)+timedelta(hours=1)))
+                    db.add(IdempotencyRecord(scope='staff_enrollment',idempotency_key=digest,request_hash=digest,status='pending',response_snapshot={'portal':'officer','department_id':str(department)},expires_at=datetime.now(timezone.utc)+timedelta(hours=1)))
                 def actor(u): return Principal(frozenset({('citizen:self',None)}),u)
                 with pytest.raises(HTTPException) as denied:
                     await issue_invitation(InvitationRequest(portal='department'),Response(),actor(user),db)
                 assert denied.value.status_code==403
                 admin=Principal(frozenset({('intelligence:admin',None)}),other)
-                issued=await issue_invitation(InvitationRequest(portal='department'),Response(),admin,db)
+                with pytest.raises(HTTPException) as unscoped:
+                    await issue_invitation(InvitationRequest(portal='department'),Response(),admin,db)
+                assert unscoped.value.status_code==422
+                issued=await issue_invitation(InvitationRequest(portal='department',department_id=department),Response(),admin,db)
                 assert issued['portal']=='department'
                 assert len(issued['invitation'])>=24
                 async with db.begin():
@@ -73,7 +77,7 @@ def test_staff_invitation_transaction():
                     roles=(await db.scalars(select(Role.code).join(UserRole,UserRole.role_id==Role.id).where(UserRole.user_id==user))).all()
                     assert roles==['demo_officer']
                     assert await db.scalar(select(AuditLog.id).where(AuditLog.subject_id==user,AuditLog.action=='identity.staff_enrolled'))
-                    assert capabilities(Principal(frozenset((name,None) for name in GRANTS['officer']),user))=={'citizen':False,'officer':True,'department':False,'admin':False}
+                    assert capabilities(Principal(frozenset((name,department) for name in GRANTS['officer']),user))=={'citizen':False,'officer':True,'department':False,'admin':False}
         finally:
             await dispose_database_engine()
     asyncio.run(run())

@@ -65,6 +65,8 @@ async def issue_invitation(data: InvitationRequest, response: Response, actor=De
     expires = datetime.now(timezone.utc) + timedelta(hours=data.expires_hours)
     async with db.begin():
         await enrollment_lock(db)
+        if data.portal!='admin' and data.department_id is None:
+            raise HTTPException(422,'Active staff department required')
         if data.department_id is not None:
             department=await db.get(Department,data.department_id)
             if data.portal=='admin' or not department or not department.is_active:
@@ -127,6 +129,8 @@ async def enroll(data: Enrollment, actor=Depends(principal), db=Depends(get_db_s
             raise HTTPException(409, 'Use a separate account without a citizen profile')
         scope=(invite.response_snapshot or {}).get('department_id')
         department_id=UUID(scope) if scope else None
+        if data.portal!='admin' and department_id is None:
+            raise HTTPException(409,'Invitation department unavailable')
         if department_id is not None:
             department=await db.get(Department,department_id)
             if data.portal=='admin' or not department or not department.is_active:
@@ -224,6 +228,8 @@ async def update_staff(user_id:UUID,data:StaffUpdate,actor=Depends(principal),db
             if not data.active:
                 other=await db.scalar(select(User.id).join(UserRole,UserRole.user_id==User.id).join(RolePermission,RolePermission.role_id==UserRole.role_id).join(Permission,Permission.id==RolePermission.permission_id).where(User.id!=user_id,User.is_active.is_(True),User.is_service_account.is_(False),UserRole.scope_department_id.is_(None),Permission.code=='intelligence:admin').limit(1))
                 if other is None: raise HTTPException(409,'At least one administrator must remain active')
+        if role.code!='demo_admin' and data.active and not requested:
+            raise HTTPException(422,'Active staff department required')
         for department_id in requested:
             department=await db.get(Department,department_id)
             if not department or not department.is_active:
@@ -240,6 +246,7 @@ async def update_staff(user_id:UUID,data:StaffUpdate,actor=Depends(principal),db
         memberships=(await db.scalars(select(DepartmentMembership).where(DepartmentMembership.user_id==user_id))).all()
         for membership in memberships: await db.delete(membership)
         await db.flush()
+        # Keep a role marker for disabled legacy accounts, but never activate a global staff grant.
         for department_id in requested or [None]:
             db.add(UserRole(user_id=user_id,role_id=role.id,scope_department_id=department_id))
         for index,department_id in enumerate(requested):
