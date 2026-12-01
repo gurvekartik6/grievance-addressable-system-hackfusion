@@ -45,9 +45,12 @@ async def test_proposal_and_independent_approval(setup):
         await service.operate(db,g.id,NS(version=4,text=""),actor,"approve")
     assert exc.value.status_code==403
     reviewer=NS(user_id=uuid4(),allows=lambda *args:True)
+    assignment=NS(status="assigned",version=1,completed_at=None)
+    db.scalars.return_value=NS(all=lambda:[assignment])
     result=await service.operate(db,g.id,NS(version=4,text=""),reviewer,"approve")
     assert result["status"]=="resolved"
     assert g.version==5
+    assert assignment.status=="completed" and assignment.version==2 and assignment.completed_at is not None
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("action,target",[("accept","closed"),("dispute","disputed")])
