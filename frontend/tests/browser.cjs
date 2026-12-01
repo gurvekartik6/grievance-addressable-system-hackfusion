@@ -29,6 +29,7 @@ const assert = require('node:assert/strict');
    await page.goto('http://127.0.0.1:3000/'+path);
    await page.getByRole('heading',{name:heading,exact:true}).waitFor();
    assert.equal(await page.locator('a[href*="pgportal.gov.in"]').count(),0);
+   assert.doesNotMatch(await page.locator('body').innerText(), /HackFusion|hackathon|prototype/i);
    if(path==='contact'){await page.getByRole('heading',{name:'Grievance assistance',exact:true}).waitFor();assert.equal(await page.locator('a[href="/citizen?view=register"]').count(),1);}
   }
   await page.setViewportSize({width:390,height:844});
