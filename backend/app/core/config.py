@@ -35,6 +35,9 @@ class Settings(BaseSettings):
     oidc_provider: str = "oidc"
     oidc_auto_provision_citizens: bool = False
     staff_bootstrap_sha256: str = ""
+    durable_intake_checkpoints: bool = False
+    distributed_rate_limits: bool = True
+    embedded_worker: bool = True
 
     @model_validator(mode="after")
     def validate_security(self):

@@ -66,6 +66,8 @@ async def provision_citizen(session, subject):
 
 
 async def principal(subject=Depends(verify_token)):
+    from backend.app.core.rate_limits import take_quota
+    await take_quota(subject,'authenticated',120)
     # Separate short-lived read session avoids autobegin conflicts with write services.
     if AsyncSessionFactory is None:
         raise HTTPException(503, "Identity store unavailable")

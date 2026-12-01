@@ -42,7 +42,7 @@ async def lifespan(app: FastAPI):
     from contextlib import suppress
     from backend.app.infrastructure.database.session import AsyncSessionFactory
     worker = None
-    if settings.environment == 'production' and AsyncSessionFactory is not None:
+    if settings.environment == 'production' and settings.embedded_worker and AsyncSessionFactory is not None:
         from scripts.execution_worker import run
         worker = asyncio.create_task(run())
     try:

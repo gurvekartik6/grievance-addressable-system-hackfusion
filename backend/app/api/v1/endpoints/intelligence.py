@@ -85,6 +85,8 @@ async def examples(actor=Depends(principal)):
 @router.post('/intelligence/synthetic-demo')
 async def synthetic_demo(data:DemoRequest,response:Response,actor=Depends(principal),db=Depends(get_db_session)):
     require_demo_access(actor)
+    from backend.app.core.rate_limits import take_quota
+    await take_quota(actor.user_id,'gemini',3,60)
     result=await provider_demo(db,load_all_datasets(),data.source_id,data.consent)
     response.headers['Cache-Control']='no-store'
     return result
@@ -99,6 +101,8 @@ async def case_demo(case_id:UUID,data:CaseDemoRequest,response:Response,actor=De
     source=matching_source(g,c,datasets)
     if source is None:
         raise HTTPException(403,'External assessment restricted to matching nonprotected synthetic examples')
+    from backend.app.core.rate_limits import take_quota
+    await take_quota(actor.user_id,'gemini',3,60)
     result=await provider_demo(db,datasets,source,data.consent)
     response.headers['Cache-Control']='no-store'
     return {**result,'case_version':preview_result['version'],'case_id':str(case_id)}

@@ -68,7 +68,7 @@ def build_reference_graph(checkpointer):
     return graph.compile(checkpointer=checkpointer)
 
 
-def build_intake_graph(datasets):
+def build_intake_graph(datasets,checkpointer=None,local_context=None):
     """Deterministic multi-stage local advisory. Atomic outbox replay is the durable recovery boundary."""
     from datetime import datetime, timezone
     from backend.app.agents.tracing import trace_step
@@ -90,7 +90,7 @@ def build_intake_graph(datasets):
         def execute(s):
             started=datetime.now(timezone.utc).isoformat()
             with trace_step(name):
-                result=action(s)
+                result=action({**(local_context or {}),**s})
             return {**result,'stages':[*s.get('stages',[]),{'key':name,'started_at':started,'completed_at':datetime.now(timezone.utc).isoformat(),'status':'completed'}]}
         return execute
 
@@ -132,4 +132,4 @@ def build_intake_graph(datasets):
         graph.add_edge(previous,name)
         previous=name
     graph.add_edge(previous,END)
-    return graph.compile()
+    return graph.compile(checkpointer=checkpointer)

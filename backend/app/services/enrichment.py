@@ -1,5 +1,8 @@
 """Process submitted grievances locally through a bounded LangGraph advisory flow."""
 import asyncio
+import hashlib
+import json
+from backend.app.core.config import settings
 from datetime import datetime, timezone
 from uuid import uuid4
 from sqlalchemy import select
@@ -10,8 +13,14 @@ from backend.app.agents.tracing import trace_step
 from scripts.data_validation.loader import load_all_datasets
 
 def assess(state):
-    graph=build_intake_graph(load_all_datasets())
-    result=graph.invoke(state)
+    datasets=load_all_datasets()
+    thread=state.get('_checkpoint_thread')
+    if settings.environment=='production' and settings.durable_intake_checkpoints and thread:
+        from backend.app.agents.durable_intake import resume_intake
+        result=resume_intake(datasets,state,thread)
+    else:
+        graph=build_intake_graph(datasets)
+        result=graph.invoke(state)
     return {'outcome':result['outcome'],'evidence':result.get('evidence',[]),
             'warning':result.get('warning'),'sla':result.get('sla'),'missing_fields':result.get('missing_fields',[]),'stages':result.get('stages',[]),'execution_authorized':False}
 
@@ -40,8 +49,13 @@ async def enrich(db,event):
     state={'category_id':c.source_category_id or '', 'description':g.description,
            'locality':g.locality_code or '', 'sensitive':bool(g.is_sensitive or c.sensitive),
            'identity_hidden':bool(g.identity_hidden or c.identity_hiding),'policy_rules':p.rules,'due_at':g.due_at.isoformat() if g.due_at else ''}
+    state['_checkpoint_thread']='intake-v2-'+hashlib.sha256(json.dumps([str(event.id),str(g.id),g.version,str(p.id),p.version,p.rules],sort_keys=True).encode()).hexdigest()
     try:
-        result=await asyncio.to_thread(assess,state)
+        task=asyncio.create_task(asyncio.to_thread(assess,state))
+        try: result=await asyncio.shield(task)
+        except asyncio.CancelledError:
+            await task
+            raise
         if result['outcome'] not in ('human_review_required','clarification_required'):
             raise ValueError('Advisory policy blocked')
     except Exception:
