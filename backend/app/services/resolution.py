@@ -5,7 +5,7 @@ from fastapi import HTTPException
 from sqlalchemy import select, and_, or_
 from backend.app.models.registry import Citizen, ResolutionRecord, CitizenDispute, WorkOrder, Assignment, GrievanceDepartment
 from backend.app.services.governance import context, active_policy, transition, authorize
-from backend.app.services.execution import approved, authorize as execution_authorize
+from backend.app.services.execution import approved, authorize as execution_authorize, acknowledged_assignment, cycle_order_filter, unfinished_support
 from backend.app.domain.policy import evaluate
 
 def conflict():
@@ -33,22 +33,29 @@ async def operate(db, gid, data, actor, action):
         r = await db.scalar(select(ResolutionRecord).where(ResolutionRecord.grievance_id==gid))
         if action == "propose":
             await approved(db,g,c,d)
-            orders = (await db.scalars(select(WorkOrder).where(WorkOrder.grievance_id==gid))).all()
+            assignment=await acknowledged_assignment(db,gid,d)
+            orders = (await db.scalars(select(WorkOrder).where(WorkOrder.grievance_id==gid,cycle_order_filter(assignment)))).all()
             if not orders or any(o.status!="completed" for o in orders) or not data.text.strip():
                 conflict()
-            support_blockers=(await db.scalars(select(GrievanceDepartment.confirmation_status).where(GrievanceDepartment.grievance_id==gid,GrievanceDepartment.involvement_type=='supporting',or_(GrievanceDepartment.confirmation_status=='suggested',and_(GrievanceDepartment.confirmation_status=='confirmed',~select(WorkOrder.id).where(WorkOrder.grievance_id==gid,WorkOrder.department_id==GrievanceDepartment.department_id,WorkOrder.status=='completed').exists()))))).all()
-            if any(state in ('suggested','confirmed') for state in support_blockers):
+            routes=(await db.scalars(select(GrievanceDepartment).where(GrievanceDepartment.grievance_id==gid,GrievanceDepartment.involvement_type=='supporting'))).all()
+            if unfinished_support(routes,orders):
                 raise HTTPException(409,'Pending or unfinished departmental support')
             evidence_items=[]
             allowed_orders={o.id for o in orders}
+            if not getattr(data,'evidence_items',[]):
+                raise HTTPException(422,'Resolution evidence required')
             for item in getattr(data,"evidence_items",[]):
                 if item.order_id not in allowed_orders or not item.observation.strip():
                     raise HTTPException(422,"Evidence must reference completed work on this grievance")
                 evidence_items.append({"order_id":str(item.order_id),"observation":item.observation.strip(),"recorded_by":str(actor.user_id),"recorded_at":datetime.now(timezone.utc).isoformat()})
+            # Every department completing current-cycle work must have evidence.
+            observed={item['order_id'] for item in evidence_items}
+            if {o.department_id for o in orders if str(o.id) in observed}!={o.department_id for o in orders}:
+                raise HTTPException(422,'Evidence required for every participating department')
             if r:
                 previous=r.evidence or {}
                 old_ids=set(previous.get("order_ids",[]))
-                if not old_ids or not any(str(o.id) not in old_ids for o in orders):
+                if not old_ids or any(str(o.id) in old_ids for o in orders):
                     conflict()
                 history=[*previous.get("revisions",[]),{"summary":r.resolution_summary,"proposer":str(r.resolved_by_user_id),"resolved_at":r.resolved_at.isoformat(),"evidence":{k:v for k,v in previous.items() if k!="revisions"}}]
                 r.resolution_summary=data.text.strip()
@@ -68,6 +75,7 @@ async def operate(db, gid, data, actor, action):
                     raise HTTPException(403,"Independent reviewer required")
                 if r.evidence.get("policy_id")!=str(p.id) or r.evidence.get("policy_version")!=p.version:
                     conflict()
+                await acknowledged_assignment(db,gid,d)
                 r.resolved_at=datetime.now(timezone.utc)
                 r.evidence={**r.evidence,"approved_by":str(actor.user_id)}
                 # Work is complete when the independent reviewer approves the resolution.
@@ -116,6 +124,12 @@ async def review_dispute(db,gid,data,actor):
         # Preserve the original resolution and decision rationale in restricted evidence.
         r.evidence={**(r.evidence or {}),"dispute_reviews":[*(r.evidence or {}).get("dispute_reviews",[]),{"dispute_id":str(dispute.id),"outcome":data.outcome,"reason":data.text.strip(),"reviewer":str(actor.user_id),"policy_id":str(p.id),"policy_version":p.version}]}
         if data.outcome=="reopen":
+            # Close prior support requests; a new cycle must request support afresh.
+            routes=(await db.scalars(select(GrievanceDepartment).where(GrievanceDepartment.grievance_id==gid,GrievanceDepartment.involvement_type=='supporting',GrievanceDepartment.confirmation_status.in_(['confirmed','suggested'])))).all()
+            r.evidence['closed_support_departments']=[str(route.department_id) for route in routes]
+            # Assign a new dictionary so SQLAlchemy persists JSON changes.
+            r.evidence={**r.evidence}
+            for route in routes: route.confirmation_status='cancelled'
             assignments=(await db.scalars(select(Assignment).where(Assignment.grievance_id==gid,Assignment.status=="assigned"))).all()
             for assignment in assignments:
                 assignment.status="completed"

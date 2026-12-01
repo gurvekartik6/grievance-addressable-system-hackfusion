@@ -44,9 +44,9 @@ async def action_plan(gid:UUID,response:Response,actor=Depends(principal),db=Dep
         if g.status not in ('assignment_pending','assigned','in_progress','awaiting_dependency'): raise HTTPException(409,'Assignment not ready')
         await execution.approved(db,g,c,d)
         a=await db.scalar(select(Assignment).where(Assignment.grievance_id==gid,Assignment.department_id==d,Assignment.status=='assigned').order_by(Assignment.assigned_at.desc()).limit(1))
-        orders=(await db.scalars(select(WorkOrder).where(WorkOrder.grievance_id==gid).limit(100))).all()
+        orders=(await db.scalars(select(WorkOrder).where(WorkOrder.grievance_id==gid,execution.cycle_order_filter(a)).limit(100))).all() if a else []
         routes=(await db.scalars(select(GrievanceDepartment).where(GrievanceDepartment.grievance_id==gid,GrievanceDepartment.involvement_type=='supporting'))).all()
-        support=any(route.confirmation_status=='suggested' or (route.confirmation_status=='confirmed' and not any(o.department_id==route.department_id and o.status=='completed' for o in orders)) for route in routes)
+        support=execution.unfinished_support(routes,orders)
         completed=sum(o.status=='completed' for o in orders)
         steps=plan_steps(g.status,bool(a and a.assignee_user_id),bool(a and a.accepted_at),len(orders),completed,support)
         response.headers['Cache-Control']='no-store'

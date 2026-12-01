@@ -73,6 +73,23 @@ async def assign(db,gid,version,actor):
         return {'assignment_id':str(a.id),'version':g.version}
 
 
+async def acknowledged_assignment(db,gid,d):
+    a=await db.scalar(select(Assignment).where(Assignment.grievance_id==gid,Assignment.department_id==d,Assignment.status=='assigned'))
+    if not a or not a.assignee_user_id or not a.accepted_at:
+        deny('Officer designation and acknowledgement required')
+    return a
+
+
+def cycle_order_filter(assignment):
+    # The primary assignment begins a work cycle; support orders created after it
+    # belong to that cycle. Historical work remains available for audit.
+    return WorkOrder.created_at>=assignment.assigned_at
+
+
+def unfinished_support(routes,orders):
+    return any(r.confirmation_status=='suggested' or (r.confirmation_status=='confirmed' and not any(o.department_id==r.department_id and o.status=='completed' for o in orders)) for r in routes)
+
+
 async def create_order(db,gid,data,actor):
     async with db.begin():
         g,c,d=await context(db,gid)
@@ -82,9 +99,7 @@ async def create_order(db,gid,data,actor):
         dep=await db.get(Department,target)
         route=await db.scalar(select(GrievanceDepartment).where(GrievanceDepartment.grievance_id==gid,GrievanceDepartment.department_id==target,GrievanceDepartment.confirmation_status=='confirmed'))
         if not dep or not dep.is_active or not route: deny('Confirmed active routing required')
-        a=await db.scalar(select(Assignment).where(Assignment.grievance_id==gid,Assignment.department_id==d,Assignment.status=='assigned'))
-        if not a: deny('Assignment unavailable')
-        if a.assignee_user_id is not None and a.accepted_at is None: deny('Officer acknowledgement required')
+        a=await acknowledged_assignment(db,gid,d)
         orders=(await db.scalars(select(WorkOrder).where(WorkOrder.grievance_id==gid))).all()
         if len(orders)>=100 or not set(data.dependencies)<= {o.id for o in orders}: deny('Invalid dependencies or order limit')
         if data.dependencies:
@@ -107,16 +122,16 @@ async def update_order(db,gid,oid,data,actor):
         authorize(actor,o.department_id,g,c)
         if g.status not in ('assigned','in_progress') or o.version!=data.version: deny()
         p=await approved(db,g,c,d)
-        assignment=await db.scalar(select(Assignment).where(Assignment.grievance_id==gid,Assignment.department_id==d,Assignment.status=='assigned'))
-        if not assignment: deny('Assignment unavailable')
-        if assignment.assignee_user_id is not None and assignment.accepted_at is None: deny('Officer acknowledgement required')
+        assignment=await acknowledged_assignment(db,gid,d)
+        if o.created_at<assignment.assigned_at: deny('Work order belongs to a previous cycle')
         if (o.status,data.status) not in {('created','in_progress'),('in_progress','completed')}: deny('Invalid order transition')
         pending=await db.scalar(select(WorkOrder.id).join(WorkOrderDependency,WorkOrderDependency.depends_on_work_order_id==WorkOrder.id).where(WorkOrderDependency.work_order_id==oid,WorkOrder.status!='completed').limit(1))
         if pending: deny('Mandatory dependency incomplete')
         o.status=data.status; o.version+=1
         if o.status=='completed': o.completed_at=datetime.now(timezone.utc)
         if g.status=='assigned': transition(db,g,'in_progress',actor,p,'execution.started')
-        record(db,g,actor,p,'execution.order_updated',{'order_id':str(oid),'status':o.status,'version':o.version})
+        else: g.version+=1
+        record(db,g,actor,p,'execution.order_updated',{'order_id':str(oid),'status':o.status,'version':o.version,'grievance_version':g.version})
         return {'version':o.version,'status':o.status}
 
 
@@ -150,6 +165,9 @@ async def notify(db,event):
         capabilities={'review:decide','execution:write','intelligence:admin'}
     else: return
     departments={d}
+    if event.event_type=='execution.dependency_escalated':
+        from uuid import UUID
+        departments.update(UUID(value) for value in event.payload.get('department_ids',[]))
     if event.event_type in ('execution.support_requested','execution.support_confirmed','execution.support_cancelled'):
         from uuid import UUID
         target=event.payload.get('department_id')
@@ -239,7 +257,6 @@ async def escalate_dependency(db,gid,oid,data,actor):
     """Escalate an overdue prerequisite without changing execution authorization."""
     async with db.begin():
         g,c,d=await context(db,gid)
-        authorize(actor,d,g,c)
         if g.status not in ('assigned','in_progress') or g.version!=data.version: deny()
         p=await approved(db,g,c,d)
         o=await db.scalar(select(WorkOrder).where(WorkOrder.id==oid,WorkOrder.grievance_id==gid))
@@ -248,13 +265,14 @@ async def escalate_dependency(db,gid,oid,data,actor):
         now=datetime.now(timezone.utc)
         blocked=(await db.scalars(select(WorkOrder).join(WorkOrderDependency,WorkOrderDependency.depends_on_work_order_id==WorkOrder.id).where(WorkOrderDependency.work_order_id==oid,WorkOrder.grievance_id==gid,WorkOrder.status!='completed',WorkOrder.due_at<=now))).all()
         if not blocked: deny('No overdue prerequisite')
-        for prerequisite in blocked:
-            authorize(actor,prerequisite.department_id,g,c)
+        # Escalation reports a dependency, not a mutation of another department's work.
+        confirmed=set((await db.scalars(select(GrievanceDepartment.department_id).where(GrievanceDepartment.grievance_id==gid,GrievanceDepartment.confirmation_status=='confirmed'))).all())
+        if o.department_id not in confirmed or any(item.department_id not in confirmed for item in blocked): deny('Confirmed routing required')
         previous=(await db.scalars(select(OutboxEvent).where(OutboxEvent.aggregate_id==gid,OutboxEvent.event_type=='execution.dependency_escalated'))).all()
         already={event.payload.get('order_id') for event in previous}
         if str(oid) in already: deny('Dependency escalation already recorded')
         g.version+=1
-        record(db,g,actor,p,'execution.dependency_escalated',{'order_id':str(oid),'prerequisite_ids':[str(item.id) for item in blocked],'version':g.version})
+        record(db,g,actor,p,'execution.dependency_escalated',{'order_id':str(oid),'prerequisite_ids':[str(item.id) for item in blocked],'department_ids':sorted({str(o.department_id),*(str(item.department_id) for item in blocked)}),'version':g.version})
         return {'version':g.version,'escalated':True}
 
 HANDLERS['execution.dependency_escalated']=notify
