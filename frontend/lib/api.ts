@@ -1,5 +1,17 @@
-export class ApiError extends Error { constructor(public status:number){super(({401:'Your session expired. Sign in again.',403:'Your account does not have permission for this action.',404:'This record is unavailable.',409:'State changed. Reload the record before retrying.',422:'Check the required fields and try again.',429:'Too many requests. Try again shortly.'} as Record<number,string>)[status]||(status>=500?'Service temporarily unavailable. Try again later.':`Request failed (${status}).`))} }
-export async function request<T>(token:string,path:string,method='GET',body?:unknown,key?:string,timeoutMs=15000):Promise<T>{
+const STATUS:Record<number,string>={400:'Invalid request.',401:'Your session expired. Sign in again.',403:'Your account does not have permission for this action.',404:'This record is unavailable.',405:'This action is not supported.',409:'State changed. Reload the record before retrying.',422:'Check the required fields and try again.',429:'Too many requests. Try again shortly.'};
+const RULES=new Set(["Officer designation and acknowledgement required","Resolution evidence required","Evidence required for every participating department","Active staff department required","Work order belongs to a previous cycle","Work order title and instructions required","Pending or unfinished departmental support","Assignee unavailable or workload capacity reached","Assigned officer required","Already acknowledged","No overdue prerequisite","Dependency escalation already recorded","Confirmed routing required","Assignment not ready","Review assigned to another reviewer","Policy or routing changed; review blocked","Reassign active work or pending reviews before changing staff access","Invitation department unavailable","No open dependencies","Assignment unavailable or invalid reassignment","Work order dependencies incomplete","Case state or version conflict","Review state or version conflict","Invalid case reference","Invalid, expired, already used, or wrong-role invitation. Ask your administrator for a new code."]);
+export class ApiError extends Error {
+ constructor(public status:number, detail?:string,public requestId?:string,public retryAfter?:number){
+  super(detail&&RULES.has(detail)&&[400,403,409,422].includes(status)?detail:STATUS[status]||(status>=500?'Service temporarily unavailable. Try again later.':'Request failed.'));
+  this.name='ApiError';
+ }
+}
+export function errorMessage(error:unknown):string{
+ if(error instanceof ApiError)return error.message+(error.requestId?' | '+error.requestId:'');
+ if(error instanceof Error&&['Request timed out. Refresh the record before retrying.','Network unavailable. Check your connection and try again.','Invalid service response. Try again later.'].includes(error.message))return error.message;
+ return 'Request failed.';
+}
+export async function request<T>(token:string,path:string,method='GET',body?:unknown,key?:string,timeoutMs=20000):Promise<T>{
  if(!path.startsWith('/')||path.startsWith('//')||path.includes('\\'))throw new Error('Invalid API path');
  const base=process.env.NEXT_PUBLIC_API_BASE || 'http://localhost:8000/api/v1';
  const configured=new URL(base);
@@ -7,8 +19,18 @@ export async function request<T>(token:string,path:string,method='GET',body?:unk
  const url=new URL(base.replace(/\/$/,'')+path);
  if(url.protocol!=='https:' && !(process.env.NODE_ENV!=='production' && url.protocol==='http:' && ['localhost','127.0.0.1'].includes(url.hostname))) throw new Error('HTTPS required');
  const headers:Record<string,string>={Authorization:`Bearer ${token}`,'Content-Type':'application/json'}; if(key)headers['Idempotency-Key']=key;
- const response=await fetch(url,{method,headers,body:body===undefined?undefined:JSON.stringify(body),cache:'no-store',redirect:'error',credentials:'omit',signal:AbortSignal.timeout(Math.min(75000,Math.max(1000,timeoutMs)))});
- if(!response.ok)throw new ApiError(response.status); return response.json() as Promise<T>;
+ let response:Response;
+ try{response=await fetch(url,{method,headers,body:body===undefined?undefined:JSON.stringify(body),cache:'no-store',redirect:'error',credentials:'omit',signal:AbortSignal.timeout(Math.min(75000,Math.max(1000,timeoutMs)))})}catch(e){throw new Error(e instanceof Error&&['AbortError','TimeoutError'].includes(e.name)?'Request timed out. Refresh the record before retrying.':'Network unavailable. Check your connection and try again.')}
+ if(!response.ok){
+  const raw=response.headers.get('X-Request-ID')||'';
+  const id=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(raw)?raw:undefined;
+  const seconds=Number(response.headers.get('Retry-After'));
+  let detail: string|undefined;
+  try{const payload=await response.json();if(typeof payload?.message==='string')detail=payload.message;else if(typeof payload?.detail==='string')detail=payload.detail}catch{}
+  throw new ApiError(response.status,detail,id,Number.isFinite(seconds)&&seconds>0?seconds:undefined);
+ }
+ if(response.status===204)return undefined as T;
+ try{return await response.json() as T}catch{throw new Error('Invalid service response. Try again later.')}
 }
 export type Draft={draft_id:string;version:number;status:string;draft_fields:Fields;missing_fields:string[]};
 export type Fields={description:string;locality_reference:string;category_candidate:string};

@@ -32,8 +32,11 @@ class RequestContextMiddleware:
         scope.setdefault("state", {})
         scope["state"]["request_id"] = request_id
 
+        started=False
         async def send_with_request_id(message: Message) -> None:
+            nonlocal started
             if message["type"] == "http.response.start":
+                started=True
                 headers = list(message.get("headers", []))
                 headers.append(
                     (b"x-request-id", request_id.encode("ascii"))
@@ -44,5 +47,11 @@ class RequestContextMiddleware:
 
         try:
             await self.app(scope, receive, send_with_request_id)
+        except Exception as exc:
+            if started: raise
+            from starlette.requests import Request
+            from backend.app.core.error_handlers import unexpected_exception_handler
+            response=await unexpected_exception_handler(Request(scope,receive),exc)
+            await response(scope,receive,send_with_request_id)
         finally:
             request_id_context.reset(token)

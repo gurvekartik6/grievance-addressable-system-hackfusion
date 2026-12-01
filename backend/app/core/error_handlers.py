@@ -4,6 +4,8 @@ from typing import cast
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException
+from sqlalchemy.exc import IntegrityError, OperationalError, InterfaceError, TimeoutError as PoolTimeout
 from starlette.types import ExceptionHandler
 
 from backend.app.core.exceptions import AppException
@@ -11,6 +13,27 @@ from backend.app.core.logging import get_logger
 from backend.app.schemas.error import ErrorResponse
 
 logger = get_logger(__name__)
+
+STATUS_MESSAGES = {400:'Invalid request.',401:'Your session expired. Sign in again.',403:'Your account does not have permission for this action.',404:'This record is unavailable.',405:'This action is not supported.',409:'State changed. Reload the record before retrying.',422:'Check the required fields and try again.',429:'Too many requests. Try again shortly.',503:'Service temporarily unavailable. Try again later.'}
+# Only fixed, reviewed business-rule strings reach the public API. Never echo database or provider errors.
+SAFE_RULES = frozenset({
+    'Officer designation and acknowledgement required','Resolution evidence required','Evidence required for every participating department','Active staff department required','Work order belongs to a previous cycle','Work order title and instructions required','Pending or unfinished departmental support','Assignee unavailable or workload capacity reached','Assigned officer required','Already acknowledged','No overdue prerequisite','Dependency escalation already recorded','Confirmed routing required','Assignment not ready','Review assigned to another reviewer','Policy or routing changed; review blocked','Reassign active work or pending reviews before changing staff access','Invitation department unavailable','No open dependencies','Assignment unavailable or invalid reassignment','Work order dependencies incomplete','Case state or version conflict','Review state or version conflict','Invalid case reference','Invalid, expired, already used, or wrong-role invitation. Ask your administrator for a new code.'
+})
+
+async def http_exception_handler(request: Request, exc: HTTPException) -> JSONResponse:
+    status=exc.status_code
+    detail=exc.detail if isinstance(exc.detail,str) and exc.detail in SAFE_RULES and status in (400,403,409,422) else STATUS_MESSAGES.get(status,'Service temporarily unavailable. Try again later.' if status>=500 else 'Request failed.')
+    body=ErrorResponse(code=f'HTTP_{status}',message=detail,request_id=getattr(request.state,'request_id',None)).model_dump()
+    # Keep the detail field for existing clients; never return raw exception objects.
+    return JSONResponse(status_code=status,content={**body,'detail':detail},headers=exc.headers)
+
+async def database_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+    conflict=isinstance(exc,IntegrityError)
+    status=409 if conflict else 503
+    logger.warning('Database operation failed: %s',type(exc).__name__)
+    body=ErrorResponse(code='DATABASE_CONFLICT' if conflict else 'DATABASE_UNAVAILABLE',message=STATUS_MESSAGES[status],request_id=getattr(request.state,'request_id',None))
+    return JSONResponse(status_code=status,content=body.model_dump(),headers={'Retry-After':'5'} if not conflict else None)
+
 
 
 async def app_exception_handler(
@@ -66,10 +89,8 @@ async def unexpected_exception_handler(
 
     request_id = getattr(request.state, "request_id", None)
 
-    logger.exception(
-        "Unhandled application exception",
-        extra={"request_id": request_id},
-    )
+    # SQL statements and exception arguments may contain citizen data or connection secrets.
+    logger.error('Unhandled application exception: %s',type(exc).__name__,extra={'request_id':request_id})
 
     response = ErrorResponse(
         code="INTERNAL_SERVER_ERROR",
@@ -96,7 +117,7 @@ def register_exception_handlers(app: FastAPI) -> None:
         cast(ExceptionHandler, validation_exception_handler),
     )
 
-    app.add_exception_handler(
-        Exception,
-        unexpected_exception_handler,
-    )
+    app.add_exception_handler(HTTPException,cast(ExceptionHandler,http_exception_handler))
+    for cls in (IntegrityError,OperationalError,InterfaceError,PoolTimeout):
+        app.add_exception_handler(cls,database_exception_handler)
+    app.add_exception_handler(Exception,unexpected_exception_handler)
