@@ -3,6 +3,7 @@ services:
     name: jansahayak-api
     runtime: python
     plan: free
+    autoDeployTrigger: checksPass
     region: singapore
 
     buildCommand: python -m pip install ".[ai]"

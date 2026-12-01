@@ -40,3 +40,12 @@ reports/generated/
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# Private database backup material (never commit)
+*.dump
+*.dump.age
+*.dump.age.sha256
+*.pgpass
+.pgpass
+.pg_service.conf
+backups/
