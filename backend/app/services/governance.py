@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 from uuid import uuid4
 from fastapi import HTTPException
-from sqlalchemy import select, or_
+from sqlalchemy import select, or_, and_, cast, String
 from backend.app.models.registry import (Grievance, GrievanceCategory, GrievanceDepartment, PolicyVersion, HumanReview, AuditLog, OutboxEvent, GrievanceStatusHistory)
 from backend.app.domain.policy import evaluate
 
@@ -67,17 +67,21 @@ async def decide(db, review_id, data, actor):
         correlation=transition(db,g,target,actor,p,'review.decision_recorded')
         return {'decision_id':str(r.id),'status':target,'version':g.version,'audit_correlation_id':correlation}
 
-async def queue(db,actor,review_id=None):
+async def queue(db,actor,review_id=None,offset=0,limit=200):
     q=select(HumanReview,Grievance,GrievanceCategory).join(Grievance,HumanReview.subject_id==Grievance.id).join(GrievanceCategory,Grievance.category_id==GrievanceCategory.id).where(HumanReview.subject_type=='grievance',HumanReview.review_type=='assignment',HumanReview.status=='pending',Grievance.status=='human_review')
+    dcol=GrievanceCategory.responsible_department_id
+    def scope(cap):
+        return True if actor.allows(cap) else dcol.in_([d for code,d in actor.grants if code==cap and d is not None])
+    q=q.where(dcol.is_not(None),scope('review:decide'),HumanReview.evidence_snapshot['department_id'].astext==cast(dcol,String),or_(HumanReview.assigned_reviewer_id.is_(None),HumanReview.assigned_reviewer_id==actor.user_id),or_(and_(Grievance.is_sensitive.is_(False),Grievance.identity_hidden.is_(False),GrievanceCategory.sensitive.is_(False),GrievanceCategory.identity_hiding.is_(False)),scope('review:sensitive')))
     if review_id: q=q.where(HumanReview.id==review_id)
     result=[]
-    for r,g,c in (await db.execute(q.order_by(HumanReview.created_at).limit(200))).all():
+    for r,g,c in (await db.execute(q.order_by(HumanReview.created_at,HumanReview.id).offset(offset).limit(limit))).all():
         d=c.responsible_department_id
         if d is None or r.evidence_snapshot.get('department_id')!=str(d): continue
         if r.assigned_reviewer_id not in (None,actor.user_id): continue
         try: authorize(actor,d,bool(g.is_sensitive or g.identity_hidden or c.sensitive or c.identity_hiding))
         except HTTPException: continue
-        result.append({'review_id':str(r.id),'grievance_id':str(g.id),'version':g.version,'evidence':r.evidence_snapshot})
+        result.append({'review_id':str(r.id),'grievance_id':str(g.id),'reference':g.public_reference,'version':g.version,'evidence':r.evidence_snapshot})
     if review_id:
         if not result: raise HTTPException(404,'Review unavailable')
         return result[0]

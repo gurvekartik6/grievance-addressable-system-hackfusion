@@ -1,6 +1,6 @@
 from uuid import UUID
 from typing import Literal
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field
 from backend.app.core.auth import principal
 from backend.app.infrastructure.database.session import get_db_session
@@ -16,8 +16,8 @@ class Decision(Version):
 async def open_task(grievance_id:UUID, data:Version,actor=Depends(principal),db=Depends(get_db_session)):
     return await governance.open_review(db,grievance_id,data.expected_grievance_version,actor)
 @router.get('/officer/review-tasks')
-async def tasks(actor=Depends(principal),db=Depends(get_db_session)):
-    return await governance.queue(db,actor)
+async def tasks(actor=Depends(principal),db=Depends(get_db_session),offset:int=Query(0,ge=0),limit:int=Query(50,ge=1,le=200)):
+    return await governance.queue(db,actor,offset=offset,limit=limit)
 @router.get('/review-tasks/{review_id}')
 async def task(review_id:UUID,actor=Depends(principal),db=Depends(get_db_session)):
     return await governance.queue(db,actor,review_id)

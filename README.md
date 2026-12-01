@@ -185,3 +185,7 @@ Automatic intake runs six bounded local LangGraph stages (classification, policy
 4. Department: confirm approved assignment, designate an eligible officer, acknowledge using that officer identity, create and complete work orders, then propose a resolution. Independent reviewer approves; citizen accepts or disputes. A different reviewer must assess a dispute.
 5. Administrator: inspect Operations, service health, invitation history, recovery and synthetic historical intelligence. The simulation does not change live cases. Gemini demonstration requires consent and only sends approved synthetic examples.
 6. Production acceptance checks and live provider diagnostics are a separate phase. Keep CI enabled; no release tag is warranted until verification. See scripts/production_smoke.py and scripts/check_connections.py. Backup and restore should be rehearsed in a disposable database. Never restore onto production without approval.
+
+## Release operations
+
+See [release candidate runbook](docs/08_release_runbook.md) for architecture, environment configuration, deployment gates, rollback, backups, and the four-role walkthrough. The optional durable intake graph persists only stage metadata and bounded advisory outputs; raw case text is kept in a local closure. The production quota service uses existing idempotency records and a separate transaction. Always-on hosting and scheduled backup storage require operator configuration.
