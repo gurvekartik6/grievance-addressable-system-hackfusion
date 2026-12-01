@@ -189,3 +189,7 @@ Automatic intake runs six bounded local LangGraph stages (classification, policy
 ## Release operations
 
 See [release candidate runbook](docs/08_release_runbook.md) for architecture, environment configuration, deployment gates, rollback, backups, and the four-role walkthrough. The optional durable intake graph persists only stage metadata and bounded advisory outputs; raw case text is kept in a local closure. The production quota service uses existing idempotency records and a separate transaction. Always-on hosting and scheduled backup storage require operator configuration.
+
+## M13 — Agentic experience
+
+The public homepage shows the designed six-stage intake architecture (explicitly illustrative), while authenticated case views render recorded stages only. Citizen conversational assistance is local, multilingual keyword-guided category matching against active database routes, and never sends complaint text externally; the existing editable draft and explicit confirmation remain authoritative. Department planning is a read-only policy-and-state-based recommendation; using a proposal fills the existing form, never executes it. The AI command center refreshes observed workflow and service data. Gemini remains consent-based and restricted to approved synthetic examples; no real citizen text is sent to Gemini. Background updates use polling, not streamed agent events.
