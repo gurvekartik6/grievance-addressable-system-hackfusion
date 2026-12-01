@@ -49,3 +49,22 @@ def test_demo_access_requires_staff():
     with pytest.raises(HTTPException):
         intelligence.require_demo_access(Principal(frozenset({('citizen:self',None)}),uuid4()))
     intelligence.require_demo_access(Principal(frozenset({('review:decide',uuid4())}),uuid4()))
+
+
+def test_provider_failure_is_safe_and_never_matches_itself(monkeypatch):
+    from backend.app.agents.gemini import GeminiFailure
+    from backend.app.services import worker_health
+    datasets=load_all_datasets()
+    source=intelligence.eligible_rows(datasets)[0]['grievance_id']
+    monkeypatch.setattr(intelligence,'Gemini',lambda:Mock())
+    monkeypatch.setattr(intelligence,'run_synthetic',AsyncMock(side_effect=GeminiFailure('quota_exceeded')))
+    monkeypatch.setattr(intelligence,'_last_started',float('-inf'))
+    observe=AsyncMock()
+    monkeypatch.setattr(worker_health,'record_provider_observation',observe)
+    result=asyncio.run(intelligence.provider_demo(None,datasets,source,True))
+    assert result['provider_status']=='local_fallback'
+    assert result['provider_error_code']=='quota_exceeded' and result['execution_authorized'] is False
+    assert source not in result['semantic']['duplicate_candidates']
+    assert all(r['source_reference']!=source for r in result['semantic']['lexical_evidence'])
+    observe.assert_awaited_once_with(False,'quota_exceeded')
+    assert GeminiFailure('arbitrary secret').code=='assessment_failed'

@@ -7,7 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool
 from backend.app.core.auth import principal
 from backend.app.infrastructure.database.session import get_db_session
 from backend.app.agents.orchestration import preview_case
-from backend.app.agents.gemini import Gemini
+from backend.app.agents.gemini import Gemini, GeminiFailure
 from backend.app.agents.pipeline import run_synthetic
 from backend.app.models.registry import Grievance, GrievanceCategory
 from scripts.data_validation.loader import load_all_datasets
@@ -60,14 +60,15 @@ async def provider_demo(db,datasets,source,consent):
         from backend.app.services.worker_health import record_provider_observation
         try:
             result=await run_synthetic(db,Gemini(),datasets,source,external_processing_allowed=True)
-        except Exception:
-            await record_provider_observation(False)
+        except Exception as exc:
+            code=exc.code if isinstance(exc,GeminiFailure) else 'assessment_failed'
+            await record_provider_observation(False,code)
             from backend.app.agents.retrieval import retrieve
             from scripts.data_validation.validate import validate
             if validate(datasets): raise HTTPException(503,'Synthetic dataset unavailable') from None
             row=next(r for r in eligible_rows(datasets) if r['grievance_id']==source)
-            refs=retrieve(row['complaint_text'],datasets['mock_grievance_history.csv'],row['category_id'])
-            return {'source_id':source,'provider_status':'local_fallback','classification':None,'category_agreement':None,'source_category':row['category_id'],'outcome':'human_review_required','execution_authorized':False,'semantic':{'lexical_evidence':[{'source_reference':r.source_id,'lexical_score':r.score} for r in refs],'duplicate_candidates':[r.source_id for r in refs if r.score>=.5]}}
+            refs=[r for r in retrieve(row['complaint_text'],datasets['mock_grievance_history.csv'],row['category_id'],limit=6) if r.source_id!=source][:5]
+            return {'source_id':source,'provider_status':'local_fallback','provider_error_code':code,'classification':None,'category_agreement':None,'source_category':row['category_id'],'outcome':'human_review_required','execution_authorized':False,'semantic':{'lexical_evidence':[{'source_reference':r.source_id,'lexical_score':r.score} for r in refs],'duplicate_candidates':[r.source_id for r in refs if r.score>=.5]}}
         await record_provider_observation(True)
         return result
 

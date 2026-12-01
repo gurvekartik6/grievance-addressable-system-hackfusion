@@ -26,7 +26,9 @@ async def shared_heartbeat(db):
     return {'at':at,'healthy':data.get('healthy') is True}
 
 
-async def record_provider_observation(success):
+async def record_provider_observation(success,error_code=None):
+    from backend.app.agents.gemini import PROVIDER_ERROR_CODES
+    code=error_code if error_code in PROVIDER_ERROR_CODES else None
     from backend.app.infrastructure.database.session import AsyncSessionFactory
     if settings.environment!='production' or not AsyncSessionFactory: return
     now=datetime.now(timezone.utc)
@@ -34,7 +36,7 @@ async def record_provider_observation(success):
     try:
         async with AsyncSessionFactory() as db:
             async with db.begin():
-                stmt=insert(IdempotencyRecord).values(scope='operations:provider',idempotency_key=key,request_hash=sha256(key.encode()).hexdigest(),status='completed',response_snapshot={'observed_at':now.isoformat(),'healthy':success},expires_at=now+timedelta(days=7))
+                stmt=insert(IdempotencyRecord).values(scope='operations:provider',idempotency_key=key,request_hash=sha256(key.encode()).hexdigest(),status='completed',response_snapshot={'observed_at':now.isoformat(),'healthy':success,'error_code':code},expires_at=now+timedelta(days=7))
                 await db.execute(stmt.on_conflict_do_update(index_elements=['scope','idempotency_key'],set_={'response_snapshot':stmt.excluded.response_snapshot,'expires_at':stmt.excluded.expires_at,'updated_at':now}))
     except Exception:
         # Telemetry must not block the advisory response.
@@ -46,4 +48,5 @@ async def provider_observation(db):
     data=row.response_snapshot or {}
     try: at=datetime.fromisoformat(data['observed_at'])
     except (KeyError,ValueError,TypeError): return None
-    return {'at':at,'healthy':data.get('healthy') is True}
+    from backend.app.agents.gemini import PROVIDER_ERROR_CODES
+    return {'at':at,'healthy':data.get('healthy') is True,'error_code':data.get('error_code') if data.get('error_code') in PROVIDER_ERROR_CODES else None}
