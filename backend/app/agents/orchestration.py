@@ -77,7 +77,10 @@ async def semantic_demo(db, gemini, source_id, datasets):
     except ValueError:
         raise GeminiFailure('embedding_mismatch') from None
     with trace_step("retrieval"):
-        raw = await search(db,vector,row['category_id'],gemini.embedding_model)
+        try:
+            raw = await search(db,vector,row['category_id'],gemini.embedding_model,limit=6)
+        except Exception:
+            raise GeminiFailure('retrieval_unavailable') from None
     with trace_step("verification"):
         refs=[r for r in verify_refs(raw,rows,row['category_id']) if r['source_reference']!=source_id]
     lexical = retrieve(row['complaint_text'], rows, row['category_id'], limit=10)

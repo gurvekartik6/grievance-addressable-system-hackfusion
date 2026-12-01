@@ -25,3 +25,7 @@ CI uses disposable PostgreSQL, locally signed OIDC tokens and mocked browser ide
 ## Hosting and future work
 
 Free Render may suspend the embedded worker. Always-on hosting, private scheduled encrypted backup storage, provider-enforced deployment gates, additional asset/financial datasets and approved real-complaint external processing remain separate infrastructure/data decisions. See the release runbook for safeguards and rollback.
+
+## M15 workflow and provider verification
+
+Staff invitations now require an active department for non-administrator roles. Existing global staff must be scoped through the administrator UI; no existing staff grants are automatically changed. Work creation, updates and resolution require an acknowledged designated primary officer. Resolution evidence must cover every participating department in the current assignment cycle; reopening cancels old support routes without deleting historical work. Dependency escalation may report a confirmed prerequisite across scopes, but cannot mutate the other department's work. The planner polls while visible. The optional `AI_DIAGNOSTIC_RUN_ID` setting triggers a single synthetic-only provider diagnostic per unique ID in production. Results distinguish provider failure, verified retrieval and remotely visible Langfuse traces. Remove the setting after verification. No provider credentials or citizen data leave their designated trusted services.
