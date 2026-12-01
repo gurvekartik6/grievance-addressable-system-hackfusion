@@ -68,7 +68,7 @@ async def provider_demo(db,datasets,source,consent):
             if validate(datasets): raise HTTPException(503,'Synthetic dataset unavailable') from None
             row=next(r for r in eligible_rows(datasets) if r['grievance_id']==source)
             refs=[r for r in retrieve(row['complaint_text'],datasets['mock_grievance_history.csv'],row['category_id'],limit=6) if r.source_id!=source][:5]
-            return {'source_id':source,'provider_status':'local_fallback','provider_error_code':code,'classification':None,'category_agreement':None,'source_category':row['category_id'],'outcome':'human_review_required','execution_authorized':False,'semantic':{'lexical_evidence':[{'source_reference':r.source_id,'lexical_score':r.score} for r in refs],'duplicate_candidates':[r.source_id for r in refs if r.score>=.5]}}
+            return {'source_id':source,'provider_status':'local_fallback','provider_error_code':code,'provider_diagnostics':exc.diagnostics() if isinstance(exc,GeminiFailure) else {},'classification':None,'category_agreement':None,'source_category':row['category_id'],'outcome':'human_review_required','execution_authorized':False,'semantic':{'lexical_evidence':[{'source_reference':r.source_id,'lexical_score':r.score} for r in refs],'duplicate_candidates':[r.source_id for r in refs if r.score>=.5]}}
         await record_provider_observation(True)
         return result
 

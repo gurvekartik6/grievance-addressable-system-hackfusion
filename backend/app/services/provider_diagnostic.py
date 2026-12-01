@@ -45,7 +45,8 @@ async def check_trace(trace_id):
     try:
         status=await asyncio.wait_for(asyncio.to_thread(create_trace,trace_id),timeout=35)
         if status!='submitted':return status
-        for _ in range(3):
+        # Ingestion is asynchronous even after flush. Allow a bounded visibility window.
+        for _ in range(5):
             if await asyncio.wait_for(asyncio.to_thread(trace_visible,trace_id),timeout=10):
                 return 'verified'
             await asyncio.sleep(10)
@@ -80,6 +81,7 @@ async def run_once(key):
     except Exception as exc:
         code=exc.code if isinstance(exc,GeminiFailure) else 'assessment_failed'
         result['gemini']=code
+        if isinstance(exc,GeminiFailure): result['gemini_diagnostics']=exc.diagnostics()
         await record_provider_observation(False,code)
     # Verify delivery separately even if Gemini fails.
     trace_id=uuid4().hex
@@ -97,4 +99,4 @@ async def latest_diagnostic(db):
     row=await db.scalar(select(IdempotencyRecord).where(IdempotencyRecord.scope==SCOPE).order_by(IdempotencyRecord.created_at.desc()).limit(1))
     if not row:return None
     data=row.response_snapshot or {}
-    return {k:data.get(k) for k in ('status','observed_at','gemini','semantic','langfuse','gemini_trace_reference','langfuse_trace_reference')}
+    return {k:data.get(k) for k in ('status','observed_at','gemini','semantic','langfuse','gemini_trace_reference','langfuse_trace_reference','gemini_diagnostics')}

@@ -6,14 +6,23 @@ import math
 import urllib.request
 import urllib.error
 import time
+import random
+import socket
+import ssl
 from pydantic import BaseModel, ConfigDict, Field
 
 PROVIDER_ERROR_CODES={'not_configured','invalid_request','authentication_failed','model_unavailable','quota_exceeded','provider_unavailable','invalid_response','assessment_failed','embedding_mismatch','retrieval_unavailable','embedding_index_missing'}
 class GeminiFailure(RuntimeError):
     """Safe diagnostic code only; never propagate provider response or credentials."""
-    def __init__(self,code):
+    def __init__(self,code,*,phase=None,http_status=None,network_reason=None):
         self.code=code if code in PROVIDER_ERROR_CODES else 'assessment_failed'
+        self.phase=phase if phase in ('classification','embedding') else None
+        self.http_status=http_status if type(http_status) is int and 400<=http_status<=599 else None
+        self.network_reason=network_reason if network_reason in ('timeout','dns','tls','connection') else None
         super().__init__(self.code)
+
+    def diagnostics(self):
+        return {k:v for k,v in {'phase':self.phase,'http_status':self.http_status,'network_reason':self.network_reason}.items() if v is not None}
 
 class Proposal(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True)
@@ -36,18 +45,21 @@ class Gemini:
         if not self.key:
             raise GeminiFailure('not_configured')
         req = urllib.request.Request(f'https://generativelanguage.googleapis.com/v1beta/models/{model}:{method}', data=json.dumps(payload).encode(), headers={'Content-Type':'application/json','x-goog-api-key':self.key})
+        phase='classification' if method=='generateContent' else 'embedding'
         for attempt in range(2):
             try:
                 with urllib.request.urlopen(req, timeout=15) as response:
                     return json.loads(response.read(2_000_000))
             except urllib.error.HTTPError as exc:
                 if exc.code not in (429,500,502,503,504) or attempt:
-                    raise GeminiFailure({400:'invalid_request',401:'authentication_failed',403:'authentication_failed',404:'model_unavailable',429:'quota_exceeded'}.get(exc.code,'provider_unavailable')) from None
-            except (TimeoutError,urllib.error.URLError):
-                if attempt: raise GeminiFailure('provider_unavailable') from None
+                    raise GeminiFailure({400:'invalid_request',401:'authentication_failed',403:'authentication_failed',404:'model_unavailable',429:'quota_exceeded'}.get(exc.code,'provider_unavailable'),phase=phase,http_status=exc.code) from None
+            except (TimeoutError,urllib.error.URLError) as exc:
+                reason=getattr(exc,'reason',exc)
+                kind='timeout' if isinstance(reason,TimeoutError) else 'dns' if isinstance(reason,socket.gaierror) else 'tls' if isinstance(reason,ssl.SSLError) else 'connection'
+                if attempt or kind in ('dns','tls'): raise GeminiFailure('provider_unavailable',phase=phase,network_reason=kind) from None
             except Exception:
                 raise GeminiFailure('invalid_response') from None
-            time.sleep(1)
+            time.sleep(1+random.random())
         raise GeminiFailure('invalid_response')
 
     def classify(self, text, categories):

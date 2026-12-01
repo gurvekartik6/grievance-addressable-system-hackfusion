@@ -30,3 +30,16 @@ async def test_trace_requires_readback(monkeypatch):
 async def test_diagnostic_is_opt_in(monkeypatch):
     monkeypatch.setattr(provider_diagnostic.settings,'environment','testing')
     await provider_diagnostic.run_once('m15-test')
+
+
+def test_provider_http_diagnostics_do_not_expose_response(monkeypatch):
+    import urllib.error
+    from backend.app.agents import gemini
+    def fail(*args,**kwargs):
+        raise urllib.error.HTTPError('https://example.invalid/private',503,'private response',{},None)
+    monkeypatch.setattr(gemini.urllib.request,'urlopen',fail)
+    monkeypatch.setattr(gemini.time,'sleep',lambda *args:None)
+    with pytest.raises(GeminiFailure) as exc:
+        gemini.Gemini(key='synthetic-key').classify('Synthetic road issue',{'C001':'Road'})
+    assert exc.value.diagnostics()=={'phase':'classification','http_status':503}
+    assert 'private' not in str(exc.value)
