@@ -65,6 +65,10 @@ const assert = require('node:assert/strict');
   await page.goto('http://127.0.0.1:3000/?code=synthetic&state='+state);
   await page.waitForURL('**/citizen');
   assert.equal(await page.getByRole('link',{name:'Officer workspace'}).count(),0);
+  assert.equal(await page.getByRole('heading',{name:'Citizen portal',exact:true}).count(),1);
+  assert.equal(await page.getByRole('button',{name:'Sign out',exact:true}).count(),1);
+  await page.getByRole('heading',{name:'Start complaint',exact:true}).waitFor();
+  assert.ok(await page.locator('.dashboard-layout').evaluate(el=>el.getBoundingClientRect().top<270),'Workspace starts too far down the screen');
 
   await page.getByRole('button',{name:'Register',exact:true}).click();
   await page.getByRole('option',{name:'TEST · Synthetic category'}).waitFor({state:'attached'});
