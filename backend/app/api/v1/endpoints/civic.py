@@ -15,7 +15,7 @@ def authorize(actor):
 async def analytics(actor=Depends(principal),db=Depends(get_db_session)):
     authorize(actor)
     result=report(load_all_datasets()['mock_grievance_history.csv'])
-    candidates={uuid5(NAMESPACE_URL,kind+':'+f['evidence_hash']):f for kind in ('root_cause_candidates','anomaly_candidates') for f in result[kind]}
+    candidates={uuid5(NAMESPACE_URL,kind+':'+f['evidence_hash']):f for kind in ('root_cause_candidates','anomaly_candidates','recommendations') for f in result[kind]}
     if candidates:
         async with db.begin():
             logs=(await db.scalars(select(AuditLog).where(AuditLog.subject_id.in_(list(candidates)),AuditLog.action=='intelligence.finding_reviewed'))).all()
@@ -63,7 +63,7 @@ from backend.app.models.registry import AuditLog
 
 class FindingDecision(BaseModel):
     evidence_hash:str=Field(pattern=r'^[a-f0-9]{64}$')
-    kind:Literal['root_cause_candidates','anomaly_candidates']
+    kind:Literal['root_cause_candidates','anomaly_candidates','recommendations']
     decision:Literal['investigate','dismiss']
     reason:str=Field(min_length=1,max_length=1000)
 

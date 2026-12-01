@@ -56,7 +56,7 @@ def report(rows):
             count=weeks[current]
             if count>=MIN_GROUP and count>=max(2*typical,typical+3):
                 anomalies.append(dict(area=cluster['area'],category=cluster['category'],week=current.isoformat(),count=count,baseline_median=typical,method='four_week_median_spike',evidence_hash=digest([cluster['evidence_hash'],current,baseline,count]),human_status='unreviewed',approval='required'))
-    recommendations=[dict(action='review recurring reports',area=c['area'],category=c['category'],approval='required') for c in clusters if c['recurrence_candidate']]
+    recommendations=[dict(action='review recurring reports',area=c['area'],category=c['category'],approval='required',evidence_hash=c['evidence_hash'],human_status='unreviewed') for c in clusters if c['recurrence_candidate']]
     return dict(model=VERSION, provenance='SYNTHETIC_DEMO', hotspots=sorted(clusters,key=lambda c:-c['count']), graph=edges,root_cause_candidates=root_causes,anomaly_candidates=anomalies,
         historical_unresolved_workload={k:v for k,v in sorted(workload.items()) if v>=MIN_GROUP}, recommendations=recommendations,
         forecast_status='unavailable', missing_forecast_data=['verified asset identifiers','maintenance and inspection time series'], budget_status='unavailable',
