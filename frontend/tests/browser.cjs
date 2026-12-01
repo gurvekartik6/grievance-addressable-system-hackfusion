@@ -71,6 +71,7 @@ const assert = require('node:assert/strict');
   await page.evaluate(({state,verifier})=>sessionStorage.setItem('jansahayak.pkce',JSON.stringify({state,verifier,redirect:location.origin+'/',created:Date.now()})),{state,verifier});
   await page.goto('http://127.0.0.1:3000/?code=synthetic&state='+state);
   await page.waitForURL('**/citizen');
+  await page.getByRole('heading',{name:'Citizen portal',exact:true}).waitFor();
   assert.equal(await page.getByRole('link',{name:'Officer workspace'}).count(),0);
   assert.equal(await page.getByRole('heading',{name:'Citizen portal',exact:true}).count(),1);
   assert.equal(await page.getByRole('button',{name:'Sign out',exact:true}).count(),1);
