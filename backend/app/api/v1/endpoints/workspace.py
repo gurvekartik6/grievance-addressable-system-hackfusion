@@ -1,4 +1,5 @@
 """Read-only workspace projections; never return internal notes or notification payloads."""
+from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import select, or_, and_, false, func
 from sqlalchemy.orm import aliased
