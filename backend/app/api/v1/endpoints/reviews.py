@@ -38,3 +38,17 @@ async def resume(review_id:UUID,data:Version,actor=Depends(principal),db=Depends
 @router.post('/officer/grievances/{grievance_id}/prepare-review')
 async def prepare(grievance_id:UUID,data:Version,actor=Depends(principal),db=Depends(get_db_session)):
     return await governance.prepare_review(db,grievance_id,data.expected_grievance_version,actor)
+
+
+@router.post('/officer/grievances/{grievance_id}/retry-enrichment')
+async def retry_enrichment(grievance_id:UUID,data:Version,actor=Depends(principal),db=Depends(get_db_session)):
+    from fastapi import HTTPException
+    from backend.app.models.registry import OutboxEvent
+    async with db.begin():
+        g,c,d=await governance.context(db,grievance_id)
+        governance.authorize(actor,d,bool(g.is_sensitive or g.identity_hidden or c.sensitive or c.identity_hiding))
+        if g.status!='enrichment_delayed' or g.version!=data.expected_grievance_version:
+            raise HTTPException(409,'Case state or version conflict')
+        p=await governance.active_policy(db,c.id)
+        governance.transition(db,g,'enrichment_pending',actor,p,'grievance.submitted')
+        return {'status':g.status,'version':g.version}

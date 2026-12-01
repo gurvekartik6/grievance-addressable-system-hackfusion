@@ -1,0 +1,16 @@
+'use client';
+import {useState} from 'react';
+import {tr} from '../lib/i18n';
+type Edge={source:string;target:string;count:number};
+export function KnowledgeGraph({edges,lang}:{edges:Edge[];lang:string}){
+ const [selected,S]=useState('');
+ const nodes=[...new Set(edges.flatMap(e=>[e.source,e.target]))].sort();
+ const visible=edges.filter(e=>!selected||e.source===selected||e.target===selected).slice(0,12);
+ return <section><p>{tr(lang,'Synthetic historical relationships; not verified causation.')}</p><label>{tr(lang,'Select graph node')}<select aria-label={tr(lang,'Select graph node')} value={selected} onChange={e=>S(e.target.value)}><option value="">{tr(lang,'All nodes')}</option>{nodes.map(n=><option key={n} value={n}>{n}</option>)}</select></label><div className="graph-edges">{visible.map((e,i)=><div key={i} className="graph-edge"><button onClick={()=>S(e.source)}>{e.source}</button><span>→ {e.count} →</span><button onClick={()=>S(e.target)}>{e.target}</button></div>)}</div><p>{tr(lang,'Showing relationships')}: {visible.length} / {edges.length}</p></section>
+}
+type Scenario={capacity_per_day:number;queue_clear_days:number|null;initial_queue_service_days:number;scenario_sla_risk:boolean;sensitivity:{staff:number;capacity:number;net:number}[];limitations:string[]};
+export function SimulationResult({value,lang}:{value:unknown;lang:string}){
+ const d=value as Scenario;
+ if(!d||typeof d.capacity_per_day!=='number')return <p>{tr(lang,'No scenario result.')}</p>;
+ return <section><div className="metric-grid"><article><strong>{d.capacity_per_day}</strong><span>{tr(lang,'Daily capacity')}</span></article><article><strong>{d.queue_clear_days??'—'}</strong><span>{tr(lang,'Queue clearance days')}</span></article><article><strong>{d.initial_queue_service_days}</strong><span>{tr(lang,'Initial queue service days')}</span></article></div><p>{tr(lang,d.scenario_sla_risk?'Scenario at risk':'Scenario on track')}</p><h3>{tr(lang,'Staffing sensitivity')}</h3><div className="table-scroll"><table><thead><tr><th>{tr(lang,'Staff')}</th><th>{tr(lang,'Daily capacity')}</th><th>{tr(lang,'Net daily clearance')}</th></tr></thead><tbody>{d.sensitivity?.map(s=><tr key={s.staff}><td>{s.staff}</td><td>{s.capacity}</td><td>{s.net}</td></tr>)}</tbody></table></div><ul>{d.limitations?.map(l=><li key={l}>{tr(lang,l)}</li>)}</ul></section>
+}

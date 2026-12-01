@@ -5,17 +5,15 @@ from uuid import uuid4
 from sqlalchemy import select
 from backend.app.models.registry import (Grievance, GrievanceStatusHistory, AuditLog, WorkflowExecution, WorkflowStep)
 from backend.app.services.governance import context, active_policy
-from backend.app.agents.workflow import build_graph
+from backend.app.agents.workflow import build_intake_graph
 from backend.app.agents.tracing import trace_step
 from scripts.data_validation.loader import load_all_datasets
 
 def assess(state):
-    from langgraph.checkpoint.memory import MemorySaver
-    with trace_step('classification'):
-        graph=build_graph(load_all_datasets(),MemorySaver())
-        result=graph.invoke(state,{'configurable':{'thread_id':str(uuid4())}})
+    graph=build_intake_graph(load_all_datasets())
+    result=graph.invoke(state)
     return {'outcome':result['outcome'],'evidence':result.get('evidence',[]),
-            'warning':result.get('warning'),'execution_authorized':False}
+            'warning':result.get('warning'),'sla':result.get('sla'),'missing_fields':result.get('missing_fields',[]),'stages':result.get('stages',[]),'execution_authorized':False}
 
 def move(db,g,target,policy):
     old=g.status
@@ -41,7 +39,7 @@ async def enrich(db,event):
     await db.flush()
     state={'category_id':c.source_category_id or '', 'description':g.description,
            'locality':g.locality_code or '', 'sensitive':bool(g.is_sensitive or c.sensitive),
-           'identity_hidden':bool(g.identity_hidden or c.identity_hiding),'policy_rules':p.rules}
+           'identity_hidden':bool(g.identity_hidden or c.identity_hiding),'policy_rules':p.rules,'due_at':g.due_at.isoformat() if g.due_at else ''}
     try:
         result=await asyncio.to_thread(assess,state)
         if result['outcome'] not in ('human_review_required','clarification_required'):
@@ -54,6 +52,9 @@ async def enrich(db,event):
     else:
         workflow.status='completed'
         move(db,g,'triage',p)
+    stages=result.pop('stages',[])
+    for stage in stages:
+        db.add(WorkflowStep(workflow_execution_id=workflow.id,step_key=stage['key'],step_type='langgraph',status=stage['status'],attempt_count=1,started_at=datetime.fromisoformat(stage['started_at']),completed_at=datetime.fromisoformat(stage['completed_at'])))
     workflow.checkpoint={**result,'version':g.version,'policy_id':str(p.id),'policy_version':p.version}
     workflow.completed_at=datetime.now(timezone.utc)
     db.add(WorkflowStep(workflow_execution_id=workflow.id,step_key='advisory',

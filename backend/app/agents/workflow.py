@@ -66,3 +66,70 @@ def build_reference_graph(checkpointer):
     graph=StateGraph(ReferenceState)
     graph.add_node('review',pause); graph.add_edge(START,'review'); graph.add_edge('review',END)
     return graph.compile(checkpointer=checkpointer)
+
+
+def build_intake_graph(datasets):
+    """Deterministic multi-stage local advisory. Atomic outbox replay is the durable recovery boundary."""
+    from datetime import datetime, timezone
+    from backend.app.agents.tracing import trace_step
+    from langgraph.graph import StateGraph, START, END
+    from backend.app.agents.orchestration import risk
+    if validate(datasets):
+        raise ValueError('Invalid source datasets')
+    categories={r['category_id']:r for r in datasets['grievance_category_master.csv']}
+    rows=datasets['mock_grievance_history.csv']
+    class IntakeState(State, total=False):
+        due_at: str
+        protected: bool
+        missing_fields: list[str]
+        sla: str
+        stages: list[dict]
+        verified_count: int
+
+    def stage(name, action):
+        def execute(s):
+            started=datetime.now(timezone.utc).isoformat()
+            with trace_step(name):
+                result=action(s)
+            return {**result,'stages':[*s.get('stages',[]),{'key':name,'started_at':started,'completed_at':datetime.now(timezone.utc).isoformat(),'status':'completed'}]}
+        return execute
+
+    def classify(s):
+        category=categories.get(s['category_id'])
+        missing=[k for k in ('description','locality') if not s[k].strip()]
+        if not category: missing.append('category')
+        return {'missing_fields':missing,'protected':bool(s['sensitive'] or s['identity_hidden'] or (category and (category['sensitive']=='TRUE' or category['identity_hiding']=='TRUE')))}
+
+    def policy(s):
+        if s['policy_rules']!={'schema_version':1,'require_human_review':True}:
+            return {'outcome':'policy_blocked'}
+        return {'outcome':'clarification_required' if s['missing_fields'] else 'human_review_required'}
+
+    def retrieval(s):
+        if s['protected'] or s['outcome']!='human_review_required':
+            return {'evidence':[]}
+        return {'evidence':[asdict(e) for e in retrieve(s['description'],rows,s['category_id'])]}
+
+    def verification(s):
+        from hashlib import sha256
+        import json
+        allowed={r['grievance_id']:sha256(json.dumps(r,sort_keys=True).encode()).hexdigest() for r in rows if r['category_id']==s['category_id'] and r['data_origin']=='SYNTHETIC_DEMO' and r['sensitive']==r['identity_hiding']=='FALSE'}
+        verified=[e for e in s.get('evidence',[]) if e['source_id'] in allowed and allowed[e['source_id']]==e['content_hash']]
+        return {'evidence':verified,'verified_count':len(verified)}
+
+    def sla(s):
+        due=datetime.fromisoformat(s['due_at']) if s.get('due_at') else None
+        return {'sla':risk(due,datetime.now(timezone.utc))}
+
+    def recommend(s):
+        return {'warning':'Protected case; retrieval suppressed' if s['protected'] else 'Synthetic historical evidence only; not proof of current conditions' if s.get('evidence') else 'Insufficient data'}
+
+    graph=StateGraph(IntakeState)
+    stages=[('classification',classify),('policy',policy),('retrieval',retrieval),('verification',verification),('risk',sla),('recommendation',recommend)]
+    previous=START
+    for name,action in stages:
+        graph.add_node(name,stage(name,action))
+        graph.add_edge(previous,name)
+        previous=name
+    graph.add_edge(previous,END)
+    return graph.compile()

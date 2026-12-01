@@ -63,7 +63,56 @@ def department_scope(actor, capability, column):
     return True if actor.allows(capability) else column.in_([scope for code,scope in actor.grants if code==capability and scope is not None])
 
 @router.get('/workspace/grievances')
-async def staff_grievances(mode: str=Query(...,pattern='^(officer|department)$'),offset:int=Query(0,ge=0),limit:int=Query(50,ge=1,le=100),actor=Depends(principal),db=Depends(get_db_session)):
+async def staff_grievances(mode: str=Query(...,pattern='^(officer|department)=Depends(principal),db=Depends(get_db_session)):
+    capability='review:decide' if mode=='officer' else 'execution:write'
+    if not actor.user_id or not any(code==capability for code,_ in actor.grants):
+        raise HTTPException(403,'Forbidden')
+    dept=GrievanceCategory.responsible_department_id
+    states=('submitted','enrichment_pending','enrichment_delayed','triage','reopened','human_review','resolution_proposed','disputed') if mode=='officer' else ('assignment_pending','assigned','in_progress','awaiting_dependency')
+    q=select(Grievance,Department.name,Department.id).join(GrievanceCategory,Grievance.category_id==GrievanceCategory.id).join(Department,dept==Department.id).where(Grievance.status.in_(states),department_scope(actor,capability,dept),or_(and_(Grievance.is_sensitive.is_(False),Grievance.identity_hidden.is_(False),GrievanceCategory.sensitive.is_(False),GrievanceCategory.identity_hiding.is_(False)),department_scope(actor,'review:sensitive',dept))) 
+    if isinstance(search,str) and search.strip():
+        term='%'+search.strip().replace('%','\\%').replace('_','\\_')+'%'
+        q=q.where(or_(Grievance.public_reference.ilike(term),Department.name.ilike(term)))
+    if isinstance(state,str) and state:
+        q=q.where(Grievance.status==state)
+    q=q.order_by(Grievance.created_at.desc(),Grievance.id).offset(offset).limit(limit)
+    return [{'id':str(g.id),'reference':g.public_reference,'status':g.status,'version':g.version,'department_id':str(did),'department_name':name} for g,name,did in (await db.execute(q)).all()]
+
+@router.get('/workspace/department-options')
+async def department_options(actor=Depends(principal),db=Depends(get_db_session)):
+    if not actor.user_id or not capabilities(actor)['department']:
+        raise HTTPException(403,'Forbidden')
+    rows=(await db.scalars(select(Department).where(Department.is_active.is_(True),department_scope(actor,'execution:write',Department.id)).order_by(Department.name))).all()
+    return [{'id':str(d.id),'name':d.name} for d in rows]
+
+
+from uuid import UUID
+from backend.app.services.governance import context
+from backend.app.services.execution import authorize
+
+@router.get('/workspace/grievances/{gid}/assignee-options')
+async def assignee_options(gid:UUID,actor=Depends(principal),db=Depends(get_db_session)):
+    async with db.begin():
+        g,c,d=await context(db,gid)
+        authorize(actor,d,g,c)
+        eligible=select(UserRole.user_id).join(RolePermission,RolePermission.role_id==UserRole.role_id).join(Permission,Permission.id==RolePermission.permission_id).where(Permission.code=='execution:write',or_(UserRole.scope_department_id.is_(None),UserRole.scope_department_id==d))
+        q=select(User).where(User.id.in_(eligible),User.is_active.is_(True),User.is_service_account.is_(False))
+        if g.is_sensitive or g.identity_hidden or c.sensitive or c.identity_hiding:
+            sensitive=select(UserRole.user_id).join(RolePermission,RolePermission.role_id==UserRole.role_id).join(Permission,Permission.id==RolePermission.permission_id).where(Permission.code=='review:sensitive',or_(UserRole.scope_department_id.is_(None),UserRole.scope_department_id==d))
+            q=q.where(User.id.in_(sensitive))
+        rows=(await db.scalars(q.order_by(User.display_name,User.id).limit(100))).all()
+        return [{'id':str(u.id),'name':u.display_name} for u in rows]
+
+@router.get('/workspace/grievances/{gid}/department-detail')
+async def department_detail(gid:UUID,actor=Depends(principal),db=Depends(get_db_session)):
+    async with db.begin():
+        g,c,d=await context(db,gid)
+        authorize(actor,d,g,c)
+        assignment=await db.scalar(select(Assignment).where(Assignment.grievance_id==gid,Assignment.department_id==d,Assignment.status=='assigned').order_by(Assignment.assigned_at.desc()).limit(1))
+        counts=dict((await db.execute(select(WorkOrder.status,func.count()).where(WorkOrder.grievance_id==gid).group_by(WorkOrder.status))).all())
+        total=sum(counts.values())
+        return {'reference':g.public_reference,'description':g.description,'category':c.name,'locality':g.locality_code,'status':g.status,'version':g.version,'due_at':g.due_at,'primary_department_id':str(d),'assignment':{'designated':bool(assignment.assignee_user_id),'acknowledged':bool(assignment.accepted_at),'assigned_to_me':assignment.assignee_user_id==actor.user_id} if assignment else None,'work_order_total':total,'work_order_completed':counts.get('completed',0)}
+),offset:int=Query(0,ge=0),limit:int=Query(50,ge=1,le=100),search:str|None=Query(None,max_length=100),state:str|None=Query(None,max_length=50),actor=Depends(principal),db=Depends(get_db_session)):
     capability='review:decide' if mode=='officer' else 'execution:write'
     if not actor.user_id or not any(code==capability for code,_ in actor.grants):
         raise HTTPException(403,'Forbidden')

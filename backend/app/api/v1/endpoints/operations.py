@@ -1,10 +1,12 @@
 """Authorized aggregate operational health, governance and stage-duration projections."""
 from datetime import datetime, timezone, timedelta
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
+from uuid import UUID
+import os
 from sqlalchemy import select, func, and_
 from backend.app.core.auth import principal
 from backend.app.infrastructure.database.session import get_db_session
-from backend.app.models.registry import (Grievance, GrievanceCategory, GrievanceStatusHistory, WorkflowExecution, OutboxEvent, SLARecord, PolicyVersion, AuditLog, WorkOrder)
+from backend.app.models.registry import (Grievance, GrievanceCategory, GrievanceStatusHistory, WorkflowExecution, OutboxEvent, SLARecord, PolicyVersion, AuditLog, WorkOrder, Department)
 
 router=APIRouter()
 
@@ -13,14 +15,17 @@ def authorize(actor):
         raise HTTPException(403,'Administrator permission required')
 
 @router.get('/admin/operations')
-async def operations(actor=Depends(principal),db=Depends(get_db_session)):
+async def operations(actor=Depends(principal),db=Depends(get_db_session),department_id:UUID|None=None,days:int=Query(30,ge=1,le=365)):
     authorize(actor)
     now=datetime.now(timezone.utc)
-    since=now-timedelta(days=30)
+    # Direct calls in tests may use the FastAPI default descriptor.
+    since=now-timedelta(days=days if isinstance(days,int) else 30)
     # Exclude protected records from civic analytics. No complaint content or identities.
     eligible=select(Grievance.id).join(GrievanceCategory,Grievance.category_id==GrievanceCategory.id).where(
         Grievance.is_sensitive.is_(False),Grievance.identity_hidden.is_(False),
         GrievanceCategory.sensitive.is_(False),GrievanceCategory.identity_hiding.is_(False))
+    if department_id:
+        eligible=eligible.where(GrievanceCategory.responsible_department_id==department_id)
     statuses=(await db.execute(select(Grievance.status,func.count()).where(Grievance.id.in_(eligible)).group_by(Grievance.status))).all()
     slas=(await db.execute(select(SLARecord.status,func.count()).where(SLARecord.grievance_id.in_(eligible)).group_by(SLARecord.status))).all()
     orders=(await db.execute(select(WorkOrder.status,func.count()).where(WorkOrder.grievance_id.in_(eligible)).group_by(WorkOrder.status))).all()
@@ -39,7 +44,8 @@ async def operations(actor=Depends(principal),db=Depends(get_db_session)):
     events=(await db.execute(select(OutboxEvent.status,func.count()).group_by(OutboxEvent.status))).all()
     policies=(await db.scalars(select(PolicyVersion).order_by(PolicyVersion.policy_key,PolicyVersion.version).limit(200))).all()
     audit=(await db.execute(select(AuditLog.action,func.count()).where(AuditLog.created_at>=since).group_by(AuditLog.action))).all()
-    return {'period_start':since,'period_end':now,'minimum_sample':5,
+    department_rows=(await db.execute(select(Department.name,Grievance.status,func.count()).join(GrievanceCategory,GrievanceCategory.responsible_department_id==Department.id).join(Grievance,Grievance.category_id==GrievanceCategory.id).where(Grievance.id.in_(eligible)).group_by(Department.name,Grievance.status))).all()
+    return {'department_workload':[{'department':name,'status':status,'count':int(n) if n>=5 else None} for name,status,n in department_rows],'period_start':since,'period_end':now,'minimum_sample':5,
         'grievance_statuses':counts(statuses),'sla_statuses':counts(slas),'work_orders':counts(orders),
         'stage_durations':[{'stage':stage,'completed_intervals':int(n) if n>=5 else None,
             'mean_hours':round(float(hours),2) if n>=5 else None} for stage,n,hours in stages],
@@ -48,3 +54,16 @@ async def operations(actor=Depends(principal),db=Depends(get_db_session)):
             'effective_until':p.effective_until,'requires_human_review':p.rules.get('require_human_review') is True} for p in policies],
         'audit_activity':counts(audit),
         'limitations':['Operational data; protected cases excluded from civic metrics.','Null means fewer than five observations.','Stage durations use completed intervals only; open cases are not timed here.','These indicators do not establish individual misconduct.']}
+
+
+@router.get('/admin/service-health')
+async def service_health(actor=Depends(principal),db=Depends(get_db_session)):
+    authorize(actor)
+    from scripts import execution_worker
+    now=datetime.now(timezone.utc)
+    oldest=await db.scalar(select(func.min(OutboxEvent.available_at)).where(OutboxEvent.status=='pending',OutboxEvent.available_at<=now))
+    ready=execution_worker.last_success
+    return {'gemini_configured':bool(os.getenv('GEMINI_API_KEY')),
+        'langfuse_configured':os.getenv('LANGFUSE_ENABLED')=='1' and bool(os.getenv('LANGFUSE_PUBLIC_KEY') and os.getenv('LANGFUSE_SECRET_KEY')),
+        'worker_status':'recent_activity' if ready and (now-ready).total_seconds()<30 else 'unconfirmed',
+        'worker_last_success':ready,'worker_last_error':execution_worker.last_error,'oldest_due_event':oldest}
