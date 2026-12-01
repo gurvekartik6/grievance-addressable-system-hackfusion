@@ -63,7 +63,7 @@ def department_scope(actor, capability, column):
     return True if actor.allows(capability) else column.in_([scope for code,scope in actor.grants if code==capability and scope is not None])
 
 @router.get('/workspace/grievances')
-async def staff_grievances(mode: str=Query(...,pattern='^(officer|department)=Depends(principal),db=Depends(get_db_session)):
+async def staff_grievances(mode: str=Query(...,pattern='^(officer|department)$'),offset:int=Query(0,ge=0),limit:int=Query(50,ge=1,le=100),search:str|None=Query(None,max_length=100),state:str|None=Query(None,max_length=50),actor=Depends(principal),db=Depends(get_db_session)):
     capability='review:decide' if mode=='officer' else 'execution:write'
     if not actor.user_id or not any(code==capability for code,_ in actor.grants):
         raise HTTPException(403,'Forbidden')
