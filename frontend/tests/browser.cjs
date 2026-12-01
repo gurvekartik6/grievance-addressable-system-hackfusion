@@ -7,11 +7,16 @@ const assert = require('node:assert/strict');
   await page.goto('http://127.0.0.1:3000/');
   await page.getByRole('heading',{name:'Public grievance services'}).waitFor();
   assert.equal(await page.getByRole('button',{name:'Sign out'}).count(),0);
-  await page.getByRole('heading',{name:'One conversation. Coordinated action.'}).waitFor();
-  await page.locator('.m13-node').filter({hasText:'policy'}).click();
-  await page.getByText('Check policy and protected-case constraints',{exact:true}).waitFor();
+  await page.getByRole('heading',{name:'Your concerns. Our shared responsibility.'}).waitFor();
+  await page.getByRole('heading',{name:'Quick services'}).waitFor();
+  assert.equal(await page.locator('.m13-node').count(),0);
+  assert.equal(await page.locator('.demo-strip').count(),0);
   await page.getByRole('combobox',{name:'Language'}).selectOption('mr');
   await page.getByRole('heading',{name:'सार्वजनिक तक्रार सेवा',exact:true}).waitFor();
+  await page.getByRole('heading',{name:'जलद सेवा',exact:true}).waitFor();
+  await page.getByRole('combobox',{name:'भाषा'}).selectOption('hi');
+  await page.getByRole('heading',{name:'त्वरित सेवाएँ',exact:true}).waitFor();
+  await page.getByRole('combobox',{name:'भाषा'}).selectOption('mr');
   await page.goto('http://127.0.0.1:3000/faq');
   await page.getByRole('heading',{name:'वारंवार विचारले जाणारे प्रश्न',exact:true}).waitFor();
   await page.getByRole('combobox',{name:'भाषा'}).selectOption('en');
@@ -62,13 +67,11 @@ const assert = require('node:assert/strict');
   assert.equal(await page.getByRole('link',{name:'Officer workspace'}).count(),0);
 
   await page.getByRole('button',{name:'Register',exact:true}).click();
-  await page.getByRole('button',{name:'Load categories'}).waitFor();
   await page.getByRole('option',{name:'TEST · Synthetic category'}).waitFor({state:'attached'});
   await page.getByLabel('Profile name',{exact:true}).fill('Demo Citizen');
-  await page.getByLabel('Your issue message',{exact:true}).fill('Synthetic road concern');
-  await page.getByRole('button',{name:'Send to assistant'}).click();
-  await page.getByLabel('Your locality message',{exact:true}).fill('Demo locality');
-  await page.getByRole('button',{name:'Send to assistant'}).click();
+  await page.getByLabel('Description',{exact:true}).fill('Synthetic road concern');
+  await page.getByLabel('Locality',{exact:true}).fill('Demo locality');
+  await page.getByRole('button',{name:'Suggest category',exact:true}).click();
   await page.getByRole('button',{name:/Synthetic category.*Synthetic department/}).click();
   assert.equal(await page.getByLabel('Description',{exact:true}).inputValue(),'Synthetic road concern');
   assert.equal(await page.getByLabel('Locality',{exact:true}).inputValue(),'Demo locality');
@@ -138,7 +141,7 @@ const assert = require('node:assert/strict');
     await staffPage.getByRole('heading',{name:heading,exact:true}).waitFor();
     await staffPage.getByRole('button',{name:menu,exact:true}).click();
     if(portal==='admin'){await staffPage.getByRole('heading',{name:'Live operational intelligence'}).waitFor();await staffPage.getByRole('button',{name:'Invitations',exact:true}).click();await staffPage.getByRole('button',{name:'Generate invitation'}).click();await staffPage.getByLabel('Generated invitation code').waitFor();assert.equal(await staffPage.getByLabel('Generated invitation code').inputValue(),'synthetic-generated-invitation-123');await staffPage.getByRole('button',{name:'Hide code'}).click();assert.equal(await staffPage.getByLabel('Generated invitation code').count(),0);}
-    if(portal!=='admin'){await staffPage.getByRole('button',{name:'Queue',exact:true}).click();await staffPage.getByText('TEST-STAFF-001',{exact:true}).waitFor();await staffPage.getByLabel('Search cases').fill('not-a-case');await staffPage.getByText('No matching cases.',{exact:true}).waitFor();await staffPage.getByLabel('Search cases').fill('TEST-STAFF');await staffPage.getByRole('button',{name:'Open case',exact:true}).click();if(portal==='department'){await staffPage.getByRole('button',{name:'Confirm assignment',exact:true}).waitFor();await staffPage.getByRole('heading',{name:'Recommended next actions'}).waitFor();await staffPage.getByText('Confirm approved assignment',{exact:true}).waitFor();assert.equal(await staffPage.getByRole('button',{name:'Create work order',exact:true}).isDisabled(),true)}else{await staffPage.getByRole('button',{name:'Open human assignment review',exact:true}).waitFor();await staffPage.getByRole('button',{name:'Intelligence',exact:true}).click();await staffPage.getByRole('button',{name:'Load advisory intelligence',exact:true}).click();await staffPage.getByRole('heading',{name:'Recorded workflow execution',exact:true}).waitFor();await staffPage.getByText('Synthetic complaint',{exact:true}).waitFor();await staffPage.getByLabel('Synthetic example',{exact:true}).selectOption('SYN-1');assert.equal(await staffPage.getByRole('button',{name:'Run Gemini assessment'}).isDisabled(),true);await staffPage.getByLabel('I agree to send the selected synthetic example to Gemini.').check();await staffPage.getByRole('button',{name:'Run Gemini assessment'}).click();await staffPage.getByRole('heading',{name:'Gemini assessment returned'}).waitFor();await staffPage.getByRole('button',{name:'Open case lifecycle',exact:true}).click();await staffPage.getByRole('button',{name:'Open human assignment review',exact:true}).waitFor()}}
+    if(portal!=='admin'){await staffPage.getByRole('button',{name:'Queue',exact:true}).click();await staffPage.getByText('TEST-STAFF-001',{exact:true}).waitFor();await staffPage.getByLabel('Search cases').fill('not-a-case');await staffPage.getByText('No matching cases.',{exact:true}).waitFor();await staffPage.getByLabel('Search cases').fill('TEST-STAFF');await staffPage.getByRole('button',{name:'Open case',exact:true}).click();if(portal==='department'){await staffPage.getByRole('button',{name:'Confirm assignment',exact:true}).waitFor();await staffPage.getByRole('heading',{name:'Recommended next actions'}).waitFor();await staffPage.getByText('Confirm approved assignment',{exact:true}).waitFor();assert.equal(await staffPage.getByRole('button',{name:'Create work order',exact:true}).isDisabled(),true)}else{await staffPage.getByRole('button',{name:'Open human assignment review',exact:true}).waitFor();await staffPage.getByRole('button',{name:'Intelligence',exact:true}).click();await staffPage.getByRole('button',{name:'Load advisory intelligence',exact:true}).click();await staffPage.getByText('Recorded workflow execution',{exact:true}).click();await staffPage.getByText('Synthetic complaint',{exact:true}).waitFor();await staffPage.getByText('External AI · Synthetic data only',{exact:true}).click();await staffPage.getByLabel('Synthetic example',{exact:true}).selectOption('SYN-1');assert.equal(await staffPage.getByRole('button',{name:'Run Gemini assessment'}).isDisabled(),true);await staffPage.getByLabel('I agree to send the selected synthetic example to Gemini.').check();await staffPage.getByRole('button',{name:'Run Gemini assessment'}).click();await staffPage.getByRole('heading',{name:'Gemini assessment returned'}).waitFor();await staffPage.getByRole('button',{name:'Open case lifecycle',exact:true}).click();await staffPage.getByRole('button',{name:'Open human assignment review',exact:true}).waitFor()}}
     assert.equal(await staffPage.getByRole('link',{name:'Citizen portal'}).count(),0);
    }finally{await context.close()}
   }
