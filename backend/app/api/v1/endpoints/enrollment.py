@@ -12,7 +12,7 @@ from sqlalchemy.dialects.postgresql import insert
 from backend.app.core.config import settings
 from backend.app.core.auth import principal
 from backend.app.infrastructure.database.session import get_db_session
-from backend.app.models.registry import IdempotencyRecord, Role, RolePermission, Permission, UserRole, User, Citizen, AuditLog, OfficerProfile, Department, DepartmentMembership
+from backend.app.models.registry import IdempotencyRecord, Role, RolePermission, Permission, UserRole, User, Citizen, AuditLog, OfficerProfile, Department, DepartmentMembership, Assignment, HumanReview, Grievance, GrievanceCategory
 
 router = APIRouter()
 GRANTS = {
@@ -228,6 +228,12 @@ async def update_staff(user_id:UUID,data:StaffUpdate,actor=Depends(principal),db
             department=await db.get(Department,department_id)
             if not department or not department.is_active:
                 raise HTTPException(422,'Active department required')
+        # A scope change cannot strand a designated officer or an assigned pending reviewer.
+        active_assignments=(await db.scalars(select(Assignment).where(Assignment.assignee_user_id==user_id,Assignment.status=='assigned'))).all()
+        review_departments=(await db.scalars(select(GrievanceCategory.responsible_department_id).select_from(HumanReview).join(Grievance,Grievance.id==HumanReview.subject_id).join(GrievanceCategory,GrievanceCategory.id==Grievance.category_id).where(HumanReview.subject_type=='grievance',HumanReview.assigned_reviewer_id==user_id,HumanReview.status=='pending'))).all()
+        required={a.department_id for a in active_assignments}|set(review_departments)
+        if required and (not data.active or (requested and not required.issubset(set(requested)))):
+            raise HTTPException(409,'Reassign active work or pending reviews before changing staff access')
         before={'active':user.is_active,'department_ids':[str(grant.scope_department_id) for grant,_ in grants if grant.scope_department_id]}
         user.is_active=data.active
         for grant,_ in grants: await db.delete(grant)

@@ -2,7 +2,7 @@
 from datetime import datetime, timezone, timedelta
 from uuid import uuid4
 from fastapi import HTTPException
-from sqlalchemy import select, or_
+from sqlalchemy import select, or_, func
 from backend.app.models.registry import (Assignment, WorkOrder, WorkOrderDependency, Department, GrievanceCategory, GrievanceDepartment, HumanReview, AuditLog, OutboxEvent, SLARecord, Grievance, Notification)
 from backend.app.services.governance import context, active_policy, snapshot_matches, transition
 from backend.app.domain.policy import evaluate
@@ -107,6 +107,9 @@ async def update_order(db,gid,oid,data,actor):
         authorize(actor,o.department_id,g,c)
         if g.status not in ('assigned','in_progress') or o.version!=data.version: deny()
         p=await approved(db,g,c,d)
+        assignment=await db.scalar(select(Assignment).where(Assignment.grievance_id==gid,Assignment.department_id==d,Assignment.status=='assigned'))
+        if not assignment: deny('Assignment unavailable')
+        if assignment.assignee_user_id is not None and assignment.accepted_at is None: deny('Officer acknowledgement required')
         if (o.status,data.status) not in {('created','in_progress'),('in_progress','completed')}: deny('Invalid order transition')
         pending=await db.scalar(select(WorkOrder.id).join(WorkOrderDependency,WorkOrderDependency.depends_on_work_order_id==WorkOrder.id).where(WorkOrderDependency.work_order_id==oid,WorkOrder.status!='completed').limit(1))
         if pending: deny('Mandatory dependency incomplete')
@@ -198,10 +201,14 @@ async def designate(db,gid,data,actor,reassign=False):
             deny('Assignment unavailable or invalid reassignment')
         if not data.reason.strip(): deny('Assignment reason required')
         previous=a.assignee_user_id
-        user=await db.get(User,data.assignee_user_id)
+        user=await db.scalar(select(User).where(User.id==data.assignee_user_id).with_for_update())
         if not user or not user.is_active or user.is_service_account: deny('Assignee unavailable')
         grants=(await db.execute(select(Permission.code,UserRole.scope_department_id).select_from(UserRole).join(RolePermission,RolePermission.role_id==UserRole.role_id).join(Permission,Permission.id==RolePermission.permission_id).where(UserRole.user_id==user.id))).all()
         authorize(Principal(frozenset(tuple(row) for row in grants),user.id),d,g,c)
+        from backend.app.models.registry import OfficerProfile
+        profile=await db.scalar(select(OfficerProfile).where(OfficerProfile.user_id==user.id))
+        workload=await db.scalar(select(func.count()).select_from(Assignment).where(Assignment.assignee_user_id==user.id,Assignment.status=='assigned'))
+        if not profile or not profile.is_available or workload>=profile.max_active_workload: deny('Assignee unavailable or workload capacity reached')
         a.assignee_user_id=user.id
         a.accepted_at=None
         a.assignment_reason=data.reason

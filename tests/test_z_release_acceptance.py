@@ -75,13 +75,13 @@ def test_signed_identity_multi_role_grievance_lifecycle(monkeypatch):
                     access=await call(role,"GET","/workspace/access")
                     assert access[portal] and not access["citizen"] and not access["admin"]
                     await call("outsider","POST","/workspace/enroll",{"portal":portal,"display_name":"Synthetic replay","invitation":invite["invitation"]},403)
-                await call("citizen","PUT","/citizen/profile",{"full_name":"Synthetic citizen","preferred_language":"en"})
+                await call("citizen","PUT","/citizen/profile",{"full_name":"Synthetic citizen","preferred_language":"gu"})
                 fields={"description":"Synthetic road issue","locality_reference":"Demo locality","category_candidate":str(c)}
                 guidance=await call("citizen","POST","/citizen/intake-assistance",fields)
                 assert guidance["submission_authorized"] is False and guidance["external_processing"] is False
                 assert guidance["next_prompt"]=="Review your details and save the draft."
                 await call("reviewer","POST","/citizen/intake-assistance",fields,403)
-                draft=await call("citizen","POST","/citizen/drafts",{"language":"en","input_mode":"text","draft_fields":fields},201)
+                draft=await call("citizen","POST","/citizen/drafts",{"language":"gu","input_mode":"text","draft_fields":fields},201)
                 path="/citizen/drafts/"+draft["draft_id"]
                 await call("outsider","GET",path,status=404)
                 confirm={"expected_draft_version":draft["version"],"citizen_confirmed":True,"confirmed_fields":fields}
@@ -158,6 +158,8 @@ def test_signed_identity_multi_role_grievance_lifecycle(monkeypatch):
                 await call("primary","GET","/workspace/access",status=403)
                 async with AsyncSessionFactory() as db:
                     assert (await db.get(Grievance,gid)).status=="closed"
+                    from backend.app.models.registry import Assignment
+                    assert not await db.scalar(select(Assignment.id).where(Assignment.grievance_id==gid,Assignment.status=="assigned"))
                     assert await db.scalar(select(WorkflowExecution.id).where(WorkflowExecution.subject_id==gid))
                     assert await db.scalar(select(AuditLog.id).where(AuditLog.subject_id==gid,AuditLog.action=="lifecycle.closed"))
         finally:

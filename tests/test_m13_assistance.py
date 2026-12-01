@@ -13,3 +13,9 @@ def test_plan_gates():
     assert plan_steps('assigned',True,False,0,0,False)==['Obtain officer acknowledgement']
     assert 'Complete departmental support' in plan_steps('in_progress',True,True,1,1,True)
     assert plan_steps('closed',True,True,2,2,False)==[]
+
+def test_regional_and_complete_category_ranking():
+    assert rank_categories('રસ્તા પર ખાડા',{'C001'})==['C001']
+    assert rank_categories('నీరు రావడం లేదు',{'C004'})==['C004']
+    assert rank_categories('confidential medical and pothole',{'C030','C001'})==['C030']
+    assert rank_categories('flooding',{'C027'})==['C027']

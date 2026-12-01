@@ -6,3 +6,5 @@ test('staff and Gemini translations',()=>{for(const key of ['Staff invitations',
 test('public navigation and help are localized',()=>{for(const key of ['Features','Register a grievance','Frequently asked questions','Privacy and safe use','Choose your portal','Track your grievance'])for(const lang of ['hi','mr'])assert.notEqual(tr(lang,key),key)});
 
 test('civic service labels and configured category names are localized',()=>{for(const key of ['Quick services','Suggest category','Your concerns. Our shared responsibility.','Potholes / damaged roads','Water Supply Department','Confidential medical-service access concern','Independent student-developed HackFusion project'])for(const lang of ['hi','mr'])assert.notEqual(tr(lang,key),key)});
+
+test('regional citizen labels and rural-service quote are translated',()=>{for(const lang of ['gu','te'])for(const key of ['Register a grievance','Description','Locality','Confirm registration','Every concern deserves to be heard.','Potholes / damaged roads'])assert.notEqual(tr(lang,key),key)});

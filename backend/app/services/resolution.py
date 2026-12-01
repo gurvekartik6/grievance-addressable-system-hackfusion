@@ -70,6 +70,12 @@ async def operate(db, gid, data, actor, action):
                     conflict()
                 r.resolved_at=datetime.now(timezone.utc)
                 r.evidence={**r.evidence,"approved_by":str(actor.user_id)}
+                # Work is complete when the independent reviewer approves the resolution.
+                assignments=(await db.scalars(select(Assignment).where(Assignment.grievance_id==gid,Assignment.status=='assigned'))).all()
+                for assignment in assignments:
+                    assignment.status='completed'
+                    assignment.completed_at=datetime.now(timezone.utc)
+                    assignment.version+=1
                 target="resolved"
             elif action == "accept":
                 r.citizen_confirmed=True
