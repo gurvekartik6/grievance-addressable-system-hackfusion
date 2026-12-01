@@ -1,0 +1,26 @@
+"""Shared worker heartbeat stored in existing operational records."""
+from datetime import datetime,timezone,timedelta
+from hashlib import sha256
+from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert
+from backend.app.models.registry import IdempotencyRecord
+from backend.app.core.config import settings
+
+_SCOPE='operations:worker'
+_KEY='execution-heartbeat'
+
+async def record_heartbeat(db,success):
+    if settings.environment!='production': return
+    now=datetime.now(timezone.utc)
+    async with db.begin():
+        stmt=insert(IdempotencyRecord).values(scope=_SCOPE,idempotency_key=_KEY,request_hash=sha256(_KEY.encode()).hexdigest(),status='completed',response_snapshot={'observed_at':now.isoformat(),'healthy':success},expires_at=now+timedelta(days=7))
+        stmt=stmt.on_conflict_do_update(index_elements=['scope','idempotency_key'],set_={'response_snapshot':stmt.excluded.response_snapshot,'expires_at':stmt.excluded.expires_at,'updated_at':now})
+        await db.execute(stmt)
+
+async def shared_heartbeat(db):
+    row=await db.scalar(select(IdempotencyRecord).where(IdempotencyRecord.scope==_SCOPE,IdempotencyRecord.idempotency_key==_KEY))
+    if not row: return None
+    data=row.response_snapshot or {}
+    try: at=datetime.fromisoformat(data['observed_at'])
+    except (KeyError,ValueError,TypeError): return None
+    return {'at':at,'healthy':data.get('healthy') is True}

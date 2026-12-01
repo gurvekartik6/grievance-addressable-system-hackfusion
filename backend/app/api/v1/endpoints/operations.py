@@ -45,7 +45,8 @@ async def operations(actor=Depends(principal),db=Depends(get_db_session),departm
     policies=(await db.scalars(select(PolicyVersion).order_by(PolicyVersion.policy_key,PolicyVersion.version).limit(200))).all()
     audit=(await db.execute(select(AuditLog.action,func.count()).where(AuditLog.created_at>=since).group_by(AuditLog.action))).all()
     department_rows=(await db.execute(select(Department.name,Grievance.status,func.count()).join(GrievanceCategory,GrievanceCategory.responsible_department_id==Department.id).join(Grievance,Grievance.category_id==GrievanceCategory.id).where(Grievance.id.in_(eligible)).group_by(Department.name,Grievance.status))).all()
-    return {'department_workload':[{'department':name,'status':status,'count':int(n) if n>=5 else None} for name,status,n in department_rows],'period_start':since,'period_end':now,'minimum_sample':5,
+    sla_rows=(await db.execute(select(Department.name,SLARecord.status,func.count()).select_from(Department).join(GrievanceCategory,GrievanceCategory.responsible_department_id==Department.id).join(Grievance,Grievance.category_id==GrievanceCategory.id).join(SLARecord,SLARecord.grievance_id==Grievance.id).where(Grievance.id.in_(eligible)).group_by(Department.name,SLARecord.status))).all()
+    return {'department_sla':[{'department':name,'status':state,'count':int(n) if n>=5 else None} for name,state,n in sla_rows],'department_workload':[{'department':name,'status':status,'count':int(n) if n>=5 else None} for name,status,n in department_rows],'period_start':since,'period_end':now,'minimum_sample':5,
         'grievance_statuses':counts(statuses),'sla_statuses':counts(slas),'work_orders':counts(orders),
         'stage_durations':[{'stage':stage,'completed_intervals':int(n) if n>=5 else None,
             'mean_hours':round(float(hours),2) if n>=5 else None} for stage,n,hours in stages],
@@ -62,10 +63,14 @@ async def service_health(actor=Depends(principal),db=Depends(get_db_session)):
     from scripts import execution_worker
     now=datetime.now(timezone.utc)
     oldest=await db.scalar(select(func.min(OutboxEvent.available_at)).where(OutboxEvent.status=='pending',OutboxEvent.available_at<=now))
-    ready=execution_worker.last_success
+    from backend.app.services.worker_health import shared_heartbeat
+    heartbeat=await shared_heartbeat(db)
+    ready=heartbeat['at'] if heartbeat and heartbeat['healthy'] else execution_worker.last_success
+    recent=heartbeat and (now-heartbeat['at']).total_seconds()<90
+    status=('recent_activity' if heartbeat['healthy'] else 'recent_error') if recent else ('recent_activity' if ready and (now-ready).total_seconds()<30 else 'unconfirmed')
     return {'gemini_configured':bool(os.getenv('GEMINI_API_KEY')),
         'langfuse_configured':os.getenv('LANGFUSE_ENABLED')=='1' and bool(os.getenv('LANGFUSE_PUBLIC_KEY') and os.getenv('LANGFUSE_SECRET_KEY')),
-        'worker_status':'recent_activity' if ready and (now-ready).total_seconds()<30 else 'unconfirmed',
+        'worker_status':status,
         'worker_last_success':ready,'worker_last_error':execution_worker.last_error,'oldest_due_event':oldest}
 
 

@@ -21,3 +21,5 @@ Use the existing Neon restore window and approved encrypted private backups. Con
 ## Demonstration
 
 Use fictional profiles and grievance descriptions. Administrator issues separate staff invitations; scoped staff activate via their portal. Citizen submits and tracks; reviewer requests clarification or approves; department confirms assignment, designates and acknowledges, completes work orders and adds resolution evidence; independent reviewer approves; citizen accepts or disputes. Administrator reviews operations, history and synthetic simulation. Use a distinct reviewer for dispute resolution. Gemini demonstration requires explicit consent. Do not enter real personal information.
+
+The worker records a shared heartbeat at most once per 30 seconds in existing operational records; the admin dashboard reports recent activity or error, including for a separate worker process. This is a heartbeat, not proof of provider availability.

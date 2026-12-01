@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 last_success=None
 last_error=None
 from backend.app.core.rate_limits import cleanup_quotas
+from backend.app.services.worker_health import record_heartbeat
 from backend.app.infrastructure.database.session import AsyncSessionFactory
 from backend.app.services.execution import monitor_one,HANDLERS
 from backend.app.services.outbox import process_one
@@ -13,6 +14,16 @@ async def run(factory=None, once=False):
     factory=factory or AsyncSessionFactory
     if factory is None: raise RuntimeError('Database not configured')
     last_cleanup=0.0
+    last_heartbeat=0.0
+    async def heartbeat(healthy):
+        nonlocal last_heartbeat
+        current=asyncio.get_running_loop().time()
+        if last_heartbeat and current-last_heartbeat<30: return
+        try:
+            async with factory() as db: await record_heartbeat(db,healthy)
+            last_heartbeat=current
+        except Exception:
+            logging.warning('Worker heartbeat unavailable')
     while True:
         try:
             now=asyncio.get_running_loop().time()
@@ -25,9 +36,11 @@ async def run(factory=None, once=False):
             if once: raise
             last_error=datetime.now(timezone.utc)
             logging.error('Execution worker iteration failed')
+            await heartbeat(False)
             await asyncio.sleep(5)
         else:
             last_success=datetime.now(timezone.utc)
+            await heartbeat(True)
             if once: return
             await asyncio.sleep(0.1 if monitored or processed else 2)
 
