@@ -12,3 +12,5 @@ test('regional citizen labels and rural-service quote are translated',()=>{for(c
 test('regional staff and public guidance translations',()=>{for(const lang of ['gu','te'])for(const key of ['Staff invitations','Generate invitation','Run Gemini assessment','Live operational intelligence','Review status','Work orders','Water Supply Department','Human review queue','How do I register a complaint?','Historical retrieval and execution details are suppressed for protected cases.'])assert.notEqual(tr(lang,key),key)});
 
 test('provider failures have safe localized labels',()=>{for(const lang of ['hi','mr','gu','te'])for(const key of ['quota exceeded','model unavailable','authentication failed','invalid response'])assert.notEqual(tr(lang,key),key)});
+
+test('project-specific support copy is localized',()=>{for(const lang of ['hi','mr','gu','te'])for(const key of ['What is JanSahayak AI?','Portal assistance','Grievance assistance','Civic grievance demonstration platform · Use fictional information only.'])assert.notEqual(tr(lang,key),key)});

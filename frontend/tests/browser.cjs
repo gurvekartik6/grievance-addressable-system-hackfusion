@@ -28,6 +28,8 @@ const assert = require('node:assert/strict');
   for(const [path,heading] of [['features','Platform features'],['how-it-works','How it works'],['about','About JanSahayak AI'],['faq','Frequently asked questions'],['contact','Contact and support'],['track','Track your grievance'],['privacy','Privacy and safe use']]){
    await page.goto('http://127.0.0.1:3000/'+path);
    await page.getByRole('heading',{name:heading,exact:true}).waitFor();
+   assert.equal(await page.locator('a[href*="pgportal.gov.in"]').count(),0);
+   if(path==='contact'){await page.getByRole('heading',{name:'Grievance assistance',exact:true}).waitFor();assert.equal(await page.locator('a[href="/citizen?view=register"]').count(),1);}
   }
   await page.setViewportSize({width:390,height:844});
   await page.goto('http://127.0.0.1:3000/');
