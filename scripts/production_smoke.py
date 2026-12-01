@@ -28,7 +28,8 @@ def main():
     assert headers.get("Access-Control-Allow-Origin") == ORIGIN
     with urlopen(ORIGIN, timeout=60) as response:
         assert response.status == 200
-        assert b"JANSAHAYAK" in response.read(262144)
+        body = response.read(524288).lower()
+        assert b"jansahayak" in body and b"public grievance services" in body, "Expected public homepage not returned"
     print("Production readiness, anonymous authorization, CORS and frontend checks passed")
 
 if __name__ == "__main__":

@@ -99,6 +99,8 @@ const assert = require('node:assert/strict');
       enrolled=true;return route.fulfill({json:{status:'enrolled',portal}});
      }
      if(path.endsWith('/workspace/grievances'))return route.fulfill({json:[{id:'synthetic-case',reference:'TEST-STAFF-001',status:portal==='department'?'assignment_pending':'triage',version:2,department_id:'synthetic-dept',department_name:'Synthetic department'}]});
+     if(path.endsWith('/action-plan'))return route.fulfill({json:{reference:'TEST-STAFF-001',version:2,status:'assignment_pending',sla:'within_sla',steps:['Confirm approved assignment'],total:0,completed:0,support_blocked:false,proposal:null}});
+     if(path.endsWith('/admin/service-health'))return route.fulfill({json:{gemini_configured:true,langfuse_configured:true,worker_status:'recent_activity',worker_last_success:null,worker_last_error:null,oldest_due_event:null}});
      if(path.endsWith('/department-detail'))return route.fulfill({json:{version:2,primary_department_id:'synthetic-dept',reference:'TEST-STAFF-001',status:'assignment_pending'}});
      if(path.endsWith('/lifecycle'))return route.fulfill({json:{status:'triage',version:2}});
      if(path.endsWith('/intelligence/synthetic-examples'))return route.fulfill({json:[{source_id:'SYN-1',category_id:'CAT-1',description:'Fictional water issue'}]});
