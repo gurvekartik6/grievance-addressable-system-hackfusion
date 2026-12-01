@@ -28,7 +28,7 @@ def workflow_metadata(saved, steps):
     """Project recorded metadata, excluding raw inputs, outputs and errors."""
     if saved is None:
         return None
-    return {'type':saved.workflow_type,'status':saved.status,'started_at':saved.started_at,
+    return {'type':saved.workflow_type,'status':saved.status,'error_code':getattr(saved,'last_error_code',None),'started_at':saved.started_at,
             'completed_at':saved.completed_at,'steps':[
                 {'key':step.step_key,'type':step.step_type,'status':step.status,
                  'attempts':step.attempt_count,'started_at':step.started_at,'completed_at':step.completed_at}

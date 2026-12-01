@@ -4,6 +4,8 @@ import os
 import re
 import math
 import urllib.request
+import urllib.error
+import time
 from pydantic import BaseModel, ConfigDict, Field
 
 class Proposal(BaseModel):
@@ -27,11 +29,19 @@ class Gemini:
         if not self.key:
             raise RuntimeError('Gemini key not configured')
         req = urllib.request.Request(f'https://generativelanguage.googleapis.com/v1beta/models/{model}:{method}', data=json.dumps(payload).encode(), headers={'Content-Type':'application/json','x-goog-api-key':self.key})
-        try:
-            with urllib.request.urlopen(req, timeout=30) as response:
-                return json.loads(response.read(2_000_000))
-        except Exception:
-            raise RuntimeError('Gemini request failed') from None
+        for attempt in range(2):
+            try:
+                with urllib.request.urlopen(req, timeout=15) as response:
+                    return json.loads(response.read(2_000_000))
+            except urllib.error.HTTPError as exc:
+                if exc.code not in (429,500,502,503,504) or attempt:
+                    raise RuntimeError('Gemini quota exceeded' if exc.code==429 else 'Gemini request failed') from None
+            except (TimeoutError,urllib.error.URLError):
+                if attempt: raise RuntimeError('Gemini provider unavailable') from None
+            except Exception:
+                raise RuntimeError('Gemini request failed') from None
+            time.sleep(1)
+        raise RuntimeError('Gemini request failed')
 
     def classify(self, text, categories):
         if not 1 <= len(text) <= 4000:

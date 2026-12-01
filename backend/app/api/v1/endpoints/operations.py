@@ -67,3 +67,14 @@ async def service_health(actor=Depends(principal),db=Depends(get_db_session)):
         'langfuse_configured':os.getenv('LANGFUSE_ENABLED')=='1' and bool(os.getenv('LANGFUSE_PUBLIC_KEY') and os.getenv('LANGFUSE_SECRET_KEY')),
         'worker_status':'recent_activity' if ready and (now-ready).total_seconds()<30 else 'unconfirmed',
         'worker_last_success':ready,'worker_last_error':execution_worker.last_error,'oldest_due_event':oldest}
+
+
+@router.get('/admin/operations/failures')
+async def failures(actor=Depends(principal),db=Depends(get_db_session),limit:int=Query(50,ge=1,le=100),offset:int=Query(0,ge=0)):
+    authorize(actor)
+    now=datetime.now(timezone.utc)
+    events=(await db.scalars(select(OutboxEvent).where(OutboxEvent.status.in_(['pending','dead_letter'])).order_by(OutboxEvent.created_at,OutboxEvent.id).offset(offset).limit(limit))).all()
+    workflows=(await db.scalars(select(WorkflowExecution).where(WorkflowExecution.status=='failed').order_by(WorkflowExecution.created_at.desc(),WorkflowExecution.id).offset(offset).limit(limit))).all()
+    # No subject IDs, payloads, checkpoint data or raw exception details.
+    return {'events':[{'type':e.event_type,'status':e.status,'attempts':e.attempt_count,'created_at':e.created_at,'overdue':e.available_at<=now} for e in events],
+        'workflows':[{'type':w.workflow_type,'status':w.status,'error_code':w.last_error_code,'created_at':w.created_at} for w in workflows]}
