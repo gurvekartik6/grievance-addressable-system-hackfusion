@@ -1,0 +1,53 @@
+"""Read-only contextual assistance using existing permissions and policy gates."""
+from datetime import datetime,timezone
+from uuid import UUID
+from fastapi import APIRouter,Depends,HTTPException,Response
+from pydantic import BaseModel,ConfigDict,Field
+from sqlalchemy import select
+from backend.app.core.auth import principal
+from backend.app.infrastructure.database.session import get_db_session
+from backend.app.models.registry import Citizen,Grievance,GrievanceCategory,Department,Assignment,WorkOrder,GrievanceDepartment,WorkflowExecution,WorkflowStep
+from backend.app.agents.assistance import rank_categories,next_citizen_step,plan_steps
+from backend.app.agents.orchestration import risk,workflow_metadata
+from backend.app.services import execution
+router=APIRouter()
+class Intake(BaseModel):
+    model_config=ConfigDict(extra='forbid',str_strip_whitespace=True)
+    description:str=Field(default='',max_length=10000)
+    locality_reference:str=Field(default='',max_length=100)
+    category_candidate:UUID|None=None
+@router.post('/citizen/intake-assistance')
+async def intake(data:Intake,response:Response,actor=Depends(principal),db=Depends(get_db_session)):
+    if not actor.user_id or not actor.allows('citizen:self'): raise HTTPException(403,'Citizen permission required')
+    response.headers['Cache-Control']='no-store'
+    rows=(await db.execute(select(GrievanceCategory,Department.name).join(Department,Department.id==GrievanceCategory.responsible_department_id).where(Department.is_active.is_(True),GrievanceCategory.sla_days.is_not(None)).limit(500))).all()
+    by_code={c.source_category_id or c.code:(c,name) for c,name in rows}
+    candidates=[{'id':str(by_code[code][0].id),'name':by_code[code][0].name,'department':by_code[code][1],'sla_days':by_code[code][0].sla_days,'protected':bool(by_code[code][0].sensitive or by_code[code][0].identity_hiding)} for code in rank_categories(data.description,by_code)]
+    valid=any(c.id==data.category_candidate for c,_ in rows)
+    return {'mode':'local_category_assistance','candidates':candidates,'next_prompt':next_citizen_step(data.description,data.locality_reference,valid),'external_processing':False,'submission_authorized':False}
+@router.get('/citizen/grievances/{gid}/agent-progress')
+async def citizen_progress(gid:UUID,response:Response,actor=Depends(principal),db=Depends(get_db_session)):
+    if not actor.user_id or not actor.allows('citizen:self'): raise HTTPException(404,'Case unavailable')
+    row=(await db.execute(select(Grievance,GrievanceCategory).join(Citizen,Citizen.id==Grievance.citizen_id).join(GrievanceCategory,GrievanceCategory.id==Grievance.category_id).where(Grievance.id==gid,Citizen.user_id==actor.user_id))).first()
+    if not row: raise HTTPException(404,'Case unavailable')
+    g,c=row
+    response.headers['Cache-Control']='no-store'
+    protected=bool(g.is_sensitive or g.identity_hidden or c.sensitive or c.identity_hiding)
+    saved=await db.scalar(select(WorkflowExecution).where(WorkflowExecution.subject_type=='grievance',WorkflowExecution.subject_id==gid,WorkflowExecution.workflow_type=='intake_advisory').order_by(WorkflowExecution.created_at.desc()).limit(1))
+    steps=[] if not saved or protected else (await db.scalars(select(WorkflowStep).where(WorkflowStep.workflow_execution_id==saved.id).order_by(WorkflowStep.started_at,WorkflowStep.id).limit(50))).all()
+    return {'reference':g.public_reference,'status':g.status,'version':g.version,'protected':protected,'sla':risk(g.due_at,datetime.now(timezone.utc)),'workflow_execution':None if protected else workflow_metadata(saved,steps)}
+@router.get('/officer/grievances/{gid}/action-plan')
+async def action_plan(gid:UUID,response:Response,actor=Depends(principal),db=Depends(get_db_session)):
+    async with db.begin():
+        g,c,d=await execution.context(db,gid)
+        execution.authorize(actor,d,g,c)
+        if g.status not in ('assignment_pending','assigned','in_progress','awaiting_dependency'): raise HTTPException(409,'Assignment not ready')
+        await execution.approved(db,g,c,d)
+        a=await db.scalar(select(Assignment).where(Assignment.grievance_id==gid,Assignment.department_id==d,Assignment.status=='assigned').order_by(Assignment.assigned_at.desc()).limit(1))
+        orders=(await db.scalars(select(WorkOrder).where(WorkOrder.grievance_id==gid).limit(100))).all()
+        routes=(await db.scalars(select(GrievanceDepartment).where(GrievanceDepartment.grievance_id==gid,GrievanceDepartment.involvement_type=='supporting'))).all()
+        support=any(route.confirmation_status=='suggested' or (route.confirmation_status=='confirmed' and not any(o.department_id==route.department_id and o.status=='completed' for o in orders)) for route in routes)
+        completed=sum(o.status=='completed' for o in orders)
+        steps=plan_steps(g.status,bool(a and a.assignee_user_id),bool(a and a.accepted_at),len(orders),completed,support)
+        response.headers['Cache-Control']='no-store'
+        return {'reference':g.public_reference,'version':g.version,'status':g.status,'sla':risk(g.due_at,datetime.now(timezone.utc)),'steps':steps,'completed':completed,'total':len(orders),'support_blocked':support,'proposal':{'department_id':str(d),'title':'Inspect and verify reported issue','instructions':'Review the approved grievance, verify the reported conditions using authorized procedures, record findings and provide evidence for independent resolution review.'} if g.status in ('assigned','in_progress') and not orders and not support and a and a.assignee_user_id and a.accepted_at else None,'execution_authorized':False,'mode':'policy_and_state_based'}
