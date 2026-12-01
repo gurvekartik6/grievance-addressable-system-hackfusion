@@ -16,7 +16,11 @@ def setup(monkeypatch):
     db.begin.return_value.__aexit__=AsyncMock(return_value=False)
     db.get=AsyncMock(return_value=NS(user_id=actor.user_id))
     db.scalar=AsyncMock(return_value=None)
-    db.scalars=AsyncMock(return_value=NS(all=lambda:[NS(id=uuid4(),status="completed")]))
+    order=NS(id=uuid4(),status='completed',department_id=uuid4())
+    db.scalars=AsyncMock(return_value=NS(all=lambda:[order]))
+    monkeypatch.setattr(service,'acknowledged_assignment',AsyncMock(return_value=NS(assigned_at=None)))
+    monkeypatch.setattr(service,'cycle_order_filter',lambda a: True)
+    monkeypatch.setattr(service,'unfinished_support',lambda routes,orders:False)
     monkeypatch.setattr(service,"context",AsyncMock(return_value=(g,c,uuid4())))
     monkeypatch.setattr(service,"active_policy",AsyncMock(return_value=p))
     monkeypatch.setattr(service,"evaluate",lambda *args:{})
@@ -36,7 +40,11 @@ async def test_proposal_requires_completed_orders(setup):
 @pytest.mark.asyncio
 async def test_proposal_and_independent_approval(setup):
     db,g,p,actor=setup
-    result=await service.operate(db,g.id,NS(version=3,text="Work verified"),actor,"propose")
+    order=db.scalars.return_value.all()[0]
+    with pytest.raises(HTTPException) as missing:
+        await service.operate(db,g.id,NS(version=3,text='Work verified'),actor,'propose')
+    assert missing.value.status_code==422
+    result=await service.operate(db,g.id,NS(version=3,text="Work verified",evidence_items=[NS(order_id=order.id,observation='Synthetic observation')]),actor,"propose")
     assert result["status"]=="resolution_proposed"
     assert g.version==4
     r=db.add.call_args.args[0]
@@ -76,7 +84,7 @@ async def test_citizen_resolution_actions(setup,action,target):
 async def test_evidence_reference(setup,valid):
     db,g,p,actor=setup
     oid=uuid4()
-    db.scalars.return_value=NS(all=lambda:[NS(id=oid,status="completed")])
+    db.scalars.return_value=NS(all=lambda:[NS(id=oid,status="completed",department_id=g.id)])
     data=NS(version=3,text="Work verified",evidence_items=[NS(order_id=oid if valid else uuid4(),observation="Synthetic observation")])
     if not valid:
         with pytest.raises(HTTPException) as exc:
@@ -91,7 +99,7 @@ async def test_evidence_reference(setup,valid):
         db.scalar.return_value=r
         g.status="in_progress"
         new_id=uuid4()
-        db.scalars.return_value=NS(all=lambda:[NS(id=oid,status="completed"),NS(id=new_id,status="completed")])
+        db.scalars.return_value=NS(all=lambda:[NS(id=new_id,status="completed",department_id=g.id)])
         await service.operate(db,g.id,NS(version=g.version,text="Second repair",evidence_items=[NS(order_id=new_id,observation="New observation")]),actor,"propose")
         assert r.evidence["revisions"][0]["evidence"]["observations"][0]["observation"]=="Synthetic observation"
         assert r.evidence["observations"][0]["order_id"]==str(new_id)

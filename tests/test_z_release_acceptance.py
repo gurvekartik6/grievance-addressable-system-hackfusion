@@ -69,6 +69,7 @@ def test_signed_identity_multi_role_grievance_lifecycle(monkeypatch):
                 for role in ("citizen","outsider","reviewer","primary","support","arbiter"):
                     assert (await call(role,"GET","/workspace/access"))["citizen"]
                 await call("citizen","POST","/admin/staff-invitations",{"portal":"department"},403)
+                await call("admin","POST","/admin/staff-invitations",{"portal":"department"},422)
                 for role,portal,department in (("reviewer","officer",d),("arbiter","officer",d),("primary","department",d),("support","department",s)):
                     invite=await call("admin","POST","/admin/staff-invitations",{"portal":portal,"department_id":str(department)},201)
                     await call(role,"POST","/workspace/enroll",{"portal":portal,"display_name":"Synthetic "+role,"invitation":invite["invitation"]})
@@ -131,6 +132,7 @@ def test_signed_identity_multi_role_grievance_lifecycle(monkeypatch):
                 assigned=await call("primary","POST",base+"/assignment",{"version":decision["version"]})
                 detail=await call("primary","GET","/workspace/grievances/"+str(gid)+"/department-detail")
                 assert detail["version"]==assigned["version"]
+                await call("primary","POST",base+"/work-orders",{"version":assigned["version"],"department_id":str(d),"title":"Unassigned","instructions":"Must be rejected","dependencies":[]},409)
                 options=await call("primary","GET","/workspace/grievances/"+str(gid)+"/assignee-options")
                 designated_id=next(x["id"] for x in options if x["name"]=="Synthetic primary")
                 assigned=await call("primary","POST",base+"/assignment/designate",{"version":detail["version"],"assignee_user_id":designated_id,"reason":"Synthetic assignment"})
@@ -158,6 +160,8 @@ def test_signed_identity_multi_role_grievance_lifecycle(monkeypatch):
                 await call("support","PATCH",base+"/work-orders/"+so,{"version":started["version"],"status":"completed"})
                 detail=await call("primary","GET","/workspace/grievances/"+str(gid)+"/department-detail")
                 assert detail["work_order_total"]==detail["work_order_completed"]==2 and not detail["support_blocked"]
+                await call("primary","POST",base+"/resolution/propose",{"version":detail["version"],"text":"No evidence"},422)
+                await call("primary","POST",base+"/resolution/propose",{"version":detail["version"],"text":"Incomplete evidence","evidence_items":[{"order_id":oid,"observation":"Primary only"}]},422)
                 proposed=await call("primary","POST",base+"/resolution/propose",{"version":detail["version"],"text":"Synthetic resolution","evidence_items":[{"order_id":oid,"observation":"Primary evidence"},{"order_id":so,"observation":"Supporting evidence"}]})
                 resolved=await call("reviewer","POST",base+"/resolution/approve",{"version":proposed["version"]})
                 disputed=await call("citizen","POST",citizen+"/resolution/dispute",{"version":resolved["version"],"text":"Synthetic issue remains"})
@@ -167,11 +171,16 @@ def test_signed_identity_multi_role_grievance_lifecycle(monkeypatch):
                 review=await call("reviewer","POST",base+"/review",{"expected_grievance_version":reopened["version"]})
                 decision=await call("reviewer","POST","/review-tasks/"+review["review_id"]+"/decisions",{"expected_grievance_version":review["version"],"decision":"approve_for_assignment","reason_code":"EVIDENCE_SUFFICIENT","reason_summary":"Synthetic reapproval"})
                 assigned=await call("primary","POST",base+"/assignment",{"version":decision["version"]})
-                order=await call("primary","POST",base+"/work-orders",{"version":assigned["version"],"department_id":str(d),"title":"Fresh synthetic repair","instructions":"Synthetic follow-up","dependencies":[]})
+                assigned=await call("primary","POST",base+"/assignment/designate",{"version":assigned["version"],"assignee_user_id":designated_id,"reason":"Fresh cycle assignment"})
+                acknowledged=await call("primary","POST",base+"/assignment/acknowledge",{"version":assigned["version"]})
+                fresh_detail=await call("primary","GET","/workspace/grievances/"+str(gid)+"/department-detail")
+                assert fresh_detail["work_order_total"]==0 and not fresh_detail["support_blocked"]
+                order=await call("primary","POST",base+"/work-orders",{"version":acknowledged["version"],"department_id":str(d),"title":"Fresh synthetic repair","instructions":"Synthetic follow-up","dependencies":[]})
                 fresh=order["order_id"]
                 started=await call("primary","PATCH",base+"/work-orders/"+fresh,{"version":1,"status":"in_progress"})
                 await call("primary","PATCH",base+"/work-orders/"+fresh,{"version":started["version"],"status":"completed"})
                 detail=await call("primary","GET","/workspace/grievances/"+str(gid)+"/department-detail")
+                await call("primary","POST",base+"/resolution/propose",{"version":detail["version"],"text":"Old cycle evidence","evidence_items":[{"order_id":oid,"observation":"Old evidence"}]},422)
                 proposed=await call("primary","POST",base+"/resolution/propose",{"version":detail["version"],"text":"Synthetic follow-up resolution","evidence_items":[{"order_id":fresh,"observation":"Fresh evidence"}]})
                 resolved=await call("reviewer","POST",base+"/resolution/approve",{"version":proposed["version"]})
                 closed=await call("citizen","POST",citizen+"/resolution/accept",{"version":resolved["version"]})
@@ -185,6 +194,7 @@ def test_signed_identity_multi_role_grievance_lifecycle(monkeypatch):
                 await call("admin","GET","/admin/staff-invitations")
                 accounts=await call("admin","GET","/admin/staff-accounts")
                 primary=next(x for x in accounts if x["name"]=="Synthetic primary" and str(d) in x["department_ids"])
+                await call("admin","POST","/admin/staff-accounts/"+primary["id"]+"/update",{"active":True,"department_ids":[]},422)
                 await call("admin","POST","/admin/staff-accounts/"+primary["id"]+"/update",{"active":True,"department_ids":[str(d),str(s)]})
                 await call("admin","POST","/admin/staff-accounts/"+primary["id"]+"/update",{"active":False,"department_ids":[str(d),str(s)]})
                 await call("primary","GET","/workspace/access",status=403)

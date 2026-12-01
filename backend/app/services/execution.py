@@ -101,7 +101,7 @@ async def create_order(db,gid,data,actor):
         if not dep or not dep.is_active or not route: deny('Confirmed active routing required')
         a=await acknowledged_assignment(db,gid,d)
         orders=(await db.scalars(select(WorkOrder).where(WorkOrder.grievance_id==gid))).all()
-        if len(orders)>=100 or not set(data.dependencies)<= {o.id for o in orders}: deny('Invalid dependencies or order limit')
+        if len(orders)>=100 or not set(data.dependencies)<= {o.id for o in orders if o.created_at>=a.assigned_at}: deny('Invalid dependencies or order limit')
         if data.dependencies:
             confirmed=set((await db.scalars(select(GrievanceDepartment.department_id).where(GrievanceDepartment.grievance_id==gid,GrievanceDepartment.confirmation_status=='confirmed'))).all())
             if any(o.id in data.dependencies and o.department_id not in confirmed for o in orders): deny('Dependency requires confirmed routing')

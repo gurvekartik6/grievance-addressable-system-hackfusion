@@ -79,17 +79,19 @@ async def test_designation_checks_grants(setup,eligible):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize('mode',['success','duplicate','no_overdue','stale','unauthorized','completed'])
+@pytest.mark.parametrize('mode',['success','scoped_success','unconfirmed','duplicate','no_overdue','stale','unauthorized','completed'])
 async def test_dependency_escalation(setup,mode):
     db,g,c,d,s,actor=setup
     oid=uuid4()
     prerequisite=NS(id=uuid4(),department_id=s)
     db.scalar.return_value=NS(id=oid,department_id=d,status='completed' if mode=='completed' else 'created')
-    db.scalars=AsyncMock(side_effect=[NS(all=lambda:[] if mode=='no_overdue' else [prerequisite]),NS(all=lambda:[NS(payload={'order_id':str(oid)})] if mode=='duplicate' else [])])
-    if mode=='unauthorized':
+    db.scalars=AsyncMock(side_effect=[NS(all=lambda:[] if mode=='no_overdue' else [prerequisite]),NS(all=lambda:[d] if mode=='unconfirmed' else [d,s]),NS(all=lambda:[NS(payload={'order_id':str(oid)})] if mode=='duplicate' else [])])
+    if mode=='scoped_success':
         actor=Principal(frozenset({('execution:write',d)}),actor.user_id)
+    if mode=='unauthorized':
+        actor=Principal(frozenset({('execution:write',s)}),actor.user_id)
     data=NS(version=2 if mode=='stale' else 3)
-    if mode=='success':
+    if mode in ('success','scoped_success'):
         assert await ex.escalate_dependency(db,g.id,oid,data,actor)=={'version':4,'escalated':True}
         audit,event=db.add_all.call_args.args[0]
         assert audit.action=='execution.dependency_escalated'
@@ -114,3 +116,23 @@ async def test_designation_enforces_capacity(setup,available,capacity,workload):
         await ex.designate(db,g.id,NS(version=3,assignee_user_id=uid,reason='Synthetic assignment'),actor)
     assert err.value.status_code==409
     assert assignment.assignee_user_id is None and g.version==3
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('designated,accepted',[(False,False),(True,False),(True,True)])
+async def test_acknowledged_assignment_gate(setup,designated,accepted):
+    db,g,c,d,s,actor=setup
+    assignment=NS(assignee_user_id=actor.user_id if designated else None,accepted_at='now' if accepted else None)
+    db.scalar.return_value=assignment
+    if designated and accepted:
+        assert await ex.acknowledged_assignment(db,g.id,d) is assignment
+    else:
+        with pytest.raises(HTTPException) as err:
+            await ex.acknowledged_assignment(db,g.id,d)
+        assert err.value.status_code==409
+
+def test_current_support_requires_current_completion():
+    dep=uuid4();route=NS(confirmation_status='confirmed',department_id=dep)
+    assert ex.unfinished_support([route],[])
+    assert not ex.unfinished_support([route],[NS(department_id=dep,status='completed')])
+    route.confirmation_status='suggested'
+    assert ex.unfinished_support([route],[NS(department_id=dep,status='completed')])

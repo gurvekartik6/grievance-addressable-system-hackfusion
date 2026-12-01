@@ -14,7 +14,7 @@ def test_resolution_reopening_cycle():
     from backend.app.core.auth import Principal
     from backend.app.infrastructure.database.session import AsyncSessionFactory
     from backend.app.infrastructure.database.engine import dispose_database_engine
-    from backend.app.models.registry import Department, GrievanceCategory, Grievance, GrievanceDepartment, PolicyVersion, User, Citizen, ResolutionRecord, CitizenDispute, GrievanceStatusHistory, AuditLog, OutboxEvent
+    from backend.app.models.registry import Department, GrievanceCategory, Grievance, GrievanceDepartment, PolicyVersion, User, Citizen, ResolutionRecord, CitizenDispute, GrievanceStatusHistory, AuditLog, OutboxEvent, Assignment
     from backend.app.services import governance, execution, resolution
     from scripts.isolated_target import require_isolated_target
     require_isolated_target(settings.database_url)
@@ -38,11 +38,16 @@ def test_resolution_reopening_cycle():
                     opened=await governance.open_review(db,g,version,officer)
                     decided=await governance.decide(db,UUID(opened["review_id"]),NS(expected_grievance_version=opened["version"],decision="approve_for_assignment",reason_code="EVIDENCE_SUFFICIENT"),officer)
                     assigned=await execution.assign(db,g,decided["version"],operator)
-                    order=await execution.create_order(db,g,NS(version=assigned["version"],department_id=d,title="Synthetic repair",instructions="Verify synthetic issue",dependencies=[]),operator)
+                    # Assign through the actual stored assignment, then acknowledge.
+                    async with db.begin():
+                        assignment=await db.scalar(select(Assignment).where(Assignment.id==UUID(assigned['assignment_id'])))
+                        assignment.assignee_user_id=worker
+                    ack=await execution.acknowledge(db,g,assigned['version'],operator)
+                    order=await execution.create_order(db,g,NS(version=ack["version"],department_id=d,title="Synthetic repair",instructions="Verify synthetic issue",dependencies=[]),operator)
                     oid=UUID(order["order_id"])
                     started=await execution.update_order(db,g,oid,NS(version=1,status="in_progress"),operator)
                     await execution.update_order(db,g,oid,NS(version=started["version"],status="completed"),operator)
-                    return order["version"]+1,oid
+                    return order["version"]+2,oid
                 with pytest.raises(HTTPException) as err:
                     await governance.prepare_review(db,g,1,citizen)
                 assert err.value.status_code==403
