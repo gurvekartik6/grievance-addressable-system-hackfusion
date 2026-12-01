@@ -63,12 +63,14 @@ async def service_health(actor=Depends(principal),db=Depends(get_db_session)):
     from scripts import execution_worker
     now=datetime.now(timezone.utc)
     oldest=await db.scalar(select(func.min(OutboxEvent.available_at)).where(OutboxEvent.status=='pending',OutboxEvent.available_at<=now))
-    from backend.app.services.worker_health import shared_heartbeat
+    from backend.app.services.worker_health import shared_heartbeat,provider_observation
     heartbeat=await shared_heartbeat(db)
     ready=heartbeat['at'] if heartbeat and heartbeat['healthy'] else execution_worker.last_success
     recent=heartbeat and (now-heartbeat['at']).total_seconds()<90
     status=('recent_activity' if heartbeat['healthy'] else 'recent_error') if recent else ('recent_activity' if ready and (now-ready).total_seconds()<30 else 'unconfirmed')
-    return {'gemini_configured':bool(os.getenv('GEMINI_API_KEY')),
+    observed=await provider_observation(db)
+    provider_status=('last_request_succeeded' if observed['healthy'] else 'last_request_failed') if observed else 'unconfirmed'
+    return {'gemini_status':provider_status,'gemini_observed_at':observed['at'] if observed else None,'gemini_configured':bool(os.getenv('GEMINI_API_KEY')),
         'langfuse_configured':os.getenv('LANGFUSE_ENABLED')=='1' and bool(os.getenv('LANGFUSE_PUBLIC_KEY') and os.getenv('LANGFUSE_SECRET_KEY')),
         'worker_status':status,
         'worker_last_success':ready,'worker_last_error':execution_worker.last_error,'oldest_due_event':oldest}

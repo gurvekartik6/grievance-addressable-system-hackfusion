@@ -24,3 +24,26 @@ async def shared_heartbeat(db):
     try: at=datetime.fromisoformat(data['observed_at'])
     except (KeyError,ValueError,TypeError): return None
     return {'at':at,'healthy':data.get('healthy') is True}
+
+
+async def record_provider_observation(success):
+    from backend.app.infrastructure.database.session import AsyncSessionFactory
+    if settings.environment!='production' or not AsyncSessionFactory: return
+    now=datetime.now(timezone.utc)
+    key='gemini-observation'
+    try:
+        async with AsyncSessionFactory() as db:
+            async with db.begin():
+                stmt=insert(IdempotencyRecord).values(scope='operations:provider',idempotency_key=key,request_hash=sha256(key.encode()).hexdigest(),status='completed',response_snapshot={'observed_at':now.isoformat(),'healthy':success},expires_at=now+timedelta(days=7))
+                await db.execute(stmt.on_conflict_do_update(index_elements=['scope','idempotency_key'],set_={'response_snapshot':stmt.excluded.response_snapshot,'expires_at':stmt.excluded.expires_at,'updated_at':now}))
+    except Exception:
+        # Telemetry must not block the advisory response.
+        return
+
+async def provider_observation(db):
+    row=await db.scalar(select(IdempotencyRecord).where(IdempotencyRecord.scope=='operations:provider',IdempotencyRecord.idempotency_key=='gemini-observation'))
+    if not row: return None
+    data=row.response_snapshot or {}
+    try: at=datetime.fromisoformat(data['observed_at'])
+    except (KeyError,ValueError,TypeError): return None
+    return {'at':at,'healthy':data.get('healthy') is True}

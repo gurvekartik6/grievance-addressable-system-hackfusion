@@ -57,10 +57,19 @@ async def provider_demo(db,datasets,source,consent):
         raise HTTPException(429,'Demo busy; retry later')
     async with _gate:
         _last_started=monotonic()
+        from backend.app.services.worker_health import record_provider_observation
         try:
-            return await run_synthetic(db,Gemini(),datasets,source,external_processing_allowed=True)
+            result=await run_synthetic(db,Gemini(),datasets,source,external_processing_allowed=True)
         except Exception:
-            raise HTTPException(503,'Synthetic provider assessment unavailable') from None
+            await record_provider_observation(False)
+            from backend.app.agents.retrieval import retrieve
+            from scripts.data_validation.validate import validate
+            if validate(datasets): raise HTTPException(503,'Synthetic dataset unavailable') from None
+            row=next(r for r in eligible_rows(datasets) if r['grievance_id']==source)
+            refs=retrieve(row['complaint_text'],datasets['mock_grievance_history.csv'],row['category_id'])
+            return {'source_id':source,'provider_status':'local_fallback','classification':None,'category_agreement':None,'source_category':row['category_id'],'outcome':'human_review_required','execution_authorized':False,'semantic':{'lexical_evidence':[{'source_reference':r.source_id,'lexical_score':r.score} for r in refs],'duplicate_candidates':[r.source_id for r in refs if r.score>=.5]}}
+        await record_provider_observation(True)
+        return result
 
 
 @router.get('/officer/grievances/{case_id}/intelligence')

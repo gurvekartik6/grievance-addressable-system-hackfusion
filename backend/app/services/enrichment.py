@@ -15,14 +15,22 @@ from scripts.data_validation.loader import load_all_datasets
 def assess(state):
     datasets=load_all_datasets()
     thread=state.get('_checkpoint_thread')
-    if settings.environment=='production' and settings.durable_intake_checkpoints and thread:
-        from backend.app.agents.durable_intake import resume_intake
-        result=resume_intake(datasets,state,thread)
-    else:
-        graph=build_intake_graph(datasets)
-        result=graph.invoke(state)
+    trace_id=uuid4().hex
+    checkpoint_mode='local'
+    with trace_step('intake_advisory',trace_id) as traced:
+        if settings.environment=='production' and settings.durable_intake_checkpoints and thread:
+            try:
+                from backend.app.agents.durable_intake import resume_intake
+                result=resume_intake(datasets,state,thread)
+                checkpoint_mode='durable'
+            except Exception:
+                # If checkpoint storage is temporarily unavailable, retain local human-reviewed intake.
+                result=build_intake_graph(datasets).invoke(state)
+                checkpoint_mode='local_fallback'
+        else:
+            result=build_intake_graph(datasets).invoke(state)
     return {'outcome':result['outcome'],'evidence':result.get('evidence',[]),
-            'warning':result.get('warning'),'sla':result.get('sla'),'missing_fields':result.get('missing_fields',[]),'stages':result.get('stages',[]),'execution_authorized':False}
+            'warning':result.get('warning'),'checkpoint_mode':checkpoint_mode,'trace_reference':trace_id if traced else None,'sla':result.get('sla'),'missing_fields':result.get('missing_fields',[]),'stages':result.get('stages',[]),'execution_authorized':False}
 
 def move(db,g,target,policy):
     old=g.status
