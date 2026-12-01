@@ -1,9 +1,10 @@
 const STATUS:Record<number,string>={400:'Invalid request.',401:'Your session expired. Sign in again.',403:'Your account does not have permission for this action.',404:'This record is unavailable.',405:'This action is not supported.',409:'State changed. Reload the record before retrying.',422:'Check the required fields and try again.',429:'Too many requests. Try again shortly.'};
 const RULES=new Set(["Officer designation and acknowledgement required","Resolution evidence required","Evidence required for every participating department","Active staff department required","Work order belongs to a previous cycle","Work order title and instructions required","Pending or unfinished departmental support","Assignee unavailable or workload capacity reached","Assigned officer required","Already acknowledged","No overdue prerequisite","Dependency escalation already recorded","Confirmed routing required","Assignment not ready","Review assigned to another reviewer","Policy or routing changed; review blocked","Reassign active work or pending reviews before changing staff access","Invitation department unavailable","No open dependencies","Assignment unavailable or invalid reassignment","Work order dependencies incomplete","Case state or version conflict","Review state or version conflict","Invalid case reference","Invalid, expired, already used, or wrong-role invitation. Ask your administrator for a new code."]);
 export class ApiError extends Error {
- constructor(public status:number, detail?:string,public requestId?:string,public retryAfter?:number){
+ readonly status:number;readonly requestId?:string;readonly retryAfter?:number;
+ constructor(status:number, detail?:string,requestId?:string,retryAfter?:number){
   super(detail&&RULES.has(detail)&&[400,403,409,422].includes(status)?detail:STATUS[status]||(status>=500?'Service temporarily unavailable. Try again later.':'Request failed.'));
-  this.name='ApiError';
+  this.name='ApiError';this.status=status;this.requestId=requestId;this.retryAfter=retryAfter;
  }
 }
 export function errorMessage(error:unknown):string{
