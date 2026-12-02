@@ -1,5 +1,5 @@
 from uuid import UUID
-from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response
 from backend.app.core.auth import Principal, principal
 from backend.app.infrastructure.database.session import get_db_session
 from backend.app.schemas.citizen import Profile, DraftCreate, DraftUpdate, Confirm
@@ -23,7 +23,8 @@ async def save_profile(data: Profile, s=Depends(service)):
     return {'full_name':p.full_name,'preferred_language':p.preferred_language}
 
 @router.get('/citizen/drafts')
-async def list_drafts(offset: int=Query(0,ge=0),limit: int=Query(30,ge=1,le=100),s=Depends(service)):
+async def list_drafts(response: Response,offset: int=Query(0,ge=0),limit: int=Query(30,ge=1,le=100),s=Depends(service)):
+    response.headers['Cache-Control']='no-store'
     return await s.drafts(offset,limit)
 
 @router.post('/citizen/drafts', status_code=201)
@@ -31,7 +32,8 @@ async def create(data: DraftCreate,s=Depends(service)):
     return await s.create_draft(data)
 
 @router.get('/citizen/drafts/{draft_id}')
-async def get_draft(draft_id: UUID,s=Depends(service)):
+async def get_draft(draft_id: UUID,response: Response,s=Depends(service)):
+    response.headers['Cache-Control']='no-store'
     return await s.recover_draft(draft_id)
 
 @router.patch('/citizen/drafts/{draft_id}')
