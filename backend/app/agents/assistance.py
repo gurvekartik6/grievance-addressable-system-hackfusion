@@ -30,7 +30,31 @@ TERMS={
 TERMS.update({'C027':('flooding','storm damage','पूर','बाढ़','પૂર','వరద'),'C028':('wrong department','गलत विभाग','चुकीचा विभाग','ખોટો વિભાગ','తప్పు శాఖ'),'C029':('repeated unresolved','बार-बार','वारंवार','વારંવાર','పదేపదే'),'C030':('confidential medical','गोपनीय चिकित्सा','गोपनीय वैद्यकीय','ગોપનીય તબીબી','గోప్య వైద్య')})
 REGIONAL={'C001':('ખાડા','ખરાબ રસ્તા','గుంత','పాడైన రోడ్డు'),'C002':('ફૂટપાથ','పాదచారి మార్గం'),'C003':('પાઇપ લીક','પાણી લીક','పైపు లీక్'),'C004':('પાણી પુરવઠો','પાણી નથી','నీటి సరఫరా','నీరు రావడం లేదు'),'C005':('ગંદુ પાણી','మురికి నీరు'),'C006':('કચરો ઉપાડ','చెత్త సేకరణ'),'C007':('કચરાનો ઢગલો','చెత్త కుప్ప'),'C008':('ગટર','మురుగు కాలువ'),'C009':('શેરીની લાઇટ','સ્ટ્રીટ લાઇટ','వీధి దీపం'),'C010':('ખુલ્લો વાયર','విద్యుత్ తీగ'),'C017':('મહિલા સુરક્ષા','మహిళల భద్రత'),'C018':('બાળ સુરક્ષા','పిల్లల భద్రత'),'C025':('રેશન','రేషన్'),'C026':('તાત્કાલિક જોખમ','తక్షణ ప్రమాదం')}
 for code,terms in REGIONAL.items(): TERMS[code]+=terms
+# Additional regional vocabulary for services not covered by the initial dictionary.
+for code, terms in {
+'C011':('આરોગ્ય કેન્દ્ર','ఆరోగ్య కేంద్రం'),
+'C012':('જાહેર શૌચાલય','పబ్లిక్ మరుగుదొడ్డి'),
+'C013':('પ્રમાણપત્ર','ధృవపత్రం'),
+'C014':('જમીન રેકોર્ડ','భూమి రికార్డు'),
+'C015':('ગ્રામ પંચાયત','గ్రామ పంచాయతీ'),
+'C016':('બગીચો','ఉద్యానవనం'),
+'C017':('જાતીય સતામણી','છેડતી','లైంగిక వేధింపులు','వేధింపు','यौन उत्पीड़न','लैंगिक छळ'),
+'C018':('બાળ દુર્વ્યવહાર','పిల్లలపై దుర్వినియోగం','बाल शोषण','child abuse'),
+'C019':('પેન્શન','કલ્યાણ યોજના','పింఛను','సంక్షేమ పథకం'),
+'C020':('શાળાની ઇમારત','పాఠశాల భవనం'),
+'C021':('બસ સ્ટોપ','బస్ స్టాప్'),
+'C022':('કૃષિ સેવા','వ్యవసాయ సేవ'),
+'C023':('સિંચાઈ','కాలువ','నీటిపారుదల'),
+'C024':('પશુ દવાખાનું','పశు వైద్యశాల'),
+'C026':('domestic violence','घरेलू हिंसा','कौटुंबिक हिंसा','ઘરેલુ હિંસા','గృహ హింస'),
+}.items(): TERMS[code]+=terms
 PROTECTED={'C010','C017','C018','C026','C030'}
+
+def protected_description(description):
+    """Conservative local protection signal, independent of the selected category."""
+    value=unicodedata.normalize('NFKC',description or '').casefold()
+    return any(term.casefold() in value for code in PROTECTED for term in TERMS[code])
+
 def rank_categories(description,available):
     value=unicodedata.normalize('NFKC',description).casefold()
     scored=[(sum(len(term) for term in terms if term in value),code) for code,terms in TERMS.items() if code in available]

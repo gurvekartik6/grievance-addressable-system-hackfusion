@@ -62,17 +62,15 @@ async def enrich(db,event):
            'identity_hidden':bool(g.identity_hidden or c.identity_hiding),'policy_rules':p.rules,'due_at':g.due_at.isoformat() if g.due_at else ''}
     state['_checkpoint_thread']='intake-v2-'+hashlib.sha256(json.dumps([str(event.id),str(g.id),g.version,str(p.id),p.version,p.rules],sort_keys=True).encode()).hexdigest()
     try:
-        task=asyncio.create_task(asyncio.to_thread(assess,state))
-        try: result=await asyncio.shield(task)
-        except asyncio.CancelledError:
-            await task
-            raise
+        # Bound the database transaction even if advisory/checkpoint IO is slow.
+        # The thread only performs advisory work; it cannot commit grievance state.
+        result=await asyncio.wait_for(asyncio.to_thread(assess,state),timeout=45)
         if result['outcome'] not in ('human_review_required','clarification_required'):
             raise ValueError('Advisory policy blocked')
-    except Exception:
+    except Exception as exc:
         result={'outcome':'manual_review_required','execution_authorized':False,'warning':'Advisory unavailable'}
         workflow.status='failed'
-        workflow.last_error_code='ADVISORY_UNAVAILABLE'
+        workflow.last_error_code='ADVISORY_TIMEOUT' if isinstance(exc,TimeoutError) else 'ADVISORY_UNAVAILABLE'
         move(db,g,'enrichment_delayed',p)
     else:
         workflow.status='completed'

@@ -3,11 +3,12 @@ import json
 from datetime import datetime, timezone, timedelta
 from uuid import uuid4
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import select, or_
 from sqlalchemy.dialects.postgresql import insert
 from backend.app.models.registry import (Citizen, GrievanceDraft, Grievance, GrievanceCategory, Department,
     GrievanceDepartment, GrievanceStatusHistory, SLARecord, AuditLog, OutboxEvent, IdempotencyRecord)
 from backend.app.domain.grievance import missing_fields, sla_due, validate_transition
+from backend.app.agents.assistance import protected_description
 
 class CitizenService:
     def __init__(self, session, user_id):
@@ -34,6 +35,27 @@ class CitizenService:
     def draft_view(row):
         fields = row.draft_payload['fields']
         return dict(draft_id=str(row.id), version=row.version, status=row.draft_status, draft_fields=fields, missing_fields=missing_fields(fields))
+
+    async def recover_draft(self, draft_id):
+        row = await self.owned_draft(draft_id)
+        result = self.draft_view(row)
+        if row.draft_status == 'submitted' and row.grievance_id:
+            g = await self.db.get(Grievance, row.grievance_id)
+            if g:
+                result['receipt'] = dict(grievance_id=str(g.id), tracking_reference=g.public_reference,
+                                         status=g.status, submitted_at=g.submitted_at.isoformat())
+        return result
+
+    async def drafts(self, offset=0, limit=30):
+        now = datetime.now(timezone.utc)
+        q = select(GrievanceDraft).where(
+            GrievanceDraft.citizen_user_id == self.user_id,
+            or_(GrievanceDraft.draft_status == 'submitted',
+                GrievanceDraft.draft_status.in_(['needs_clarification','awaiting_citizen_confirmation'])
+                & or_(GrievanceDraft.expires_at.is_(None), GrievanceDraft.expires_at > now))
+        ).order_by(GrievanceDraft.created_at.desc(), GrievanceDraft.id.desc()).offset(offset).limit(limit)
+        rows = (await self.db.scalars(q)).all()
+        return [dict(self.draft_view(row), created_at=row.created_at.isoformat()) for row in rows]
 
     async def create_draft(self, data):
         fields = data.draft_fields.model_dump(mode='json')
@@ -98,7 +120,7 @@ class CitizenService:
             g = Grievance(id=uuid4(),public_reference=uuid4().hex,citizen_id=citizen.id,category_id=category.id,
                 title=fields['description'][:240],description=fields['description'],language=row.language,
                 locality_code=fields['locality_reference'],status='submitted',submitted_at=now,due_at=due,
-                is_sensitive=category.sensitive,identity_hidden=category.identity_hiding,version=1)
+                is_sensitive=bool(category.sensitive or protected_description(fields['description'])),identity_hidden=bool(category.identity_hiding or protected_description(fields['description'])),version=1)
             self.db.add(g)
             await self.db.flush()
             self.db.add_all([

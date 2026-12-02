@@ -22,13 +22,17 @@ async def save_profile(data: Profile, s=Depends(service)):
     p=await s.save_profile(data)
     return {'full_name':p.full_name,'preferred_language':p.preferred_language}
 
+@router.get('/citizen/drafts')
+async def list_drafts(offset: int=Query(0,ge=0),limit: int=Query(30,ge=1,le=100),s=Depends(service)):
+    return await s.drafts(offset,limit)
+
 @router.post('/citizen/drafts', status_code=201)
 async def create(data: DraftCreate,s=Depends(service)):
     return await s.create_draft(data)
 
 @router.get('/citizen/drafts/{draft_id}')
 async def get_draft(draft_id: UUID,s=Depends(service)):
-    return s.draft_view(await s.owned_draft(draft_id))
+    return await s.recover_draft(draft_id)
 
 @router.patch('/citizen/drafts/{draft_id}')
 async def edit(draft_id: UUID,data: DraftUpdate,s=Depends(service)):
