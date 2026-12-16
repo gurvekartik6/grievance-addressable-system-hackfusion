@@ -1,3 +1,4 @@
+from contextlib import nullcontext
 import hashlib
 import json
 from datetime import datetime, timezone, timedelta
@@ -57,9 +58,9 @@ class CitizenService:
         rows = (await self.db.scalars(q)).all()
         return [dict(self.draft_view(row), created_at=row.created_at.isoformat()) for row in rows]
 
-    async def create_draft(self, data):
+    async def create_draft(self, data, *, transaction=True):
         fields = data.draft_fields.model_dump(mode='json')
-        async with self.db.begin():
+        async with (self.db.begin() if transaction else nullcontext()):
             row = GrievanceDraft(citizen_user_id=self.user_id, language=data.language,
                 draft_payload={'schema_version':1,'fields':fields,'input_mode':data.input_mode,'transcript':data.transcript}, version=1,
                 draft_status='needs_clarification' if missing_fields(fields) else 'awaiting_citizen_confirmation',
@@ -85,10 +86,10 @@ class CitizenService:
             row.draft_status = 'needs_clarification' if missing_fields(fields) else 'awaiting_citizen_confirmation'
             return self.draft_view(row)
 
-    async def confirm(self, draft_id, data, key):
+    async def confirm(self, draft_id, data, key, *, transaction=True):
         scope = f'citizen:{self.user_id}:confirm'
         digest = hashlib.sha256(json.dumps({'draft':str(draft_id), 'body':data.model_dump(mode='json')}, sort_keys=True).encode()).hexdigest()
-        async with self.db.begin():
+        async with (self.db.begin() if transaction else nullcontext()):
             # Unique key serializes concurrent retries, including different drafts.
             stmt = insert(IdempotencyRecord).values(scope=scope,idempotency_key=key,request_hash=digest,status='in_progress').on_conflict_do_nothing(index_elements=['scope','idempotency_key']).returning(IdempotencyRecord.id)
             record_id = await self.db.scalar(stmt)

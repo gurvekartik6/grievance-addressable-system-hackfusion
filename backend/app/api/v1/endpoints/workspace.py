@@ -45,15 +45,15 @@ async def timeline(reference: str, actor=Depends(principal), db=Depends(get_db_s
     return [{'status': s, 'at': at} for s, at in rows]
 
 @router.get('/workspace/notifications')
-async def notifications(actor=Depends(principal), db=Depends(get_db_session)):
+async def notifications(actor=Depends(principal), db=Depends(get_db_session), offset:int=Query(0,ge=0),limit:int=Query(100,ge=1,le=100)):
     if not actor.user_id:
         raise HTTPException(403, 'Forbidden')
     citizen_ids = select(Citizen.id).where(Citizen.user_id == actor.user_id)
     owned = Notification.recipient_user_id == actor.user_id
     if actor.allows('citizen:self'):
         owned = or_(owned, and_(Notification.recipient_user_id.is_(None), Notification.citizen_id.in_(citizen_ids)))
-    rows = (await db.scalars(select(Notification).where(owned, Notification.channel.in_(['in_app','email','whatsapp','sms','mock_webhook'])).order_by(Notification.created_at.desc(), Notification.id).limit(100))).all()
-    return [{'id': str(n.id), 'event': n.template_key, 'channel':n.channel, 'status': n.status, 'attempts':n.attempt_count, 'at': n.created_at,'reference':(n.payload or {}).get('reference'),'message':(n.payload or {}).get('message') if (n.payload or {}).get('simulated') else None,'simulated':bool((n.payload or {}).get('simulated'))} for n in rows]
+    rows = (await db.scalars(select(Notification).where(owned, Notification.channel.in_(['in_app','email','whatsapp','sms','mock_webhook'])).order_by(Notification.created_at.desc(), Notification.id).offset(offset).limit(limit))).all()
+    return [{'id': str(n.id), 'event': n.template_key, 'channel':n.channel, 'status': n.status, 'attempts':n.attempt_count, 'at': n.created_at,'reference':(n.payload or {}).get('reference'),'message':(n.payload or {}).get('message') if (n.payload or {}).get('simulated') else None,'simulated':bool((n.payload or {}).get('simulated')),'workflow_result':(n.payload or {}).get('workflow_result') if n.channel=='mock_webhook' and (n.payload or {}).get('simulated') else None} for n in rows]
 
 @router.post('/workspace/notifications/{notification_id}/read')
 async def read_notification(notification_id: str,actor=Depends(principal),db=Depends(get_db_session)):

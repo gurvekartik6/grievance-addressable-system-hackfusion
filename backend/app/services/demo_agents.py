@@ -56,8 +56,16 @@ async def enqueue_simulated(db,event,channel,*,user_id=None,citizen_id=None):
 async def simulate_delivery(db,event):
     n=await db.scalar(select(Notification).where(Notification.id==event.aggregate_id).with_for_update())
     if not n or n.status=='simulated_delivered':return
+    if not (settings.isolated_demo_mode or settings.simulated_channels):raise ValueError('Simulation disabled')
     if not (n.payload or {}).get('simulated') or n.channel not in ('email','whatsapp','sms','mock_webhook'): raise ValueError('Unsupported delivery')
-    n.status='simulated_delivered';n.attempt_count=event.attempt_count;n.sent_at=datetime.now(timezone.utc);n.provider_reference='simulation:'+str(n.id);n.last_error=None
+    payload=dict(n.payload or {})
+    # Retry cycles do not erase cumulative delivery attempts.
+    total=int((event.payload or {}).get('prior_attempts',0))+event.attempt_count
+    n.status='simulated_delivered';n.attempt_count=total;n.sent_at=datetime.now(timezone.utc);n.provider_reference='simulation:'+str(n.id);n.last_error=None
+    if n.channel=='mock_webhook':
+        from backend.app.services.mock_n8n import dispatch
+        n.payload={**payload,'workflow_result':dispatch(n.template_key,payload,n.id)}
+    db.add(AIActionLog(actor_type='AI_SYSTEM',action_name='communication.simulated_delivery',subject_type='notification',subject_id=n.id,policy_outcome='simulation_only',sanitized_summary='Local simulated adapter completed; no external delivery.',outcome='success'))
     db.add(AuditLog(actor_type='system',action='communication.simulated_delivery',subject_type='notification',subject_id=n.id,after_snapshot={'channel':n.channel,'status':n.status,'attempts':n.attempt_count}))
 
 async def no_officer(db,g,p):

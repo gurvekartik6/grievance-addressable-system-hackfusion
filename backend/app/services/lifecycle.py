@@ -1,4 +1,5 @@
 """Versioned clarification workflow; text remains in restricted review records."""
+from contextlib import nullcontext
 from uuid import uuid4
 from datetime import datetime, timezone
 from fastapi import HTTPException
@@ -7,8 +8,8 @@ from backend.app.models.registry import Citizen, HumanReview
 from backend.app.services.governance import context, authorize, active_policy, transition
 from backend.app.domain.policy import evaluate
 
-async def clarify(db, gid, version, text, actor, respond=False):
-    async with db.begin():
+async def clarify(db, gid, version, text, actor, respond=False, *, transaction=True):
+    async with (db.begin() if transaction else nullcontext()):
         g,c,d=await context(db,gid)
         if respond:
             owner=await db.get(Citizen,g.citizen_id) if g.citizen_id else None

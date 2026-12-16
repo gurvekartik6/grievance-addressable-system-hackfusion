@@ -55,3 +55,6 @@ router.include_router(staff_email.router,tags=['Staff email access'])
 
 from backend.app.api.v1.endpoints import demo
 router.include_router(demo.router,tags=['Isolated demo'])
+
+from backend.app.api.v1.endpoints import communication
+router.include_router(communication.router,tags=['Isolated communication'])

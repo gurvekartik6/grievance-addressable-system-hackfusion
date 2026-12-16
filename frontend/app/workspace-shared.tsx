@@ -10,6 +10,7 @@ import WorkspaceHeading from './workspace-heading';
 import UserGuide from './user-guide';
 import RoleSummary from './role-summary';
 import {useToast} from './toast';
+import CommunicationSimulator from './communication-simulator';
 
 export type Lang='en'|'hi'|'mr'|'gu'|'te';
 export type WorkspaceProps={token:string;lang:Lang;w:string[];logout:()=>void};
@@ -50,5 +51,6 @@ export function WorkspaceFrame({controller:c,props,route,menus,role,summary,chil
  return <div className="dashboard-layout civic-dashboard service-workspace"><WorkspaceNavigation lang={lang} menus={menus} view={c.view} busy={c.busy} onChange={c.change}/><div className="dashboard-content"><WorkspaceHeading lang={lang} view={c.view} role={role||w[route]}/>{summary}<Feedback busy={c.busy} message={c.message} error={c.failed} lang={lang}/><fieldset disabled={c.busy} aria-busy={c.busy}>{c.busy&&!c.initialLoaded&&route!==3&&<Skeleton/>}{c.show('guide')&&<UserGuide lang={lang} role={route}/>}{c.show('overview')&&<WorkspaceOverview lang={lang} route={route} menus={menus} onChange={c.change}/>}
  {['tracking','reviews','execution'].includes(c.view)&&<label>{tr(lang,'Search loaded records')}<input type="search" value={c.search} onChange={e=>c.Search(e.target.value)}/></label>}
  {c.show('notifications')&&<CommunicationCentre lang={lang} rows={notes} loaded={loaded} busy={c.busy} onRefresh={()=>void c.run(async()=>{Notes(await c.api<Notice[]>('/workspace/notifications'));Loaded(true)},true)} onRead={id=>void c.run(async()=>{await c.api('/workspace/notifications/'+encodeURIComponent(id)+'/read','POST');Notes(old=>old.map(n=>n.id===id?{...n,status:'read'}:n))})}/>}
+ {route===0&&c.show('notifications')&&process.env.NEXT_PUBLIC_ISOLATED_DEMO==='true'&&<CommunicationSimulator token={props.token} lang={lang}/>}
  {children}</fieldset></div></div>
 }
