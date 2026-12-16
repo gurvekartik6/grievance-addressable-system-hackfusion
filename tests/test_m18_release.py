@@ -9,7 +9,8 @@ async def test_provision_and_authenticate_all_accounts(tmp_path):
     from backend.app.infrastructure.database.session import AsyncSessionFactory
     from backend.app.infrastructure.database.engine import dispose_database_engine
     from backend.app.services.demo_identity import account_specs,authenticate,verify,PROVIDER
-    from backend.app.core.auth import principal,VerifiedSubject
+    from backend.app.core.auth import principal,verify_token
+    from fastapi.security import HTTPAuthorizationCredentials
     from scripts.seed_isolated_demo import seed
     from sqlalchemy import select
     from backend.app.models.registry import Department
@@ -30,7 +31,9 @@ async def test_provision_and_authenticate_all_accounts(tmp_path):
             async with AsyncSessionFactory() as db:
                 token=await authenticate(db,row['email'],row['password'])
             assert token is not None
-            subject=VerifiedSubject(verify(token));subject.provider=PROVIDER
+            assert verify(token)
+            subject=await verify_token(HTTPAuthorizationCredentials(scheme='Bearer',credentials=token))
+            assert subject.provider==PROVIDER
             actor=await principal(subject)
             actors[row['email']]=actor
             _,portal,code,kind,_=specs[row['email']]
@@ -67,7 +70,7 @@ async def verify_case_flow(factory,actors):
     from sqlalchemy import select
     from uuid import UUID
     from fastapi import HTTPException
-    from backend.app.models.registry import GrievanceCategory,Grievance,Assignment,GrievanceRelation,Notification
+    from backend.app.models.registry import GrievanceCategory,Grievance,Assignment,GrievanceRelation,Notification,OutboxEvent
     from backend.app.services.citizen_service import CitizenService
     from backend.app.schemas.citizen import Profile,DraftCreate,DraftFields,Confirm
     from backend.app.services.governance import open_review,decide
@@ -89,7 +92,12 @@ async def verify_case_flow(factory,actors):
     async def drain():
         for _ in range(200):
             async with factory() as db:
-                if not await process_one(db,HANDLERS):return
+                if not await process_one(db,HANDLERS):
+                    # Fail with event types/status only, not private payloads.
+                    from sqlalchemy import select
+                    pending=(await db.execute(select(OutboxEvent.event_type,OutboxEvent.status,OutboxEvent.attempt_count).where(OutboxEvent.event_type.in_(list(HANDLERS)),OutboxEvent.status.in_(['pending','dead_letter'])))).all()
+                    assert not pending, f'Unprocessed handled events: {pending}'
+                    return
         pytest.fail('Outbox did not drain')
     first=await submit('C004','no water')
     second=await submit('C004','no water')

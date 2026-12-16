@@ -4,10 +4,11 @@ from uuid import uuid4
 import pytest
 from fastapi import HTTPException
 from backend.app.services import resolution as service
+from backend.app.core.auth import Principal
 
 @pytest.fixture
 def setup(monkeypatch):
-    actor=NS(user_id=uuid4(),allows=lambda *args: True)
+    actor=Principal(frozenset({('execution:write',None),('review:decide',None),('review:sensitive',None),('citizen:self',None)}),uuid4())
     g=NS(id=uuid4(),citizen_id=uuid4(),version=3,status="in_progress",is_sensitive=False,identity_hidden=False)
     c=NS(id=uuid4(),sensitive=False,identity_hiding=False)
     p=NS(id=uuid4(),version=1,rules={})
@@ -52,7 +53,7 @@ async def test_proposal_and_independent_approval(setup):
     with pytest.raises(HTTPException) as exc:
         await service.operate(db,g.id,NS(version=4,text=""),actor,"approve")
     assert exc.value.status_code==403
-    reviewer=NS(user_id=uuid4(),allows=lambda *args:True)
+    reviewer=Principal(frozenset({('review:decide',None),('review:sensitive',None)}),uuid4())
     assignment=NS(status="assigned",version=1,completed_at=None)
     db.scalars.return_value=NS(all=lambda:[assignment])
     result=await service.operate(db,g.id,NS(version=4,text=""),reviewer,"approve")
@@ -67,7 +68,7 @@ async def test_citizen_resolution_actions(setup,action,target):
     g.status="resolved"
     r=NS(id=uuid4(),citizen_confirmed=False)
     db.scalar.return_value=r
-    outsider=NS(user_id=uuid4(),allows=lambda *args:True)
+    outsider=Principal(frozenset({('citizen:self',None)}),uuid4())
     with pytest.raises(HTTPException) as exc:
         await service.operate(db,g.id,NS(version=3,text="Still unresolved"),outsider,action)
     assert exc.value.status_code==403
