@@ -8,7 +8,7 @@ from backend.app.core.auth import principal
 from backend.app.infrastructure.database.session import get_db_session
 from backend.app.models.registry import Citizen,Grievance,GrievanceCategory,Department,Assignment,WorkOrder,GrievanceDepartment,WorkflowExecution,WorkflowStep
 from backend.app.agents.assistance import rank_categories,next_citizen_step,plan_steps
-from backend.app.agents.orchestration import risk,workflow_metadata
+from backend.app.agents.orchestration import risk,workflow_metadata,decision_receipt
 from backend.app.services import execution
 router=APIRouter()
 class Intake(BaseModel):
@@ -39,7 +39,7 @@ async def citizen_progress(gid:UUID,response:Response,actor=Depends(principal),d
     protected=bool(g.is_sensitive or g.identity_hidden or c.sensitive or c.identity_hiding)
     saved=await db.scalar(select(WorkflowExecution).where(WorkflowExecution.subject_type=='grievance',WorkflowExecution.subject_id==gid,WorkflowExecution.workflow_type=='intake_advisory').order_by(WorkflowExecution.created_at.desc()).limit(1))
     steps=[] if not saved or protected else (await db.scalars(select(WorkflowStep).where(WorkflowStep.workflow_execution_id==saved.id).order_by(WorkflowStep.started_at,WorkflowStep.id).limit(50))).all()
-    return {'reference':g.public_reference,'status':g.status,'version':g.version,'protected':protected,'sla':risk(g.due_at,datetime.now(timezone.utc)),'workflow_execution':None if protected else workflow_metadata(saved,steps)}
+    return {'reference':g.public_reference,'status':g.status,'version':g.version,'protected':protected,'sla':risk(g.due_at,datetime.now(timezone.utc)),'decision_receipt':decision_receipt(saved,protected),'workflow_execution':None if protected else workflow_metadata(saved,steps)}
 @router.get('/officer/grievances/{gid}/action-plan')
 async def action_plan(gid:UUID,response:Response,actor=Depends(principal),db=Depends(get_db_session)):
     async with db.begin():
