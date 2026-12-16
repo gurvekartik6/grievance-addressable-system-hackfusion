@@ -42,6 +42,13 @@ async def operations(actor=Depends(principal),db=Depends(get_db_session),departm
     def counts(rows): return {name:int(n) if n>=5 else None for name,n in rows}
     workflows=(await db.execute(select(WorkflowExecution.status,func.count()).group_by(WorkflowExecution.status))).all()
     events=(await db.execute(select(OutboxEvent.status,func.count()).group_by(OutboxEvent.status))).all()
+    # Agent metrics use the selected period and exclude protected cases.
+    from backend.app.models.registry import AgentRun
+    agent_rows=(await db.execute(select(AgentRun.status,func.count()).join(
+        WorkflowExecution,AgentRun.workflow_execution_id==WorkflowExecution.id).where(
+        WorkflowExecution.subject_type=='grievance',WorkflowExecution.subject_id.in_(eligible),
+        AgentRun.started_at>=since,AgentRun.started_at<=now).group_by(AgentRun.status))).all()
+
     policies=(await db.scalars(select(PolicyVersion).order_by(PolicyVersion.policy_key,PolicyVersion.version).limit(200))).all()
     audit=(await db.execute(select(AuditLog.action,func.count()).where(AuditLog.created_at>=since).group_by(AuditLog.action))).all()
     department_rows=(await db.execute(select(Department.name,Grievance.status,func.count()).join(GrievanceCategory,GrievanceCategory.responsible_department_id==Department.id).join(Grievance,Grievance.category_id==GrievanceCategory.id).where(Grievance.id.in_(eligible)).group_by(Department.name,Grievance.status))).all()
@@ -50,7 +57,7 @@ async def operations(actor=Depends(principal),db=Depends(get_db_session),departm
         'grievance_statuses':counts(statuses),'sla_statuses':counts(slas),'work_orders':counts(orders),
         'stage_durations':[{'stage':stage,'completed_intervals':int(n) if n>=5 else None,
             'mean_hours':round(float(hours),2) if n>=5 else None} for stage,n,hours in stages],
-        'workflow_health':{s:int(n) for s,n in workflows},'outbox_health':{s:int(n) for s,n in events},
+        'agent_health':counts(agent_rows),'workflow_health':{s:int(n) for s,n in workflows},'outbox_health':{s:int(n) for s,n in events},
         'policies':[{'key':p.policy_key,'version':p.version,'status':p.status,'effective_from':p.effective_from,
             'effective_until':p.effective_until,'requires_human_review':p.rules.get('require_human_review') is True} for p in policies],
         'audit_activity':counts(audit),
