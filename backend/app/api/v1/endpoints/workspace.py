@@ -218,7 +218,8 @@ async def incident_relationships(gid:UUID,response:Response,mode:str=Query(...,p
     g,c=selected
     if g.is_sensitive or g.identity_hidden or c.sensitive or c.identity_hiding:
         return {'selected_reference':g.public_reference,'protected':True,'members':[],'relationships':[],'limit':50}
-    eligible=visible.where(~protected,Grievance.category_id==g.category_id,Grievance.locality_code==g.locality_code)
+    from backend.app.agents.incident_matching import locality_key
+    eligible=visible.where(~protected,Grievance.category_id==g.category_id,locality_key(Grievance.locality_code)==locality_key(g.locality_code))
     relation=GrievanceRelation
     root=await db.scalar(select(relation.target_grievance_id).where(relation.source_grievance_id==gid,relation.relation_type=='related_incident',relation.confirmation_status.in_(['suggested','confirmed']),relation.target_grievance_id.in_(eligible)).order_by(relation.created_at,relation.id).limit(1))
     root=root or gid

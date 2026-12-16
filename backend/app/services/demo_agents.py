@@ -7,23 +7,36 @@ from backend.app.core.config import settings
 from backend.app.models.registry import (Grievance,GrievanceCategory,GrievanceRelation,Assignment,User,UserRole,RolePermission,Permission,OfficerProfile,DepartmentMembership,Department,Notification,OutboxEvent,AuditLog,GrievanceDepartment,GrievanceStatusHistory,SLARecord,Citizen)
 from backend.app.agents.local_intelligence import source,policy_signal,similarity,historical_duration
 from backend.app.models.registry import AIActionLog
+from backend.app.agents.incident_matching import locality_key,lexical_scores,semantic_scores
 
 def protected(g,c):
     return bool(g.is_sensitive or g.identity_hidden or c.sensitive or c.identity_hiding)
 
 async def group(db,g,c):
-    if protected(g,c) or not g.locality_code: return
+    if protected(g,c) or not g.locality_code or not g.locality_code.strip(): return
     # Serialize per category, bounded recent candidates. No changes to references/statuses.
     await db.execute(text('SELECT pg_advisory_xact_lock(hashtext(:key))'),{'key':'incident:'+str(c.id)})
-    candidates=(await db.scalars(select(Grievance).where(Grievance.id!=g.id,Grievance.category_id==c.id,Grievance.locality_code==g.locality_code,Grievance.submitted_at>=g.submitted_at-timedelta(days=3),Grievance.submitted_at<=g.submitted_at,Grievance.is_sensitive.is_(False),Grievance.identity_hidden.is_(False),Grievance.source_grievance_id.is_(None),Grievance.status.not_in(['closed','resolved'])).order_by(Grievance.submitted_at,Grievance.id).limit(50))).all()
-    for old in candidates:
-        score=similarity(g.description,old.description)
-        if score<0.88:continue
+    candidates=(await db.scalars(select(Grievance).where(Grievance.id!=g.id,Grievance.category_id==c.id,locality_key(Grievance.locality_code)==locality_key(g.locality_code),Grievance.submitted_at>=g.submitted_at-timedelta(days=3),Grievance.submitted_at<=g.submitted_at,Grievance.is_sensitive.is_(False),Grievance.identity_hidden.is_(False),Grievance.source_grievance_id.is_(None),Grievance.status.not_in(['closed','resolved'])).order_by(Grievance.submitted_at,Grievance.id).limit(50))).all()
+    lexical=lexical_scores(g.description,[old.description for old in candidates])
+    semantic=[]
+    if candidates and not any(value>=0.88 for value in lexical) and settings.local_embedding_model_path:
+        import asyncio
+        try:
+            semantic=await asyncio.wait_for(asyncio.to_thread(semantic_scores,settings.local_embedding_model_path,g.description,[old.description for old in candidates]),timeout=10)
+        except Exception:
+            semantic=[]
+    for i,old in enumerate(candidates):
+        score=lexical[i];basis='token_cosine_normalized_locality_72h'
+        if score<0.88:
+            if not semantic or semantic[i]<0.94:continue
+            score=semantic[i];basis='local_semantic_normalized_locality_72h'
         root=await db.scalar(select(GrievanceRelation.target_grievance_id).where(GrievanceRelation.source_grievance_id==old.id,GrievanceRelation.relation_type=='related_incident').limit(1)) or old.id
         if root==g.id:continue
         root_case=await db.get(Grievance,root)
-        if not root_case or protected(root_case,c) or root_case.category_id!=c.id or root_case.locality_code!=g.locality_code or root_case.status in ('closed','resolved'):continue
-        await db.execute(insert(GrievanceRelation).values(source_grievance_id=g.id,target_grievance_id=root,relation_type='related_incident',confidence=round(score,4),confirmation_status='suggested',evidence={'basis':'token_cosine_exact_locality_72h','individual_tracking_preserved':True}).on_conflict_do_nothing(index_elements=['source_grievance_id','target_grievance_id','relation_type']))
+        if not root_case or protected(root_case,c) or root_case.category_id!=c.id or root_case.status in ('closed','resolved'):continue
+        same_locality=await db.scalar(select(locality_key(Grievance.locality_code)==locality_key(g.locality_code)).where(Grievance.id==root))
+        if not same_locality:continue
+        await db.execute(insert(GrievanceRelation).values(source_grievance_id=g.id,target_grievance_id=root,relation_type='related_incident',confidence=round(score,4),confirmation_status='suggested',evidence={'basis':basis,'individual_tracking_preserved':True,'confidence_calibrated':False}).on_conflict_do_nothing(index_elements=['source_grievance_id','target_grievance_id','relation_type']))
         return
 
 async def enqueue_simulated(db,event,channel,*,user_id=None,citizen_id=None):

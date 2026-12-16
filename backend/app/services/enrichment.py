@@ -80,8 +80,19 @@ async def enrich(db,event):
         master=next((r for r in source()['grievance_category_master.csv'] if r['category_id']==c.source_category_id),None)
         result['policy_signal']=policy_signal(g.description,c,master)
         if settings.local_embedding_model_path:
-            try: result['semantic_evidence']=await asyncio.wait_for(asyncio.to_thread(semantic_evidence,g.description,c.source_category_id),timeout=25)
-            except Exception: result['semantic_evidence_status']='unavailable'
+            from backend.app.agents.local_vector_index import indexed_evidence
+            try:
+                async with db.begin_nested():
+                    result['semantic_evidence']=await asyncio.wait_for(indexed_evidence(db,g.description,c.source_category_id,settings.local_embedding_model_path),timeout=20)
+                result['semantic_evidence_status']='indexed' if result['semantic_evidence'] else 'index_empty'
+            except Exception:
+                result['semantic_evidence_status']='index_unavailable'
+            if not result.get('semantic_evidence'):
+                try:
+                    result['semantic_evidence']=await asyncio.wait_for(asyncio.to_thread(semantic_evidence,g.description,c.source_category_id),timeout=20)
+                    result['semantic_evidence_status']='local_fallback' if result['semantic_evidence'] else 'no_evidence'
+                except Exception:
+                    result['semantic_evidence_status']='unavailable'
         if settings.isolated_demo_mode:
             from backend.app.services.demo_agents import group
             await group(db,g,c)

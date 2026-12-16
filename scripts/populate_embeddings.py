@@ -31,7 +31,7 @@ async def populate(factory, gemini, datasets, limit):
     return count
 
 if __name__=='__main__':
-    parser=argparse.ArgumentParser(); parser.add_argument('--allow-external-synthetic',action='store_true'); parser.add_argument('--limit',type=int,default=10); parser.add_argument('--production-main',action='store_true'); args=parser.parse_args()
+    parser=argparse.ArgumentParser(); parser.add_argument('--allow-external-synthetic',action='store_true'); parser.add_argument('--limit',type=int,default=10); parser.add_argument('--production-main',action='store_true'); parser.add_argument('--local',action='store_true'); args=parser.parse_args()
     load_dotenv(override=False)
     from backend.app.core.config import settings
     from scripts.isolated_target import require_isolated_target
@@ -42,5 +42,13 @@ if __name__=='__main__':
     else:
         require_isolated_target(settings.database_url)
     from backend.app.infrastructure.database.session import AsyncSessionFactory
-    if not args.allow_external_synthetic or not 1<=args.limit<=800 or AsyncSessionFactory is None: parser.error('Explicit opt-in, database and valid limit required')
-    print(asyncio.run(populate(AsyncSessionFactory,Gemini(),load_all_datasets(),args.limit)))
+    if not 1<=args.limit<=800 or AsyncSessionFactory is None: parser.error('Database and valid limit required')
+    if args.local:
+        if args.production_main or args.allow_external_synthetic or not settings.local_embedding_model_path:
+            parser.error('Local indexing requires an isolated target and configured offline model')
+        from backend.app.agents.local_vector_index import LocalEmbedder
+        model=LocalEmbedder(settings.local_embedding_model_path)
+    else:
+        if not args.allow_external_synthetic: parser.error('Explicit external synthetic opt-in required')
+        model=Gemini()
+    print(asyncio.run(populate(AsyncSessionFactory,model,load_all_datasets(),args.limit)))
