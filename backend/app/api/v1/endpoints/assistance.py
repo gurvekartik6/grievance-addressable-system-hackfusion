@@ -24,7 +24,8 @@ async def intake(data:Intake,response:Response,actor=Depends(principal),db=Depen
     by_code={c.source_category_id or c.code:(c,name) for c,name in rows}
     candidates=[{'id':str(by_code[code][0].id),'name':by_code[code][0].name,'department':by_code[code][1],'sla_days':by_code[code][0].sla_days,'protected':bool(by_code[code][0].sensitive or by_code[code][0].identity_hiding)} for code in rank_categories(data.description,by_code)]
     valid=any(c.id==data.category_candidate for c,_ in rows)
-    return {'mode':'local_category_assistance','candidates':candidates,'next_prompt':next_citizen_step(data.description,data.locality_reference,valid),'external_processing':False,'submission_authorized':False}
+    from backend.app.agents.local_intelligence import urgency
+    return {'structured_draft':{'description':data.description,'locality':data.locality_reference,'urgency':urgency(data.description),'missing_details':[k for k,v in [('description',data.description),('locality',data.locality_reference),('category',valid)] if not v]},'mode':'local_category_assistance','candidates':candidates,'next_prompt':next_citizen_step(data.description,data.locality_reference,valid),'external_processing':False,'submission_authorized':False}
 @router.get('/citizen/grievances/{gid}/agent-progress')
 async def citizen_progress(gid:UUID,response:Response,actor=Depends(principal),db=Depends(get_db_session)):
     if not actor.user_id or not actor.allows('citizen:self'): raise HTTPException(404,'Case unavailable')

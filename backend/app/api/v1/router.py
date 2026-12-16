@@ -52,3 +52,6 @@ router.include_router(assistance.router,tags=['Agent assistance'])
 
 from backend.app.api.v1.endpoints import staff_email
 router.include_router(staff_email.router,tags=['Staff email access'])
+
+from backend.app.api.v1.endpoints import demo
+router.include_router(demo.router,tags=['Isolated demo'])

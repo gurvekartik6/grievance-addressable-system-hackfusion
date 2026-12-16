@@ -1,0 +1,62 @@
+"""Isolated demonstration identities. Never accepted in production."""
+from datetime import datetime,timezone,timedelta
+from hashlib import scrypt,sha256
+from hmac import compare_digest
+from secrets import token_bytes
+from uuid import UUID
+import jwt
+from sqlalchemy import select
+from backend.app.models.registry import IdempotencyRecord, User
+from backend.app.core.config import settings
+
+PROVIDER='isolated_mock'
+ISSUER='urn:jansahayak:isolated-demo'
+SCOPE='isolated_mock_credential'
+DOMAIN='jansahayak.example'
+SLUGS=('pwd','waterdept','sanitationdept','healthdept','electricaldept','revenuedept','ruraldept','municipal','wcd','socialjustice','educationdept','transportdept','agriculturedept','animaldept','fooddept','safetydept','womensupport','childprotection','disasterdept','grievancedept')
+
+def enabled():
+    return settings.environment=='testing' and settings.isolated_demo_mode
+
+def account_specs():
+    for i,slug in enumerate(SLUGS,1):
+        code=f'D{i:03}'
+        yield (f'{slug}@{DOMAIN}','department',code,'supervisor',f'{slug} supervisor')
+        for n in range(1,21):
+            yield (f'officer{n:02}{slug}@{DOMAIN}','department',code,'officer',f'{slug} officer {n:02}')
+    yield (f'admin@{DOMAIN}','admin',None,'admin','Demo administrator')
+    for n in (1,2):
+        yield (f'reviewer{n:02}@{DOMAIN}','officer',None,'reviewer',f'Independent reviewer {n:02}')
+    yield (f'citizen@{DOMAIN}','citizen',None,'citizen','Demo citizen')
+
+def password_hash(password,salt=None):
+    salt=salt or token_bytes(16)
+    return salt.hex()+':'+scrypt(password.encode(),salt=salt,n=16384,r=8,p=1,dklen=32,maxmem=64*1024*1024).hex()
+
+def matches(password,stored):
+    try:
+        salt,_=stored.split(':',1)
+        return compare_digest(password_hash(password,bytes.fromhex(salt)),stored)
+    except (ValueError,TypeError): return False
+
+def credential_key(email): return sha256(email.encode()).hexdigest()
+
+def issue(user_id):
+    if not enabled(): raise ValueError('Demo disabled')
+    now=datetime.now(timezone.utc)
+    return jwt.encode({'sub':str(user_id),'iss':ISSUER,'aud':ISSUER,'iat':now,'exp':now+timedelta(hours=2)},settings.demo_signing_key,algorithm='HS256')
+
+def verify(token):
+    if not enabled(): raise jwt.InvalidTokenError('Demo disabled')
+    data=jwt.decode(token,settings.demo_signing_key,algorithms=['HS256'],issuer=ISSUER,audience=ISSUER,options={'require':['sub','iss','aud','exp','iat']})
+    return str(UUID(data['sub']))
+
+async def authenticate(db,email,password):
+    import asyncio
+    email=email.strip().lower()
+    row=await db.scalar(select(IdempotencyRecord).where(IdempotencyRecord.scope==SCOPE,IdempotencyRecord.idempotency_key==credential_key(email),IdempotencyRecord.status=='completed'))
+    # Equal-cost check for absent accounts.
+    stored=(row.response_snapshot or {}).get('hash','') if row else '00'*16+':'+'00'*32
+    ok=await asyncio.to_thread(matches,password,stored)
+    user=await db.get(User,row.resource_id) if row and ok else None
+    return issue(user.id) if user and user.is_active and user.email==email and not user.is_service_account else None

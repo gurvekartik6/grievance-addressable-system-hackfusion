@@ -29,6 +29,14 @@ class Principal:
 async def verify_token(credentials: HTTPAuthorizationCredentials | None = Depends(bearer)):
     if not credentials:
         raise HTTPException(401, 'Bearer token required', headers={'WWW-Authenticate': 'Bearer'})
+    from backend.app.services.demo_identity import enabled,verify,ISSUER,PROVIDER
+    if enabled():
+        try:
+            untrusted=jwt.decode(credentials.credentials,options={'verify_signature':False})
+            if untrusted.get('iss')==ISSUER:
+                subject=VerifiedSubject(verify(credentials.credentials));subject.provider=PROVIDER;return subject
+        except (jwt.InvalidTokenError,ValueError,TypeError):
+            raise HTTPException(401,'Invalid access token') from None
     if not all((settings.oidc_issuer, settings.oidc_audience, settings.oidc_public_key or settings.oidc_jwks_url)):
         raise HTTPException(503, 'Identity provider not configured')
     try:
@@ -76,6 +84,7 @@ async def principal(subject=Depends(verify_token)):
     # Separate short-lived read session avoids autobegin conflicts with write services.
     if AsyncSessionFactory is None:
         raise HTTPException(503, "Identity store unavailable")
+    provider=getattr(subject,'provider',settings.oidc_provider)
     async with AsyncSessionFactory() as session:
         from backend.app.services.staff_email import bind_approved_email
         if getattr(subject,'email',None):
@@ -83,11 +92,11 @@ async def principal(subject=Depends(verify_token)):
         query = select(Permission.code, UserRole.scope_department_id).select_from(User).join(
             ExternalIdentity, ExternalIdentity.user_id == User.id).join(UserRole, UserRole.user_id == User.id).join(
             RolePermission, RolePermission.role_id == UserRole.role_id).join(Permission, Permission.id == RolePermission.permission_id).where(
-            User.is_active.is_(True), ExternalIdentity.provider == settings.oidc_provider, ExternalIdentity.subject == subject)
-        user_id = await session.scalar(select(User.id).join(ExternalIdentity, ExternalIdentity.user_id == User.id).where(User.is_active.is_(True), User.is_service_account.is_(False), ExternalIdentity.provider == settings.oidc_provider, ExternalIdentity.subject == subject))
-        if user_id is None and settings.oidc_auto_provision_citizens:
+            User.is_active.is_(True), ExternalIdentity.provider == provider, ExternalIdentity.subject == subject)
+        user_id = await session.scalar(select(User.id).join(ExternalIdentity, ExternalIdentity.user_id == User.id).where(User.is_active.is_(True), User.is_service_account.is_(False), ExternalIdentity.provider == provider, ExternalIdentity.subject == subject))
+        if user_id is None and provider==settings.oidc_provider and settings.oidc_auto_provision_citizens:
             await provision_citizen(session, subject)
-            user_id = await session.scalar(select(User.id).join(ExternalIdentity, ExternalIdentity.user_id == User.id).where(User.is_active.is_(True), User.is_service_account.is_(False), ExternalIdentity.provider == settings.oidc_provider, ExternalIdentity.subject == subject))
+            user_id = await session.scalar(select(User.id).join(ExternalIdentity, ExternalIdentity.user_id == User.id).where(User.is_active.is_(True), User.is_service_account.is_(False), ExternalIdentity.provider == provider, ExternalIdentity.subject == subject))
         if user_id is None:
             raise HTTPException(403, "Identity not provisioned")
         return Principal(frozenset(tuple(row) for row in (await session.execute(query.where(User.id == user_id))).all()), user_id)

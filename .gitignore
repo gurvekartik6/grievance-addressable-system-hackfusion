@@ -49,3 +49,6 @@ desktop.ini
 .pgpass
 .pg_service.conf
 backups/
+
+# Private local demo credentials
+*demo-credentials*.csv

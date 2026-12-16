@@ -152,8 +152,13 @@ async def monitor_one(db):
 async def notify(db,event):
     g=await db.get(Grievance,event.aggregate_id)
     c=await db.get(GrievanceCategory,g.category_id) if g else None
+    from backend.app.services.demo_agents import enqueue_simulated
+    from backend.app.core.config import settings
     if g and c and g.citizen_id and not (g.is_sensitive or g.identity_hidden or c.sensitive or c.identity_hiding):
         db.add(Notification(citizen_id=g.citizen_id,channel='in_app',template_key=event.event_type,payload={'reference':g.public_reference},status='pending'))
+        if settings.isolated_demo_mode or settings.simulated_channels:
+            for channel in ('email','whatsapp','sms'):
+                await enqueue_simulated(db,event,channel,citizen_id=g.citizen_id)
     if not g or not c or not c.responsible_department_id: return
     from backend.app.models.registry import User, UserRole, RolePermission, Permission
     from backend.app.core.auth import Principal
@@ -177,10 +182,21 @@ async def notify(db,event):
     grants={}
     for uid,code,scope in rows: grants.setdefault(uid,set()).add((code,scope))
     protected=bool(g.is_sensitive or g.identity_hidden or c.sensitive or c.identity_hiding)
+    selected=None
+    if settings.isolated_demo_mode and event.event_type in ('execution.officer_designated','execution.officer_reassigned','execution.sla_alert','review.decision_recorded'):
+        from backend.app.models.registry import DepartmentMembership
+        selected=set((await db.scalars(select(DepartmentMembership.user_id).where(DepartmentMembership.department_id==d,DepartmentMembership.membership_role=='supervisor'))).all())
+        selected.update((await db.scalars(select(Assignment.assignee_user_id).where(Assignment.grievance_id==g.id,Assignment.status=='assigned',Assignment.assignee_user_id.is_not(None)))).all())
     for uid,permissions in grants.items():
+        if selected is not None and uid not in selected and not any(code=='intelligence:admin' for code,_ in permissions):continue
         target=Principal(frozenset(permissions),uid)
         if any(target.allows(cap,department) and (not protected or target.allows('review:sensitive',department)) for cap in capabilities for department in departments):
             db.add(Notification(recipient_user_id=uid,channel='in_app',template_key='staff.queue_updated',payload={},status='pending'))
+            if not protected and (settings.isolated_demo_mode or settings.simulated_channels):
+                for channel in ('email','whatsapp','sms'):
+                    await enqueue_simulated(db,event,channel,user_id=uid)
+                if event.event_type in ('execution.officer_designated','execution.officer_reassigned'):
+                    await enqueue_simulated(db,event,'mock_webhook',user_id=uid)
 
 HANDLERS={name:notify for name in ('execution.assigned','execution.started','execution.order_created','execution.order_updated','execution.sla_alert')}
 HANDLERS.update({name:notify for name in ('lifecycle.clarification_requested','lifecycle.clarification_answered','review.requested','review.decision_recorded','grievance.status_changed','enrichment.started','enrichment.manual_fallback','enrichment.manual_triage')})
@@ -279,7 +295,11 @@ async def escalate_dependency(db,gid,oid,data,actor):
 HANDLERS['execution.dependency_escalated']=notify
 
 from backend.app.services.enrichment import enrich
-HANDLERS['grievance.submitted']=enrich
+async def enrich_and_notify(db,event):
+    await enrich(db,event)
+    await notify(db,event)
+
+HANDLERS['grievance.submitted']=enrich_and_notify
 
 
 async def request_support(db,gid,data,actor,accept=False,cancel=False):
@@ -314,3 +334,10 @@ async def request_support(db,gid,data,actor,accept=False,cancel=False):
 
 HANDLERS['execution.support_requested']=notify
 HANDLERS['execution.support_cancelled']=notify
+
+from backend.app.services.demo_agents import auto_assign,simulate_delivery
+async def approved_dispatch(db,event):
+    await auto_assign(db,event)
+    await notify(db,event)
+HANDLERS['review.decision_recorded']=approved_dispatch
+HANDLERS['communication.simulate']=simulate_delivery

@@ -143,11 +143,18 @@ class CitizenService:
 
     async def grievances(self, reference=None, offset=0, limit=50):
         q=select(Grievance).join(Citizen,Grievance.citizen_id==Citizen.id).where(Citizen.user_id==self.user_id)
+        async def view(g):
+            result=self.grievance_view(g)
+            category=await self.db.get(GrievanceCategory,g.category_id)
+            department=await self.db.get(Department,category.responsible_department_id) if category and category.responsible_department_id else None
+            result['department_name']=department.name if department else None
+            result['category_name']=category.name if category else None
+            return result
         if reference is not None:
             row=await self.db.scalar(q.where(Grievance.public_reference==reference))
             if row is None: raise HTTPException(404,'Grievance not found')
-            return self.grievance_view(row)
-        return [self.grievance_view(g) for g in (await self.db.scalars(q.order_by(Grievance.submitted_at.desc(),Grievance.id).offset(offset).limit(limit))).all()]
+            return await view(row)
+        return [await view(g) for g in (await self.db.scalars(q.order_by(Grievance.submitted_at.desc(),Grievance.id).offset(offset).limit(limit))).all()]
 
 async def advance_enrichment(session, grievance_id, expected_version, target, actor):
     """Internal command only; no public bypass of policy/human review."""

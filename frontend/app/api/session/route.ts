@@ -13,7 +13,7 @@ function allowed(req:NextRequest){
  const site=req.headers.get('sec-fetch-site');
  return req.headers.get('x-jansahayak-session')==='1'
    &&(!site||site==='same-origin')
-   &&(!origin||origin===req.nextUrl.origin);
+   &&(!origin||origin===req.nextUrl.origin||(site==='same-origin'&&origin===`${req.nextUrl.protocol}//${req.headers.get('host')}`));
 }
 function remaining(token:unknown):number{
  if(typeof token!=='string'||token.length>3500||!/^[-_A-Za-z0-9]+\.[-_A-Za-z0-9]+\.[-_A-Za-z0-9]+$/.test(token))return 0;

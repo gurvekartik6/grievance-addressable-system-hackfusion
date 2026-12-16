@@ -8,6 +8,7 @@ from backend.app.services.worker_health import record_heartbeat
 from backend.app.infrastructure.database.session import AsyncSessionFactory
 from backend.app.services.execution import monitor_one,HANDLERS
 from backend.app.services.outbox import process_one
+from backend.app.services.demo_agents import predictive_monitor
 
 async def run(factory=None, once=False):
     global last_success,last_error
@@ -31,6 +32,8 @@ async def run(factory=None, once=False):
                 async with factory() as db: await cleanup_quotas(db)
                 last_cleanup=now
             async with factory() as db: monitored=await monitor_one(db)
+            if not monitored:
+                async with factory() as db: monitored=await predictive_monitor(db)
             async with factory() as db: processed=await process_one(db,HANDLERS,quarantine_unknown=True)
         except Exception:
             if once: raise

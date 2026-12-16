@@ -75,6 +75,16 @@ async def enrich(db,event):
     else:
         workflow.status='completed'
         move(db,g,'triage',p)
+    if not (g.is_sensitive or g.identity_hidden or c.sensitive or c.identity_hiding):
+        from backend.app.agents.local_intelligence import source,policy_signal,semantic_evidence
+        master=next((r for r in source()['grievance_category_master.csv'] if r['category_id']==c.source_category_id),None)
+        result['policy_signal']=policy_signal(g.description,c,master)
+        if settings.local_embedding_model_path:
+            try: result['semantic_evidence']=await asyncio.wait_for(asyncio.to_thread(semantic_evidence,g.description,c.source_category_id),timeout=25)
+            except Exception: result['semantic_evidence_status']='unavailable'
+        if settings.isolated_demo_mode:
+            from backend.app.services.demo_agents import group
+            await group(db,g,c)
     stages=result.pop('stages',[])
     for stage in stages:
         db.add(WorkflowStep(workflow_execution_id=workflow.id,step_key=stage['key'],step_type='langgraph',status=stage['status'],attempt_count=1,started_at=datetime.fromisoformat(stage['started_at']),completed_at=datetime.fromisoformat(stage['completed_at'])))

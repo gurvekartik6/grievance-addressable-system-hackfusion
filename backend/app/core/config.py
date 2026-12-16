@@ -40,11 +40,19 @@ class Settings(BaseSettings):
     durable_intake_checkpoints: bool = False
     distributed_rate_limits: bool = True
     embedded_worker: bool = True
+    isolated_demo_mode: bool = False
+    demo_signing_key: str = ""
+    simulated_channels: bool = False
+    local_embedding_model_path: str = ""
     # Explicit operator opt-in, one execution per unique diagnostic ID.
     ai_diagnostic_run_id: str = Field(default='',max_length=80)
 
     @model_validator(mode="after")
     def validate_security(self):
+        if self.isolated_demo_mode:
+            from sqlalchemy.engine import make_url
+            if self.environment != "testing" or not self.database_url or make_url(self.database_url).host not in ("localhost", "127.0.0.1", "::1") or len(self.demo_signing_key)<32:
+                raise ValueError("Demo identities require an isolated local testing database and independent signing key")
         if self.environment == "production" and (self.database_ssl != "verify-full" or self.debug):
             raise ValueError("Production requires database TLS and debug disabled")
         if self.environment == "production":
