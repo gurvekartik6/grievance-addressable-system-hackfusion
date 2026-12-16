@@ -1,24 +1,45 @@
-"""Opt-in metadata-only trace; never pass text, identities or evidence payloads."""
+"""Opt-in metadata-only tracing and structured stage logs."""
+import logging
+import json
 import os
-from contextlib import contextmanager
+from time import monotonic
+from contextlib import contextmanager, ExitStack
+
+logger = logging.getLogger("jansahayak.agents")
+STAGES = frozenset({'retrieval','verification','risk','policy','classification','recommendation','intake_advisory','synthetic_demo'})
+
 @contextmanager
 def trace_step(step, trace_id=None):
-    if step not in {'retrieval','verification','risk','policy','classification','recommendation','intake_advisory','synthetic_demo'}: raise ValueError('Unknown step')
-    if os.getenv('LANGFUSE_ENABLED')!='1':
-        yield False
-        return
-    from contextlib import ExitStack
-    stack=ExitStack()
-    started=False
+    if step not in STAGES:
+        raise ValueError('Unknown step')
+    started_at = monotonic()
+    stack = ExitStack()
+    traced = False
+    outcome = 'completed'
+    logger.info(json.dumps({'event':'agent_stage_started','stage':step}))
     try:
-        from langfuse import get_client
-        kwargs={'trace_context':{'trace_id':trace_id}} if trace_id else {}
-        stack.enter_context(get_client().start_as_current_observation(name=step,as_type='span',**kwargs))
-        started=True
-    except Exception:
-        stack.close()
-    try:
-        yield started
+        if os.getenv('LANGFUSE_ENABLED') == '1':
+            try:
+                from langfuse import get_client
+                kwargs = {'trace_context': {'trace_id':trace_id}} if trace_id else {}
+                stack.enter_context(get_client().start_as_current_observation(name=step,as_type='span',**kwargs))
+                traced = True
+            except Exception:
+                try:
+                    stack.close()
+                except Exception:
+                    pass
+                logger.warning(json.dumps({'event':'agent_trace_unavailable','stage':step}))
+        try:
+            yield traced
+        except BaseException:
+            outcome = 'failed'
+            raise
     finally:
-        try: stack.close()
-        except Exception: pass
+        try:
+            stack.close()
+        except Exception:
+            logger.warning(json.dumps({'event':'agent_trace_finalize_failed','stage':step}))
+        logger.info(json.dumps({'event':'agent_stage_finished','stage':step,'outcome':outcome,
+                                'duration_ms':round((monotonic()-started_at)*1000),
+                                'trace_started':traced}))
