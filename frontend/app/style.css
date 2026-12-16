@@ -57,3 +57,6 @@ nav a{padding:10px 14px;border:1px solid #075c59;border-radius:6px;color:#075c59
 .conversation-actions{display:flex;flex-wrap:wrap;gap:10px;margin:14px 0}
 .citizen-conversation button{min-height:46px;font:inherit;overflow-wrap:anywhere}
 @media(max-width:520px){.conversation-heading{flex-wrap:wrap}.conversation-bubble{max-width:96%;padding:10px 12px}.conversation-actions button,.conversation-compose button{width:100%}.citizen-conversation{max-width:100%}}
+
+/* M17 accessible controls */
+.staff-email input,.staff-email select{font-size:1rem;min-height:44px}.staff-email button,.civic-workspace .dashboard-sidebar button{min-height:44px}.staff-email details{margin:12px 0;padding:12px;border:1px solid #c4d5e2;border-radius:8px}.staff-email summary{cursor:pointer;font-weight:650}.staff-email article,.citizen-conversation .civic-draft-recovery article{overflow-wrap:anywhere}.citizen-conversation .conversation-compose input,.citizen-conversation .conversation-compose textarea{font-size:1.1rem}

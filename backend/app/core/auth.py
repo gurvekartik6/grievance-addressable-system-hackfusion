@@ -13,6 +13,10 @@ from backend.app.models.registry import User, ExternalIdentity, UserRole, RolePe
 
 bearer = HTTPBearer(auto_error=False)
 
+class VerifiedSubject(str):
+    def __new__(cls,subject,email=None):
+        obj=super().__new__(cls,subject);obj.email=email;return obj
+
 @dataclass(frozen=True)
 class Principal:
     grants: frozenset[tuple[str, UUID | None]]
@@ -31,7 +35,8 @@ async def verify_token(credentials: HTTPAuthorizationCredentials | None = Depend
         claims = await asyncio.to_thread(decode_access, credentials.credentials, settings)
         if not isinstance(claims['sub'], str) or not claims['sub']:
             raise jwt.InvalidTokenError('Invalid subject')
-        return claims['sub']
+        from backend.app.services.staff_email import verified_email
+        return VerifiedSubject(claims['sub'],verified_email(claims,settings))
     except jwt.PyJWKClientConnectionError:
         raise HTTPException(503, "Identity provider unavailable") from None
     except (jwt.InvalidTokenError, jwt.PyJWKClientError, ValueError):
@@ -72,6 +77,9 @@ async def principal(subject=Depends(verify_token)):
     if AsyncSessionFactory is None:
         raise HTTPException(503, "Identity store unavailable")
     async with AsyncSessionFactory() as session:
+        from backend.app.services.staff_email import bind_approved_email
+        if getattr(subject,'email',None):
+            await bind_approved_email(session,str(subject),subject.email,settings.oidc_provider)
         query = select(Permission.code, UserRole.scope_department_id).select_from(User).join(
             ExternalIdentity, ExternalIdentity.user_id == User.id).join(UserRole, UserRole.user_id == User.id).join(
             RolePermission, RolePermission.role_id == UserRole.role_id).join(Permission, Permission.id == RolePermission.permission_id).where(

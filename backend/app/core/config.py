@@ -33,6 +33,8 @@ class Settings(BaseSettings):
     oidc_public_key: str = ""
     oidc_jwks_url: str = ""
     oidc_provider: str = "oidc"
+    oidc_email_claim: str = "email"
+    oidc_email_verified_claim: str = "email_verified"
     oidc_auto_provision_citizens: bool = False
     staff_bootstrap_sha256: str = ""
     durable_intake_checkpoints: bool = False

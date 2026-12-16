@@ -1,5 +1,5 @@
 'use client';
-import {useState,useRef,type FormEvent} from 'react';
+import {useState,useRef,useEffect,type FormEvent} from 'react';
 import {request,ApiError,errorMessage,type Category,type Draft,type Fields} from '../lib/api';
 import {tr} from '../lib/i18n';
 import VoiceInput from './voice-input';
@@ -14,6 +14,9 @@ export default function CitizenConversation({token,lang,categories,profileName,l
  const t=(key:string)=>tr(lang,key);
  const [stage,Stage]=useState<Stage>('issue'),[fields,Fields]=useState<Fields>(empty),[name,Name]=useState(''),[answer,Answer]=useState(''),[candidates,Candidates]=useState<Candidate[]>([]),[busy,Busy]=useState(false),[message,Message]=useState(''),[saved,Saved]=useState<Draft|null>(null),[receipt,Receipt]=useState<Receipt|null>(null),[voice,Voice]=useState(false);
  const pending=useRef(false);
+ const [recovery,Recovery]=useState<Draft[]|null>(null),[speech,Speech]=useState(false);
+ useEffect(()=>{Speech('speechSynthesis' in window);return()=>{if('speechSynthesis' in window)window.speechSynthesis.cancel()}},[]);
+ function speak(text:string){if(!speech)return;window.speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t(text));u.lang=({en:'en-IN',hi:'hi-IN',mr:'mr-IN',gu:'gu-IN',te:'te-IN'} as Record<string,string>)[lang]||'en-IN';window.speechSynthesis.speak(u)}
  const questions={issue:'What problem are you facing?',place:'Where did this happen? Enter your village, ward or locality.',name:'What name should we use for this complaint?'};
  const stages:Stage[]=['issue','place','name','category','review','done'];
  const index=stages.indexOf(stage);
@@ -30,15 +33,24 @@ export default function CitizenConversation({token,lang,categories,profileName,l
   if(stage==='name'){Name(value);Answer('');Stage('category');await run(async()=>{const result=await request<{candidates:Candidate[]}>(token,'/citizen/intake-assistance','POST',{description:fields.description,locality_reference:fields.locality_reference,category_candidate:null});Candidates(result.candidates||[])});}
  }
  function choose(id:string){if(!id||pending.current)return;Fields(old=>({...old,category_candidate:id}));Message('');Stage('review')}
+ async function persist(){
+  const current={...fields,description:stage==='issue'?(answer.trim()||fields.description):fields.description,locality_reference:stage==='place'?(answer.trim()||fields.locality_reference):fields.locality_reference};
+  const body={description:current.description||null,locality_reference:current.locality_reference||null,category_candidate:current.category_candidate||null};
+  const draft=saved?await request<Draft>(token,'/citizen/drafts/'+encodeURIComponent(saved.draft_id),'PATCH',{expected_draft_version:saved.version,draft_fields:body}):await request<Draft>(token,'/citizen/drafts','POST',{language:lang,input_mode:voice?'voice':'text',transcript:null,draft_fields:body});
+  Saved(draft);return draft;
+ }
+ async function recover(id:string){
+  const draft=await request<Draft>(token,'/citizen/drafts/'+encodeURIComponent(id));
+  if(draft.receipt){Receipt({tracking_reference:draft.receipt.tracking_reference,status:draft.receipt.status,grievance_id:draft.receipt.grievance_id||''});Stage('done');return}
+  const next={description:draft.draft_fields.description||'',locality_reference:draft.draft_fields.locality_reference||'',category_candidate:draft.draft_fields.category_candidate||''};
+  Fields(next);Saved(draft);Candidates([]);Name(profileName||'');Answer(next.description&&next.locality_reference?profileName||'':'');Stage(!next.description?'issue':!next.locality_reference?'place':'name');Recovery(null)
+ }
  async function confirm(){
   if(stage!=='review'||!fields.category_candidate||!fields.description.trim()||!fields.locality_reference.trim()||!name.trim())return;
   await run(async()=>{
+   await request(token,'/citizen/profile','PUT',{full_name:name,preferred_language:lang});
    let draft=saved;
-   if(!draft){
-    await request(token,'/citizen/profile','PUT',{full_name:name,preferred_language:lang});
-    draft=await request<Draft>(token,'/citizen/drafts','POST',{language:lang,input_mode:voice?'voice':'text',transcript:null,draft_fields:fields});
-    Saved(draft);
-   }
+   if(!draft||(['description','locality_reference','category_candidate'] as (keyof Fields)[]).some(k=>draft!.draft_fields[k]!==fields[k]))draft=await persist();
    if(draft.missing_fields.length){Message('Required grievance fields missing');return}
    const result=await request<Receipt>(token,'/citizen/drafts/'+encodeURIComponent(draft.draft_id)+'/confirm','POST',{expected_draft_version:draft.version,citizen_confirmed:true,confirmed_fields:draft.draft_fields},'draft-confirm:'+draft.draft_id+':'+draft.version);
    Receipt(result);Stage('done');
@@ -64,11 +76,13 @@ export default function CitizenConversation({token,lang,categories,profileName,l
    {stage==='review'&&<div className="conversation-bubble assistant">{t('Please check your answers. Shall I submit this complaint?')}</div>}
    {stage==='done'&&<div className="conversation-bubble assistant"><strong>{t('Grievance registered')}</strong><p>{t('Your complaint has been submitted. Keep the tracking reference for future updates.')}</p><strong className="conversation-reference">{receipt?.tracking_reference}</strong></div>}
   </div>
+  {speech&&stage!=='done'&&<button type="button" className="civic-outline" onClick={()=>speak(index<3?questions[stage as keyof typeof questions]:stage==='category'?'Which service matches your problem?':'Please check your answers. Shall I submit this complaint?')}>{t('Read question aloud')}</button>}
   <Feedback busy={busy} message={message} lang={lang} error/>
+  {stage!=='done'&&<details className="civic-draft-recovery"><summary>{t('Save or resume conversation')}</summary><button type="button" disabled={busy||(!fields.description&&!answer.trim())} onClick={()=>void run(async()=>{await persist();Recovery(null)})}>{t('Save conversation')}</button>{saved&&<p role="status">{t('Your draft is saved. You can also recover it from the registration form.')}</p>}<button type="button" disabled={busy} onClick={()=>void run(async()=>Recovery(await request<Draft[]>(token,'/citizen/drafts?limit=30')))}>{t('Load saved complaints')}</button>{recovery?.map(d=><article key={d.draft_id}><p>{d.draft_fields.description||'—'} · {t(d.status.replaceAll('_',' '))}</p><button type="button" disabled={busy} onClick={()=>{if(window.confirm(t('Open saved complaint and replace the current form?')))void run(()=>recover(d.draft_id))}}>{t(d.status==='submitted'?'Recover receipt':'Resume draft')}</button></article>)}{recovery?.length===0&&<p>{t('No saved complaints found.')}</p>}</details>}
   {index<3&&<form onSubmit={advance} className="conversation-compose">
    <label htmlFor="conversation-answer">{t('Your answer')}</label>
    {stage==='issue'?<textarea id="conversation-answer" rows={3} required maxLength={10000} value={answer} disabled={busy} onChange={e=>Answer(e.target.value)}/>:<input id="conversation-answer" required maxLength={stage==='place'?100:180} value={answer} disabled={busy} onChange={e=>Answer(e.target.value)}/>}
-   {stage==='issue'&&<VoiceInput lang={lang} onTranscript={value=>{Answer(value);Voice(true)}}/>}
+   <VoiceInput lang={lang} onTranscript={value=>{Answer(value.slice(0,stage==='issue'?10000:stage==='place'?100:180));Voice(true)}}/>
    <button type="submit" disabled={busy||!answer.trim()}>{t('Send answer')}</button>
   </form>}
   {stage==='category'&&<div className="conversation-choices">
@@ -76,7 +90,7 @@ export default function CitizenConversation({token,lang,categories,profileName,l
    <label>{t('Choose a category yourself')}<select disabled={busy} value={fields.category_candidate} onChange={e=>choose(e.target.value)}><option value="">{t('Select category')}</option>{categories.map(c=><option key={c.id} value={c.id}>{t(c.name)}</option>)}</select></label>
    {!categories.length&&<button type="button" disabled={busy} onClick={onReloadCategories}>{t('Load categories')}</button>}
   </div>}
-  {stage==='review'&&<div className="conversation-actions"><button type="button" disabled={busy} onClick={()=>void confirm()}>{t('Yes, submit my complaint')}</button><button type="button" className="civic-outline" disabled={busy||!!saved} onClick={()=>{Stage('issue');Answer(fields.description)}}>{t('Change my answers')}</button>{saved&&<p>{t('Your draft is saved. You can also recover it from the registration form.')}</p>}</div>}
+  {stage==='review'&&<div className="conversation-actions"><button type="button" disabled={busy} onClick={()=>void confirm()}>{t('Yes, submit my complaint')}</button><button type="button" className="civic-outline" disabled={busy} onClick={()=>{Stage('issue');Answer(fields.description)}}>{t('Change my answers')}</button>{saved&&<p>{t('Your draft is saved. You can also recover it from the registration form.')}</p>}</div>}
   {stage==='done'&&<button type="button" onClick={onTrack}>{t('Track your complaint')}</button>}
   <div className="conversation-actions secondary"><button type="button" className="civic-outline" disabled={busy} onClick={reset}>{t('Start new conversation')}</button><button type="button" className="civic-outline" disabled={busy} onClick={()=>{if(stage==='done'||!fields.description||window.confirm(t('Open the registration form? Unsaved answers will be cleared.')))onForm()}}>{t('Use registration form instead')}</button></div>
  </div>
