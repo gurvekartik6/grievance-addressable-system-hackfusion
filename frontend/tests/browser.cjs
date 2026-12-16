@@ -16,6 +16,15 @@ const assert = require('node:assert/strict');
   assert.equal(await page.getByRole('button',{name:'Sign out'}).count(),0);
   await page.getByRole('heading',{name:'Your concerns. Our shared responsibility.'}).waitFor();
   await page.getByRole('heading',{name:'Quick services'}).waitFor();
+  await page.getByRole('button',{name:'Dark theme',exact:true}).click();
+  await page.waitForFunction(()=>document.documentElement.dataset.serviceTheme==='dark');
+  await page.reload();
+  await page.waitForFunction(()=>document.documentElement.dataset.serviceTheme==='dark');
+  await page.getByRole('button',{name:'Light theme',exact:true}).click();
+  await page.getByRole('button',{name:'Large text',exact:true}).click();
+  await page.waitForFunction(()=>document.documentElement.dataset.serviceText==='large');
+  await assertResponsive(page,'Large-text homepage',[320,768,1280]);
+  await page.getByRole('button',{name:'Large text',exact:true}).click();
   assert.equal(await page.locator('.m13-node').count(),0);
   assert.equal(await page.locator('.demo-strip').count(),0);
   await page.getByRole('combobox',{name:'Language'}).selectOption('gu');
@@ -75,7 +84,7 @@ const assert = require('node:assert/strict');
   const state='s'.repeat(43), verifier='v'.repeat(43);
   const token='e30.'+Buffer.from(JSON.stringify({exp:Math.floor(Date.now()/1000)+120})).toString('base64url')+'.synthetic';
   await page.route('https://identity.example.test/oauth/token',route=>route.fulfill({json:{access_token:token,token_type:'Bearer'}}));
-  let lifecycleStatus='resolved', lifecycleVersion=5, draftAttempts=0;
+  let lifecycleStatus='resolved', lifecycleVersion=5, draftAttempts=0, notificationLoads=0;
   let releaseIntake;
   const intakeGate=new Promise(resolve=>{releaseIntake=resolve});
   const syntheticCase=()=>({grievance_id:'synthetic-case',tracking_reference:'TEST-1',status:lifecycleStatus,description:'Synthetic issue',submitted_at:'2026-01-01T00:00:00Z',version:lifecycleVersion});
@@ -91,6 +100,8 @@ const assert = require('node:assert/strict');
    if(path.endsWith('/citizen/drafts')&&route.request().method()==='POST'){if(route.request().postDataJSON().draft_fields.description==='Sample issue')return route.fulfill({json:{draft_id:'chat-draft',version:1,status:'needs_clarification',draft_fields:route.request().postDataJSON().draft_fields,missing_fields:['locality_reference','category_candidate']}});draftAttempts++;if(draftAttempts===1)return route.fulfill({status:409,headers:{'X-Request-ID':'12345678-1234-1234-1234-123456789abc'},json:{detail:'Case state or version conflict'}});return route.fulfill({json:{draft_id:'demo-draft',version:1,status:'awaiting_confirmation',draft_fields:route.request().postDataJSON().draft_fields,missing_fields:[]}});}
    if(path.endsWith('/demo-draft/confirm')){assert.equal(route.request().postDataJSON().citizen_confirmed,true);assert.ok(route.request().headers()['idempotency-key']);return route.fulfill({json:{tracking_reference:'TEST-NEW',status:'submitted'}})}
    if(path.endsWith('/citizen/grievances')) return route.fulfill({json:[syntheticCase()]});
+   if(path.endsWith('/TEST-1/timeline'))return route.fulfill({json:[{status:'submitted',at:'2026-01-01T00:00:00Z'},{status:'resolved',at:'2026-01-02T00:00:00Z'}]});
+   if(path.endsWith('/workspace/notifications')&&notificationLoads++===0)return route.fulfill({json:[{id:'demo-notice-1',event:'grievance.submitted',status:'simulated_delivered',channel:'whatsapp',at:'2026-01-01T00:00:00Z',reference:'TEST-1',message:'Synthetic receipt',attempts:1,simulated:true},{id:'demo-notice-2',event:'grievance.submitted',status:'pending',channel:'in_app',at:'2026-01-01T00:00:00Z',reference:'TEST-1'}]});
    if(path.endsWith('/synthetic-case/lifecycle')) return route.fulfill({json:{status:lifecycleStatus,version:lifecycleVersion,resolution:'Synthetic resolution'}});
    if(path.endsWith('/synthetic-case/resolution/dispute')){
     assert.deepEqual(route.request().postDataJSON(),{version:5,text:'Issue remains'});
@@ -159,6 +170,11 @@ const assert = require('node:assert/strict');
   await page.getByText('TEST-NEW',{exact:true}).waitFor();
   await page.getByRole('button',{name:'Track your complaint'}).click();
   await page.getByRole('button',{name:'My grievances',exact:true}).waitFor();
+  await page.getByRole('button',{name:'Open grievance details'}).click();
+  await page.getByRole('heading',{name:'Case history',exact:true}).waitFor();
+  await page.locator('.experience-history').getByText('resolved',{exact:true}).waitFor();
+  await page.locator('.m13-progress .m13-node[data-state=completed]').waitFor();
+  await page.getByRole('button',{name:'Hide progress details'}).click();
   await page.getByRole('button',{name:'View agent progress'}).click();
   await page.locator('.m13-progress .m13-node[data-state=completed]').waitFor();
   await page.getByRole('button',{name:'View resolution / clarification'}).click();
@@ -169,6 +185,12 @@ const assert = require('node:assert/strict');
   await page.getByText('disputed · Version 6',{exact:true}).waitFor();
   assert.equal(await page.getByRole('button',{name:'Accept and close'}).count(),0);
   await page.getByRole('button',{name:'Notifications',exact:true}).click();
+  await page.getByRole('button',{name:'Refresh notifications'}).click();
+  await page.getByText('Synthetic receipt',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'WhatsApp · 1',exact:true}).click();
+  assert.equal(await page.getByRole('button',{name:'Mark as read'}).count(),0);
+  await page.getByRole('button',{name:'In-app · 1',exact:true}).click();
+  await page.getByRole('button',{name:'Mark as read'}).waitFor();
   await page.getByRole('button',{name:'Refresh notifications'}).click();
   await page.getByRole('button',{name:'Sign in with identity provider'}).waitFor();
   await page.getByRole('button',{name:'Sign out'}).waitFor({state:'hidden'});
@@ -193,6 +215,7 @@ const assert = require('node:assert/strict');
       assert.equal(route.request().postDataJSON().invitation,'synthetic-invitation-code-123');
       enrolled=true;return route.fulfill({json:{status:'enrolled',portal}});
      }
+     if(path.endsWith('/workspace/role-context'))return route.fulfill({json:{department_role:portal==='department'?'supervisor':null}});
      if(path.endsWith('/workspace/grievances'))return route.fulfill({json:[{id:'synthetic-case',reference:'TEST-STAFF-001',status:portal==='department'?'assignment_pending':'triage',version:2,department_id:'synthetic-dept',department_name:'Synthetic department'}]});
      if(path.endsWith('/action-plan'))return route.fulfill({json:{reference:'TEST-STAFF-001',version:2,status:'assignment_pending',sla:'within_sla',steps:['Confirm approved assignment'],total:0,completed:0,support_blocked:false,proposal:null}});
      if(path.endsWith('/admin/service-health'))return route.fulfill({json:{gemini_configured:true,langfuse_configured:true,worker_status:'recent_activity',worker_last_success:null,worker_last_error:null,oldest_due_event:null}});
@@ -226,7 +249,7 @@ const assert = require('node:assert/strict');
     await staffPage.locator('.user-guide').getByRole('heading',{name:'User guide',exact:true}).waitFor();
     await staffPage.getByRole('button',{name:menu,exact:true}).click();
     if(portal==='admin'){await staffPage.getByRole('heading',{name:'Live operational intelligence'}).waitFor();await staffPage.getByRole('button',{name:'Staff accounts',exact:true}).click();await staffPage.getByText('Advanced staff administration',{exact:true}).click();await staffPage.getByRole('button',{name:'Load departments'}).click();await staffPage.getByLabel('Department scope',{exact:true}).selectOption('synthetic-department');await staffPage.getByRole('button',{name:'Generate invitation'}).click();await staffPage.getByLabel('Generated invitation code').waitFor();assert.equal(await staffPage.getByLabel('Generated invitation code').inputValue(),'synthetic-generated-invitation-123');await staffPage.getByRole('button',{name:'Hide code'}).click();assert.equal(await staffPage.getByLabel('Generated invitation code').count(),0);}
-    if(portal!=='admin'){await staffPage.getByRole('button',{name:'Queue',exact:true}).click();await staffPage.getByText('TEST-STAFF-001',{exact:true}).waitFor();await staffPage.getByLabel('Search cases').fill('not-a-case');await staffPage.getByText('No matching cases.',{exact:true}).waitFor();await staffPage.getByLabel('Search cases').fill('TEST-STAFF');await staffPage.getByRole('button',{name:'Open case',exact:true}).click();if(portal==='department'){await staffPage.getByRole('button',{name:'Confirm assignment',exact:true}).waitFor();await staffPage.getByRole('heading',{name:'Recommended next actions'}).waitFor();await staffPage.getByText('Confirm approved assignment',{exact:true}).waitFor();assert.equal(await staffPage.getByRole('button',{name:'Create work order',exact:true}).isDisabled(),true)}else{await staffPage.getByRole('button',{name:'Open human assignment review',exact:true}).waitFor();await staffPage.getByRole('button',{name:'Intelligence',exact:true}).click();await staffPage.getByRole('button',{name:'Load advisory intelligence',exact:true}).click();await staffPage.getByText('Recorded workflow execution',{exact:true}).waitFor();await staffPage.getByText('Synthetic complaint',{exact:true}).waitFor();await staffPage.getByText('External AI · Synthetic data only',{exact:true}).click();await staffPage.getByLabel('Synthetic example',{exact:true}).selectOption('SYN-1');assert.equal(await staffPage.getByRole('button',{name:'Run Gemini assessment'}).isDisabled(),true);await staffPage.getByLabel('I agree to send the selected synthetic example to Gemini.').check();await staffPage.getByRole('button',{name:'Run Gemini assessment'}).click();await staffPage.getByRole('heading',{name:'Gemini assessment returned'}).waitFor();await staffPage.getByRole('button',{name:'Open case lifecycle',exact:true}).click();await staffPage.getByRole('button',{name:'Open human assignment review',exact:true}).waitFor()}}
+    if(portal!=='admin'){await staffPage.getByRole('button',{name:'Queue',exact:true}).click();await staffPage.getByText('TEST-STAFF-001',{exact:true}).waitFor();await staffPage.getByLabel('Search cases').fill('not-a-case');await staffPage.getByText('No matching cases.',{exact:true}).waitFor();await staffPage.getByLabel('Search cases').fill('TEST-STAFF');await staffPage.getByRole('button',{name:'Open case',exact:true}).click();if(portal==='department'){await staffPage.getByRole('button',{name:'Confirm assignment',exact:true}).waitFor();await staffPage.getByRole('heading',{name:'Recommended next actions'}).waitFor();await staffPage.getByText('Confirm approved assignment',{exact:true}).waitFor();assert.equal(await staffPage.getByRole('button',{name:'Create work order',exact:true}).isDisabled(),true)}else{await staffPage.getByRole('button',{name:'Open human assignment review',exact:true}).waitFor();await staffPage.getByRole('button',{name:'Intelligence',exact:true}).click();await staffPage.getByRole('button',{name:'Load advisory intelligence',exact:true}).click();await staffPage.getByText('Recorded workflow execution',{exact:true}).waitFor();await staffPage.getByRole('heading',{name:'Six capability evidence',exact:true}).waitFor();await staffPage.getByText('Synthetic complaint',{exact:true}).waitFor();await staffPage.getByText('External AI · Synthetic data only',{exact:true}).click();await staffPage.getByLabel('Synthetic example',{exact:true}).selectOption('SYN-1');assert.equal(await staffPage.getByRole('button',{name:'Run Gemini assessment'}).isDisabled(),true);await staffPage.getByLabel('I agree to send the selected synthetic example to Gemini.').check();await staffPage.getByRole('button',{name:'Run Gemini assessment'}).click();await staffPage.getByRole('heading',{name:'Gemini assessment returned'}).waitFor();await staffPage.getByRole('button',{name:'Open case lifecycle',exact:true}).click();await staffPage.getByRole('button',{name:'Open human assignment review',exact:true}).waitFor()}}
     assert.equal(await staffPage.getByRole('link',{name:'Citizen portal'}).count(),0);
     await assertResponsive(staffPage,'Staff portal '+portal);
     await staffPage.setViewportSize({width:390,height:844});

@@ -15,6 +15,8 @@ export default function CitizenConversation({token,lang,categories,profileName,l
  const [stage,Stage]=useState<Stage>('issue'),[fields,Fields]=useState<Fields>(empty),[name,Name]=useState(''),[answer,Answer]=useState(''),[candidates,Candidates]=useState<Candidate[]>([]),[busy,Busy]=useState(false),[message,Message]=useState(''),[saved,Saved]=useState<Draft|null>(null),[receipt,Receipt]=useState<Receipt|null>(null),[voice,Voice]=useState(false);
  const pending=useRef(false);
  const answerRef=useRef<HTMLInputElement|HTMLTextAreaElement|null>(null);
+ const historyRef=useRef<HTMLDivElement|null>(null);
+ useEffect(()=>{const area=historyRef.current;if(area)area.scrollTop=area.scrollHeight},[stage]);
  const lastStage=useRef(stage);
  useEffect(()=>{if(lastStage.current!==stage&&!busy&&['issue','place','name'].includes(stage)){answerRef.current?.focus({preventScroll:true});lastStage.current=stage}else if(!busy)lastStage.current=stage},[stage,busy]);
  const [recovery,Recovery]=useState<Draft[]|null>(null),[speech,Speech]=useState(false);
@@ -71,7 +73,7 @@ export default function CitizenConversation({token,lang,categories,profileName,l
   <progress aria-label={t('Registration progress')} max={5} value={Math.min(index+1,5)}/>
   <p className="civic-safety-note">{t('Use sample information only. For an emergency, contact local emergency services.')}</p>
   {saved&&stage!=='done'&&<p role="status">{t('Conversation saved')}</p>}
-  <div className="conversation-messages" role="log" aria-live="polite">
+  <div ref={historyRef} className="conversation-messages" role="log" aria-live="polite">
    {index>0&&bubble(questions.issue,fields.description)}
    {index>1&&bubble(questions.place,fields.locality_reference)}
    {index>2&&bubble(questions.name,name)}
@@ -82,7 +84,7 @@ export default function CitizenConversation({token,lang,categories,profileName,l
    {stage==='done'&&<div className="conversation-bubble assistant"><strong>{t('Grievance registered')}</strong><p>{t('Your complaint has been submitted. Keep the tracking reference for future updates.')}</p><strong className="conversation-reference">{receipt?.tracking_reference}</strong></div>}
   </div>
   {speech&&stage!=='done'&&<button type="button" className="civic-outline" disabled={busy} onClick={()=>speak(index<3?questions[stage as keyof typeof questions]:stage==='category'?'Which service matches your problem?':'Please check your answers. Shall I submit this complaint?')}>{t('Read question aloud')}</button>}
-  <Feedback busy={busy} message={message} lang={lang} error/>
+  <Feedback busy={busy} label={stage==='category'?'Analyzing details…':stage==='review'?'Confirm registration':'Save draft'} message={message} lang={lang} error/>
   {stage!=='done'&&<details open className="civic-draft-recovery"><summary>{t('Save or resume conversation')}</summary><button type="button" disabled={busy||(!fields.description&&!answer.trim())} onClick={()=>void run(async()=>{await persist();Recovery(null)})}>{t('Save conversation')}</button>{saved&&<p role="status">{t('Your draft is saved. You can also recover it from the registration form.')}</p>}<button type="button" disabled={busy} onClick={()=>void run(async()=>Recovery(await request<Draft[]>(token,'/citizen/drafts?limit=30')))}>{t('Load saved complaints')}</button>{recovery?.map(d=><article key={d.draft_id}><p>{d.draft_fields.description||'—'} · {t(d.status.replaceAll('_',' '))}</p><button type="button" disabled={busy} onClick={()=>{if(window.confirm(t('Open saved complaint and replace the current form?')))void run(()=>recover(d.draft_id))}}>{t(d.status==='submitted'?'Recover receipt':'Resume draft')}</button></article>)}{recovery?.length===0&&<p>{t('No saved complaints found.')}</p>}</details>}
   {index<3&&<form onSubmit={advance} className="conversation-compose">
    <label htmlFor="conversation-answer">{t('Your answer')}</label>
