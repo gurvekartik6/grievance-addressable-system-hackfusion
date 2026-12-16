@@ -59,7 +59,7 @@ async def auto_assign(db,event):
     from backend.app.services.execution import approved
     from backend.app.services.governance import context
     g,c,d=await context(db,event.aggregate_id)
-    if g.status!='assignment_pending' or protected(g,c):return
+    if g.status!='assignment_pending' or protected(g,c) or g.priority=='critical':return
     master=next((r for r in source()['grievance_category_master.csv'] if r['category_id']==c.source_category_id),None)
     if not policy_signal(g.description,c,master)['automatic_routing_candidate']:return
     p=await approved(db,g,c,d)

@@ -174,7 +174,7 @@ async def notify(db,event):
     from backend.app.models.registry import User, UserRole, RolePermission, Permission
     from backend.app.core.auth import Principal
     d=c.responsible_department_id
-    if event.event_type in ('review.requested','lifecycle.resolution_proposed','lifecycle.disputed','lifecycle.clarification_answered','enrichment.manual_triage'):
+    if event.event_type in ('review.requested','lifecycle.resolution_proposed','lifecycle.disputed','lifecycle.reopened','lifecycle.clarification_answered','enrichment.manual_triage'):
         capabilities={'review:decide'}
     elif event.event_type in ('review.decision_recorded','execution.officer_designated','execution.officer_reassigned','execution.dependency_escalated','execution.support_confirmed','execution.support_requested','execution.support_cancelled'):
         capabilities={'execution:write'}
@@ -213,7 +213,7 @@ async def notify(db,event):
 HANDLERS={name:notify for name in ('execution.assigned','execution.started','execution.order_created','execution.order_updated','execution.sla_alert')}
 HANDLERS.update({name:notify for name in ('lifecycle.clarification_requested','lifecycle.clarification_answered','review.requested','review.decision_recorded','grievance.status_changed','enrichment.started','enrichment.manual_fallback','enrichment.manual_triage')})
 
-HANDLERS.update({name:notify for name in ('lifecycle.resolution_proposed','lifecycle.resolved','lifecycle.closed','lifecycle.disputed','lifecycle.reopened')})
+HANDLERS.update({name:notify for name in ('lifecycle.resolution_proposed','lifecycle.resolved','lifecycle.closed','lifecycle.disputed','lifecycle.reopened','lifecycle.dispute_reviewed')})
 
 
 async def coordinate(db,gid,data,actor):

@@ -14,9 +14,12 @@ def source():
 
 def policy_signal(description,category,source_row):
     ranked=rank_categories(description,TERMS)
+    record=(getattr(category,'policy_metadata',None) or {}).get('record') or source_row or {}
+    critical=str(record.get('default_priority','')).lower()=='critical'
+    urgent=urgency(description)=='urgent_review'
     protected=bool(category.sensitive or category.identity_hiding or protected_description(description) or not source_row or source_row.get('sensitive')=='TRUE' or source_row.get('identity_hiding')=='TRUE')
     confidence=0.9 if len(ranked)==1 and ranked[0]==category.source_category_id else 0.5 if ranked and ranked[0]==category.source_category_id else 0.0
-    return {'confidence_heuristic':confidence,'protected':protected,'automatic_routing_candidate':bool(not protected and confidence>=0.85 and getattr(category,'auto_resolution_allowed',False) and source_row and source_row.get('auto_resolution_allowed')=='TRUE'),'auto_close_allowed':False,'human_review_required':True}
+    return {'confidence_heuristic':confidence,'protected':protected,'automatic_routing_candidate':bool(not protected and not critical and not urgent and confidence>=0.85 and getattr(category,'auto_resolution_allowed',False) and source_row and source_row.get('auto_resolution_allowed')=='TRUE'),'auto_close_allowed':False,'human_review_required':True}
 
 def master_priority(category,description):
     if category.sensitive or category.identity_hiding or protected_description(description): return 'critical'

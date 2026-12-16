@@ -72,7 +72,7 @@ async def citizen_lifecycle(gid:UUID,actor=Depends(principal),db=Depends(get_db_
         if g.status=='awaiting_clarification':
             review=await db.scalar(select(HumanReview).where(HumanReview.subject_id==gid,HumanReview.subject_type=='grievance',HumanReview.review_type=='clarification',HumanReview.status=='pending'))
             if review: question=review.evidence_snapshot.get('question')
-        return {'status':g.status,'version':g.version,'resolution':r.resolution_summary if r and g.status in ('resolved','closed','disputed') else None,'question':question}
+        return {'status':g.status,'version':g.version,'resolution':r.resolution_summary if r and g.status in ('resolved','closed','disputed','reopened') else None,'question':question}
 
 @router.get('/officer/grievances/{gid}/lifecycle')
 async def officer_lifecycle(gid:UUID,actor=Depends(principal),db=Depends(get_db_session)):

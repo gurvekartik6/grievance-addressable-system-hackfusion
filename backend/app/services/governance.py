@@ -2,7 +2,7 @@ from datetime import datetime, timezone
 from uuid import uuid4
 from fastapi import HTTPException
 from sqlalchemy import select, or_, and_, cast, String
-from backend.app.models.registry import (Grievance, GrievanceCategory, GrievanceDepartment, PolicyVersion, HumanReview, AuditLog, OutboxEvent, GrievanceStatusHistory)
+from backend.app.models.registry import (Grievance, GrievanceCategory, GrievanceDepartment, PolicyVersion, HumanReview, AuditLog, OutboxEvent, GrievanceStatusHistory, CitizenDispute)
 from backend.app.domain.policy import evaluate
 
 async def active_policy(db, category_id):
@@ -35,6 +35,8 @@ async def open_review(db, grievance_id, version, actor):
         g,c,d=await context(db,grievance_id)
         authorize(actor,d,bool(g.is_sensitive or g.identity_hidden or c.sensitive or c.identity_hiding))
         if g.status not in ('triage','reopened') or g.version!=version: raise HTTPException(409,'Case state or version conflict')
+        if g.status=='reopened' and await db.scalar(select(CitizenDispute.id).where(CitizenDispute.grievance_id==g.id,CitizenDispute.status=='submitted').limit(1)):
+            raise HTTPException(409,'Independent dispute review required before new assignment')
         p=await active_policy(db,c.id)
         try: result=evaluate(p.rules,g,c)
         except ValueError as e: raise HTTPException(409,str(e)) from e

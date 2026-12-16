@@ -116,7 +116,7 @@ const assert = require('node:assert/strict');
    if(path.endsWith('/synthetic-case/lifecycle')) return route.fulfill({json:{status:lifecycleStatus,version:lifecycleVersion,resolution:'Synthetic resolution'}});
    if(path.endsWith('/synthetic-case/resolution/dispute')){
     assert.deepEqual(route.request().postDataJSON(),{version:5,text:'Issue remains'});
-    lifecycleStatus='disputed'; lifecycleVersion=6;
+    lifecycleStatus='reopened'; lifecycleVersion=6;
     return route.fulfill({json:{status:lifecycleStatus,version:lifecycleVersion}});
    }
    return route.fulfill({status:401,json:{}});
@@ -193,7 +193,7 @@ const assert = require('node:assert/strict');
   await page.getByLabel('Response or decision reason').fill('Issue remains');
   page.once('dialog',dialog=>dialog.accept());
   await page.getByRole('button',{name:'Dispute resolution'}).click();
-  await page.getByText('disputed · Version 6',{exact:true}).waitFor();
+  await page.getByText('reopened · Version 6',{exact:true}).waitFor();
   await page.locator('.service-toast').last().getByText('Action completed successfully.',{exact:true}).waitFor();
   await page.locator('.service-toast').last().getByRole('button',{name:'Dismiss notification'}).click();
   assert.equal(await page.getByRole('button',{name:'Accept and close'}).count(),0);

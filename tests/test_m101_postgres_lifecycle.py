@@ -60,10 +60,17 @@ def test_resolution_reopening_cycle():
                 proposal=await resolution.operate(db,g,NS(version=v,text="Initial repair",evidence_items=[NS(order_id=oid,observation="First observation")]),operator,"propose")
                 resolved=await resolution.operate(db,g,NS(version=proposal["version"],text=""),officer,"approve")
                 disputed=await resolution.operate(db,g,NS(version=resolved["version"],text="Issue remains"),citizen,"dispute")
+                assert disputed["status"]=="reopened"
+                with pytest.raises(HTTPException) as blocked:
+                    await governance.open_review(db,g,disputed["version"],officer)
+                assert blocked.value.status_code==409
                 data=NS(version=disputed["version"],outcome="reopen",text="Further work required")
                 with pytest.raises(HTTPException) as err:
                     await resolution.review_dispute(db,g,data,officer)
                 assert err.value.status_code==403
+                with pytest.raises(HTTPException) as blocked:
+                    await resolution.review_dispute(db,g,NS(version=disputed["version"],outcome="uphold",text="Reject reopening"),independent)
+                assert blocked.value.status_code==409
                 reopened=await resolution.review_dispute(db,g,data,independent)
                 assert reopened["status"]=="reopened"
                 v,oid=await work(reopened["version"])

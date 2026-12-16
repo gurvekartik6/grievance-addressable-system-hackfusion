@@ -62,7 +62,7 @@ async def test_proposal_and_independent_approval(setup):
     assert assignment.status=="completed" and assignment.version==2 and assignment.completed_at is not None
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("action,target",[("accept","closed"),("dispute","disputed")])
+@pytest.mark.parametrize("action,target",[("accept","closed"),("dispute","reopened")])
 async def test_citizen_resolution_actions(setup,action,target):
     db,g,p,actor=setup
     g.status="resolved"

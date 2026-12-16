@@ -94,7 +94,9 @@ async def operate(db, gid, data, actor, action):
                 if not data.text.strip():
                     raise HTTPException(422,"Dispute reason required")
                 db.add(CitizenDispute(id=uuid4(),grievance_id=gid,citizen_id=g.citizen_id,submitted_by_user_id=actor.user_id,dispute_reason=data.text.strip(),resolution_summary_id=r.id))
-                target="disputed"
+                # Reopen immediately on citizen dispute; fresh independent review is still required before new work.
+                r.citizen_confirmed=False
+                target="reopened"
         transition(db,g,target,actor,p,"lifecycle."+target)
         return {"status":target,"version":g.version,"resolution_id":str(r.id)}
 
@@ -103,7 +105,7 @@ async def review_dispute(db,gid,data,actor):
     async with db.begin():
         g,c,d=await context(db,gid)
         authorize(actor,d,bool(g.is_sensitive or g.identity_hidden or c.sensitive or c.identity_hiding))
-        if g.status!="disputed" or g.version!=data.version:
+        if g.status not in ("disputed","reopened") or g.version!=data.version:
             conflict()
         p=await active_policy(db,c.id)
         try:
@@ -119,6 +121,9 @@ async def review_dispute(db,gid,data,actor):
             raise HTTPException(403,"Independent dispute reviewer required")
         if data.outcome not in ("reopen","uphold") or not data.text.strip():
             raise HTTPException(422,"Review outcome and reason required")
+        # New disputes already reopened the case. An acknowledgement cannot reverse the citizen action.
+        if g.status=="reopened" and data.outcome!="reopen":
+            raise HTTPException(409,"Reopened grievance requires a fresh work cycle")
         dispute.status="reviewed"
         dispute.review_outcome=data.outcome
         dispute.reviewed_by_user_id=actor.user_id
@@ -138,5 +143,6 @@ async def review_dispute(db,gid,data,actor):
                 assignment.completed_at=datetime.now(timezone.utc)
                 assignment.version+=1
         target="reopened" if data.outcome=="reopen" else "resolved"
-        transition(db,g,target,actor,p,"lifecycle."+target)
+        event="lifecycle.dispute_reviewed" if g.status=="reopened" else "lifecycle."+target
+        transition(db,g,target,actor,p,event)
         return {"status":target,"version":g.version,"dispute_id":str(dispute.id)}
