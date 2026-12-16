@@ -93,6 +93,12 @@ const assert = require('node:assert/strict');
   await page.getByRole('button',{name:'Sign out',exact:true}).waitFor({state:'visible'});
   await page.getByRole('heading',{name:'Start complaint',exact:true}).waitFor({state:'visible'});
   await page.getByText('What problem are you facing?',{exact:true}).waitFor();
+  const savedCookie=(await page.context().cookies()).find(c=>c.name==='jansahayak_session');
+  assert.ok(savedCookie?.httpOnly,'Session must be HttpOnly');
+  assert.ok(!(await page.evaluate(()=>document.cookie)).includes('jansahayak_session'));
+  await page.reload();
+  await page.getByRole('button',{name:'Sign out',exact:true}).waitFor();
+  await page.getByText('What problem are you facing?',{exact:true}).waitFor();
   await page.getByLabel('Your answer').fill('Sample issue');
   await page.getByRole('button',{name:'Send answer',exact:true}).click();
   await page.getByText('Where did this happen? Enter your village, ward or locality.',{exact:true}).waitFor();
@@ -146,6 +152,10 @@ const assert = require('node:assert/strict');
   await page.getByRole('button',{name:'Refresh notifications'}).click();
   await page.getByRole('button',{name:'Sign in with identity provider'}).waitFor();
   await page.getByRole('button',{name:'Sign out'}).waitFor({state:'hidden'});
+  await page.waitForFunction(async()=>{const r=await fetch('/api/session',{headers:{'X-JanSahayak-Session':'1'}});return (await r.json()).token===null});
+  await page.reload();
+  await page.getByRole('button',{name:'Sign in with identity provider'}).waitFor();
+  assert.equal(await page.getByRole('button',{name:'Sign out'}).count(),0);
 
   // Each staff portal uses a separate account and only unlocks after enrollment.
   for(const [portal,title,heading,menu] of [['officer','Grievance officer','Officer workspace','Reviews'],['department','Department','Department coordination','Execution'],['admin','Administrator','District analytics','Operations']]){
