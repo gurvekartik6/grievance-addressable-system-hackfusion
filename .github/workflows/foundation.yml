@@ -63,6 +63,7 @@ jobs:
       - run: npm install
       - run: node --experimental-strip-types --test tests/i18n.test.cjs tests/pkce.test.cjs tests/api.test.cjs
       - run: npx tsc --noEmit
+      - run: npm run audit:i18n
       - run: npm run build
       - run: npm install --no-save playwright
       - run: npx playwright install --with-deps chromium

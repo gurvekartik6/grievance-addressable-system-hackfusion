@@ -129,3 +129,21 @@ async def verify_case_flow(factory,actors):
         deliveries=(await db.scalars(select(Notification).where(Notification.channel=='whatsapp',Notification.status=='simulated_delivered'))).all()
         assert any(n.recipient_user_id==field.user_id and n.payload.get('reference')==first['tracking_reference'] for n in deliveries)
         assert not any(n.payload.get('reference')==sensitive['tracking_reference'] for n in deliveries)
+
+    # Incident projections are authorization-scoped and never return raw descriptions or identities.
+    from backend.app.api.v1.endpoints.workspace import incident_relationships
+    from fastapi import Response
+    async with factory() as db:
+        result=await incident_relationships(gid2,Response(),mode='officer',actor=reviewer,db=db)
+        assert {m['reference'] for m in result['members']}=={first['tracking_reference'],second['tracking_reference']}
+        assert len(result['relationships'])==1
+        assert set(result['members'][0])=={'reference','status','submitted_at','due_at'}
+        restricted=await incident_relationships(sid,Response(),mode='officer',actor=reviewer,db=db)
+        assert restricted['protected'] and not restricted['members'] and not restricted['relationships']
+        with pytest.raises(HTTPException) as denied:
+            await incident_relationships(gid,Response(),mode='officer',actor=citizen,db=db)
+        assert denied.value.status_code==404
+        other=next(a for email,a in actors.items() if email.startswith('officer') and not email.endswith('waterdept@jansahayak.example'))
+        with pytest.raises(HTTPException) as denied:
+            await incident_relationships(gid,Response(),mode='department',actor=other,db=db)
+        assert denied.value.status_code==404

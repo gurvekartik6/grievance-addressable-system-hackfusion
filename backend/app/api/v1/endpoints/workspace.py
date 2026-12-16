@@ -1,6 +1,6 @@
 """Read-only workspace projections; never return internal notes or notification payloads."""
 from datetime import datetime, timezone
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy import select, or_, and_, false, func
 from sqlalchemy.orm import aliased
 from backend.app.core.auth import principal
@@ -198,3 +198,32 @@ async def support_requests(actor=Depends(principal),db=Depends(get_db_session),o
                 own.append({'overdue_dependency':bool(overdue),'id':str(o.id),'title':o.title,'instructions':o.instructions,'status':o.status,'version':o.version,'blocked':bool(blocked)})
         result.append({'execution_ready':ready,'id':str(route.id),'case_id':str(g.id),'reference':g.public_reference,'category':c.name,'version':g.version,'department_id':str(route.department_id),'department':name,'status':route.confirmation_status,'can_accept':can_accept and not field_only(actor),'can_cancel':not field_only(actor) and actor.allows('execution:write',c.responsible_department_id) and (not protected or actor.allows('review:sensitive',c.responsible_department_id)),'orders':own})
     return result
+
+
+@router.get('/workspace/grievances/{gid}/incidents')
+async def incident_relationships(gid:UUID,response:Response,mode:str=Query(...,pattern='^(officer|department)$'),actor=Depends(principal),db=Depends(get_db_session)):
+    """Return only relationships between cases individually visible to this staff member.
+    No identities, complaint text, coordinates or hidden member totals are returned."""
+    from backend.app.models.registry import GrievanceRelation
+    response.headers['Cache-Control']='no-store'
+    cap='review:decide' if mode=='officer' else 'execution:write'
+    if not actor.user_id or not any(code==cap for code,_ in actor.grants):
+        raise HTTPException(404,'Case unavailable')
+    dept=GrievanceCategory.responsible_department_id
+    protected=or_(Grievance.is_sensitive.is_(True),Grievance.identity_hidden.is_(True),GrievanceCategory.sensitive.is_(True),GrievanceCategory.identity_hiding.is_(True))
+    visible=select(Grievance.id).join(GrievanceCategory,Grievance.category_id==GrievanceCategory.id).where(department_scope(actor,cap,dept),or_(~protected,department_scope(actor,'review:sensitive',dept)))
+    if field_only(actor): visible=visible.where(Grievance.id.in_(assigned_cases(actor)))
+    selected=(await db.execute(select(Grievance,GrievanceCategory).join(GrievanceCategory,Grievance.category_id==GrievanceCategory.id).where(Grievance.id==gid,Grievance.id.in_(visible)))).first()
+    if not selected: raise HTTPException(404,'Case unavailable')
+    g,c=selected
+    if g.is_sensitive or g.identity_hidden or c.sensitive or c.identity_hiding:
+        return {'selected_reference':g.public_reference,'protected':True,'members':[],'relationships':[],'limit':50}
+    eligible=visible.where(~protected,Grievance.category_id==g.category_id,Grievance.locality_code==g.locality_code)
+    relation=GrievanceRelation
+    root=await db.scalar(select(relation.target_grievance_id).where(relation.source_grievance_id==gid,relation.relation_type=='related_incident',relation.confirmation_status.in_(['suggested','confirmed']),relation.target_grievance_id.in_(eligible)).order_by(relation.created_at,relation.id).limit(1))
+    root=root or gid
+    links=(await db.scalars(select(relation).where(relation.target_grievance_id==root,relation.relation_type=='related_incident',relation.confirmation_status.in_(['suggested','confirmed']),relation.source_grievance_id.in_(eligible),relation.target_grievance_id.in_(eligible)).order_by(relation.created_at,relation.id).limit(49))).all()
+    ids={root,gid,*[x.source_grievance_id for x in links]}
+    rows=(await db.scalars(select(Grievance).where(Grievance.id.in_(ids),Grievance.id.in_(eligible)).order_by(Grievance.submitted_at,Grievance.id))).all()
+    refs={x.id:x.public_reference for x in rows}
+    return {'selected_reference':g.public_reference,'protected':False,'members':[{'reference':x.public_reference,'status':x.status,'submitted_at':x.submitted_at,'due_at':x.due_at} for x in rows],'relationships':[{'source_reference':refs[x.source_grievance_id],'target_reference':refs[x.target_grievance_id],'confirmation_status':x.confirmation_status,'confidence':float(x.confidence) if x.confidence is not None else None} for x in links if x.source_grievance_id in refs and x.target_grievance_id in refs],'limit':50}

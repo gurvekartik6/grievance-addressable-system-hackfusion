@@ -95,3 +95,20 @@ html[data-service-theme=dark] :is(.user-guide,.guide-roles button,.guide-control
 html[data-service-theme=dark] :is(.guide-intro,.guide-description,.guide-detail p,.guide-timeline small){color:var(--service-muted)}
 html[data-service-theme=dark] .civic-service .public-header nav a[aria-current=page]{color:#c3ebd9}
 html[data-service-theme=dark] .civic-service .primary-link{color:#fff}
+
+.service-toast-stack{position:fixed;bottom:20px;right:20px;z-index:100;display:grid;gap:8px;width:min(360px,calc(100vw - 32px));pointer-events:none}
+.service-toast{display:grid;grid-template-columns:24px minmax(0,1fr) 44px;align-items:center;gap:8px;background:var(--service-surface);color:var(--service-ink);border:1px solid var(--service-line);border-left:4px solid #16865b;padding:10px;border-radius:12px;box-shadow:0 4px 18px #0002;pointer-events:auto}
+.service-toast[data-error=true]{border-left-color:#bb4c42}
+.service-toast p{margin:0;overflow-wrap:anywhere}
+.service-toast button{min-height:44px;min-width:44px;margin:0;padding:0;background:transparent;color:var(--service-ink);border:1px solid var(--service-line)}
+@media(max-width:420px){.service-toast-stack{right:16px;bottom:12px}}
+
+.incident-links,.incident-members{display:grid;gap:10px;margin:14px 0}
+.incident-links article{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.8fr) minmax(0,1fr);align-items:center;gap:10px;border:1px solid var(--service-line);padding:12px;border-radius:10px}
+.incident-link-node{padding:12px;border:1px solid var(--service-line);border-radius:8px;background:var(--service-bg);overflow-wrap:anywhere;text-align:center;font-weight:650}
+.incident-link-arrow{text-align:center;color:var(--service-brand);display:grid;gap:3px}
+.incident-link-arrow>span{font-size:1.4rem}
+.incident-members{grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr))}
+.incident-members article{display:grid;gap:6px;border:1px solid var(--service-line);background:var(--service-surface);border-radius:10px;padding:14px;overflow-wrap:anywhere}
+.incident-members article[data-selected=true]{border-color:var(--service-brand)}
+@media(max-width:600px){.incident-links article{grid-template-columns:minmax(0,1fr)}.incident-link-arrow>span{transform:rotate(90deg)}}

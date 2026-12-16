@@ -4,7 +4,9 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "start": "next start"
+    "start": "next start",
+    "audit:i18n": "node tests/i18n.cjs",
+    "verify:production": "node tests/production-authenticated.cjs"
   },
   "dependencies": {
     "next": "^15.5.0",
