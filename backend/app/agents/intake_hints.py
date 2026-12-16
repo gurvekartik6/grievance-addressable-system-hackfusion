@@ -16,3 +16,16 @@ def hints(description,locality=''):
             impact={'count':count,'unit_as_reported':match.group(2),'verification':'citizen_reported'}
     duration=re.search(r'(\d{1,4})\s*(days?|hours?|दिवस|दिवसांपासून|दिन|घंटे|દિવસ|గంటలు|రోజులు)',text,re.I)
     return {'affected_population':impact,'duration_as_reported':duration.group(0) if duration else None,'normalized_locality':normalize_locality(locality) or None,'requires_confirmation':True}
+
+
+def population_advisory(description, *, protected=False):
+    """Reported impact is a review cue, never a verified population or routing rule."""
+    if protected:
+        return {'status': 'withheld', 'affected_population': None, 'requires_human_review': True}
+    impact = hints(description)['affected_population']
+    return {
+        'status': 'impact_review_suggested' if impact else 'not_reported',
+        'affected_population': impact,
+        'requires_human_review': True,
+        'priority_changed': False,
+    }
