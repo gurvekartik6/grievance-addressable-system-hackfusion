@@ -28,7 +28,7 @@ async def seed(db,output):
                 await db.execute(text('SELECT pg_advisory_xact_lock(9050610)'))
                 departments={d.source_department_id:d for d in (await db.scalars(select(Department).where(Department.source_department_id.in_([f'D{i:03}' for i in range(1,21)])))).all()}
                 if len(departments)!=20 or any(not d.is_active for d in departments.values()): raise ValueError('All 20 source departments must be active')
-                roles={k:await ensure_demo_role(db,k) for k in ('admin','officer','department')}
+                roles={k:await ensure_demo_role(db,k) for k in ('admin','officer','department','field','supervisor')}
                 citizen=await db.scalar(select(Role).where(Role.code=='self_registered_citizen'))
                 if not citizen:
                     citizen=Role(code='self_registered_citizen',name='Citizen');db.add(citizen);await db.flush()
@@ -48,10 +48,11 @@ async def seed(db,output):
                     pwd=secrets.token_urlsafe(24)
                     user=User(email=email,display_name=name,preferred_language='en');db.add(user);await db.flush()
                     dep=departments[code].id if code else None
-                    db.add_all([ExternalIdentity(user_id=user.id,provider=PROVIDER,subject=str(user.id)),UserRole(user_id=user.id,role_id=roles[portal].id,scope_department_id=dep)])
+                    db.add_all([ExternalIdentity(user_id=user.id,provider=PROVIDER,subject=str(user.id)),UserRole(user_id=user.id,role_id=roles[kind if kind in ('field','supervisor') else 'field' if kind=='officer' else portal].id,scope_department_id=dep)])
                     if dep:
                         db.add(DepartmentMembership(user_id=user.id,department_id=dep,membership_role=kind,is_primary=True))
                         if kind=='officer': db.add(OfficerProfile(user_id=user.id,designation='Demo field officer',max_active_workload=20))
+                        elif kind=='supervisor': db.add(OfficerProfile(user_id=user.id,designation='Demo supervisor',max_active_workload=0))
                     digest=credential_key(email)
                     encoded=await asyncio.to_thread(password_hash,pwd)
                     db.add(IdempotencyRecord(scope=SCOPE,idempotency_key=digest,request_hash=digest,status='completed',resource_type='user',resource_id=user.id,response_snapshot={'hash':encoded}))

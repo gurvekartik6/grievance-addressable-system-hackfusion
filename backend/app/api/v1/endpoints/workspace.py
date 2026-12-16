@@ -8,6 +8,7 @@ from backend.app.infrastructure.database.session import get_db_session
 from backend.app.models.registry import (Citizen, Grievance, GrievanceCategory, GrievanceStatusHistory, Notification, WorkOrder, WorkOrderDependency)
 
 router = APIRouter()
+from backend.app.services.field_access import field_only, assigned_cases, require_assigned, require_supervisor
 
 def capabilities(actor):
     codes = {code for code, scope in actor.grants}
@@ -44,7 +45,7 @@ async def notifications(actor=Depends(principal), db=Depends(get_db_session)):
     if actor.allows('citizen:self'):
         owned = or_(owned, and_(Notification.recipient_user_id.is_(None), Notification.citizen_id.in_(citizen_ids)))
     rows = (await db.scalars(select(Notification).where(owned, Notification.channel.in_(['in_app','email','whatsapp','sms','mock_webhook'])).order_by(Notification.created_at.desc(), Notification.id).limit(100))).all()
-    return [{'id': str(n.id), 'event': n.template_key, 'channel':n.channel, 'status': n.status, 'attempts':n.attempt_count, 'at': n.created_at,'reference':(n.payload or {}).get('reference')} for n in rows]
+    return [{'id': str(n.id), 'event': n.template_key, 'channel':n.channel, 'status': n.status, 'attempts':n.attempt_count, 'at': n.created_at,'reference':(n.payload or {}).get('reference'),'message':(n.payload or {}).get('message') if (n.payload or {}).get('simulated') else None,'simulated':bool((n.payload or {}).get('simulated'))} for n in rows]
 
 @router.post('/workspace/notifications/{notification_id}/read')
 async def read_notification(notification_id: str,actor=Depends(principal),db=Depends(get_db_session)):
@@ -67,6 +68,7 @@ async def queue(offset: int=Query(0,ge=0), limit: int=Query(50,ge=1,le=100), act
     if not actor.user_id or not capabilities(actor)['department']:
         raise HTTPException(403,'Forbidden')
     q = select(WorkOrder, Grievance.version, GrievanceCategory.responsible_department_id, Grievance.is_sensitive, Grievance.identity_hidden, GrievanceCategory.sensitive, GrievanceCategory.identity_hiding).join(Grievance, WorkOrder.grievance_id == Grievance.id).join(GrievanceCategory, Grievance.category_id == GrievanceCategory.id).where(scope_filter(actor,'execution:write'), or_(and_(Grievance.is_sensitive.is_(False), Grievance.identity_hidden.is_(False), GrievanceCategory.sensitive.is_(False), GrievanceCategory.identity_hiding.is_(False)), scope_filter(actor,'review:sensitive'))).order_by(WorkOrder.created_at.desc(),WorkOrder.id).offset(offset).limit(limit)
+    if field_only(actor): q=q.where(WorkOrder.grievance_id.in_(assigned_cases(actor)))
     if case_id:
         from uuid import UUID
         try: cid=UUID(case_id)
@@ -93,6 +95,7 @@ async def staff_grievances(mode: str=Query(...,pattern='^(officer|department)$')
     dept=GrievanceCategory.responsible_department_id
     states=('submitted','enrichment_pending','enrichment_delayed','triage','reopened','human_review','resolution_proposed','disputed') if mode=='officer' else ('assignment_pending','assigned','in_progress','awaiting_dependency')
     q=select(Grievance,Department.name,Department.id).join(GrievanceCategory,Grievance.category_id==GrievanceCategory.id).join(Department,dept==Department.id).where(Grievance.status.in_(states),department_scope(actor,capability,dept),or_(and_(Grievance.is_sensitive.is_(False),Grievance.identity_hidden.is_(False),GrievanceCategory.sensitive.is_(False),GrievanceCategory.identity_hiding.is_(False)),department_scope(actor,'review:sensitive',dept))) 
+    if mode=='department' and field_only(actor): q=q.where(Grievance.id.in_(assigned_cases(actor)))
     if isinstance(search,str) and search.strip():
         term='%'+search.strip().replace('%','\\%').replace('_','\\_')+'%'
         q=q.where(or_(Grievance.public_reference.ilike(term),Department.name.ilike(term)))
@@ -115,6 +118,7 @@ from backend.app.services.execution import authorize
 
 @router.get('/workspace/grievances/{gid}/assignee-options')
 async def assignee_options(gid:UUID,actor=Depends(principal),db=Depends(get_db_session)):
+    require_supervisor(actor)
     async with db.begin():
         g,c,d=await context(db,gid)
         authorize(actor,d,g,c)
@@ -132,6 +136,7 @@ async def assignee_options(gid:UUID,actor=Depends(principal),db=Depends(get_db_s
 async def department_detail(gid:UUID,actor=Depends(principal),db=Depends(get_db_session)):
     async with db.begin():
         g,c,d=await context(db,gid)
+        await require_assigned(db,actor,gid)
         authorize(actor,d,g,c)
         assignment=await db.scalar(select(Assignment).where(Assignment.grievance_id==gid,Assignment.department_id==d,Assignment.status=='assigned').order_by(Assignment.assigned_at.desc()).limit(1))
         from backend.app.models.registry import GrievanceDepartment
@@ -167,6 +172,7 @@ async def support_requests(actor=Depends(principal),db=Depends(get_db_session),o
         GrievanceDepartment.involvement_type=='supporting',GrievanceDepartment.confirmation_status.in_(['suggested','confirmed']),Grievance.status.in_(['assigned','in_progress']),or_(
         and_(department_scope(actor,'execution:write',target),or_(ordinary,department_scope(actor,'review:sensitive',target))),
         and_(department_scope(actor,'execution:write',primary),or_(ordinary,department_scope(actor,'review:sensitive',primary)))))
+    if field_only(actor): q=q.where(Grievance.id.in_(assigned_cases(actor)))
     rows=(await db.execute(q.order_by(GrievanceDepartment.created_at.desc(),GrievanceDepartment.id).offset(offset).limit(limit))).all()
     result=[]
     for route,g,c,name in rows:
@@ -182,5 +188,5 @@ async def support_requests(actor=Depends(principal),db=Depends(get_db_session),o
                 blocked=await db.scalar(select(WorkOrderDependency.id).join(WorkOrder,WorkOrder.id==WorkOrderDependency.depends_on_work_order_id).where(WorkOrderDependency.work_order_id==o.id,WorkOrder.status!='completed').limit(1))
                 overdue=await db.scalar(select(WorkOrderDependency.id).join(WorkOrder,WorkOrder.id==WorkOrderDependency.depends_on_work_order_id).where(WorkOrderDependency.work_order_id==o.id,WorkOrder.status!='completed',WorkOrder.due_at<=datetime.now(timezone.utc)).limit(1))
                 own.append({'overdue_dependency':bool(overdue),'id':str(o.id),'title':o.title,'instructions':o.instructions,'status':o.status,'version':o.version,'blocked':bool(blocked)})
-        result.append({'execution_ready':ready,'id':str(route.id),'case_id':str(g.id),'reference':g.public_reference,'category':c.name,'version':g.version,'department_id':str(route.department_id),'department':name,'status':route.confirmation_status,'can_accept':can_accept,'can_cancel':actor.allows('execution:write',c.responsible_department_id) and (not protected or actor.allows('review:sensitive',c.responsible_department_id)),'orders':own})
+        result.append({'execution_ready':ready,'id':str(route.id),'case_id':str(g.id),'reference':g.public_reference,'category':c.name,'version':g.version,'department_id':str(route.department_id),'department':name,'status':route.confirmation_status,'can_accept':can_accept and not field_only(actor),'can_cancel':not field_only(actor) and actor.allows('execution:write',c.responsible_department_id) and (not protected or actor.allows('review:sensitive',c.responsible_department_id)),'orders':own})
     return result

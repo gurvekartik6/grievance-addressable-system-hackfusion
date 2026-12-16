@@ -18,6 +18,8 @@ router = APIRouter()
 GRANTS = {
     'officer': {'review:decide', 'review:sensitive'},
     'department': {'execution:write', 'review:sensitive'},
+    'field': {'execution:write', 'field:assigned_only'},
+    'supervisor': {'execution:write', 'review:sensitive', 'department:supervise'},
     'admin': {'intelligence:admin', 'outbox:recover', 'review:decide', 'review:sensitive'},
 }
 
@@ -193,7 +195,7 @@ async def revoke_invitation(invitation_id:UUID,actor=Depends(principal),db=Depen
 @router.get('/admin/staff-accounts')
 async def staff_accounts(actor=Depends(principal),db=Depends(get_db_session)):
     require_admin(actor)
-    rows=(await db.execute(select(User,UserRole,Role).join(UserRole,UserRole.user_id==User.id).join(Role,Role.id==UserRole.role_id).where(Role.code.in_(['demo_officer','demo_department','demo_admin']),User.is_service_account.is_(False)).order_by(User.display_name,User.id).limit(200))).all()
+    rows=(await db.execute(select(User,UserRole,Role).join(UserRole,UserRole.user_id==User.id).join(Role,Role.id==UserRole.role_id).where(Role.code.in_(['demo_officer','demo_department','demo_admin','demo_field','demo_supervisor']),User.is_service_account.is_(False)).order_by(User.display_name,User.id).limit(200))).all()
     accounts={}
     for u,grant,role in rows:
         entry=accounts.setdefault(u.id,{'id':str(u.id),'name':u.display_name,'active':u.is_active,'portal':role.code.removeprefix('demo_'),'department_id':str(grant.scope_department_id) if grant.scope_department_id else None,'department_ids':[],'global_scope':False,'self':u.id==actor.user_id})
@@ -218,7 +220,7 @@ async def update_staff(user_id:UUID,data:StaffUpdate,actor=Depends(principal),db
         await enrollment_lock(db)
         user=await db.scalar(select(User).where(User.id==user_id,User.is_service_account.is_(False)).with_for_update())
         grants=(await db.execute(select(UserRole,Role).join(Role,Role.id==UserRole.role_id).where(UserRole.user_id==user_id))).all()
-        if not user or not grants or len({role.code for _,role in grants})!=1 or grants[0][1].code not in ('demo_officer','demo_department','demo_admin') or await db.scalar(select(Citizen.id).where(Citizen.user_id==user_id)):
+        if not user or not grants or len({role.code for _,role in grants})!=1 or grants[0][1].code not in ('demo_officer','demo_department','demo_admin','demo_field','demo_supervisor') or await db.scalar(select(Citizen.id).where(Citizen.user_id==user_id)):
             raise HTTPException(404,'Managed staff account unavailable')
         role=grants[0][1]
         requested=list(dict.fromkeys(data.department_ids if data.department_ids is not None else ([data.department_id] if data.department_id else [])))

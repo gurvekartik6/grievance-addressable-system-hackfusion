@@ -6,6 +6,7 @@ from sqlalchemy import select, or_, func
 from backend.app.models.registry import (Assignment, WorkOrder, WorkOrderDependency, Department, GrievanceCategory, GrievanceDepartment, HumanReview, AuditLog, OutboxEvent, SLARecord, Grievance, Notification)
 from backend.app.services.governance import context, active_policy, snapshot_matches, transition
 from backend.app.domain.policy import evaluate
+from backend.app.services.field_access import require_assigned, require_supervisor
 
 
 def deny(message='Execution conflict'):
@@ -34,6 +35,7 @@ async def approved(db, g, c, d):
 async def recommendation(db, gid, actor):
     async with db.begin():
         g,c,d=await context(db,gid)
+        await require_assigned(db,actor,gid)
         authorize(actor,d,g,c)
         dep=await db.get(Department,d)
         if not dep or not dep.is_active: deny('Department unavailable')
@@ -59,6 +61,7 @@ def record(db,g,actor,p,event,details):
 
 
 async def assign(db,gid,version,actor):
+    require_supervisor(actor)
     async with db.begin():
         g,c,d=await context(db,gid); authorize(actor,d,g,c)
         if g.status!='assignment_pending' or g.version!=version: deny()
@@ -93,6 +96,7 @@ def unfinished_support(routes,orders):
 async def create_order(db,gid,data,actor):
     async with db.begin():
         g,c,d=await context(db,gid)
+        await require_assigned(db,actor,gid)
         target=data.department_id; authorize(actor,target,g,c)
         if not data.title.strip() or not data.instructions.strip(): deny('Work order title and instructions required')
         if g.status not in ('assigned','in_progress') or g.version!=data.version: deny()
@@ -118,6 +122,7 @@ async def create_order(db,gid,data,actor):
 async def update_order(db,gid,oid,data,actor):
     async with db.begin():
         g,c,d=await context(db,gid)
+        await require_assigned(db,actor,gid)
         o=await db.scalar(select(WorkOrder).where(WorkOrder.id==oid,WorkOrder.grievance_id==gid).with_for_update())
         if not o: raise HTTPException(404,'Order unavailable')
         authorize(actor,o.department_id,g,c)
@@ -167,7 +172,7 @@ async def notify(db,event):
         capabilities={'review:decide'}
     elif event.event_type in ('review.decision_recorded','execution.officer_designated','execution.officer_reassigned','execution.dependency_escalated','execution.support_confirmed','execution.support_requested','execution.support_cancelled'):
         capabilities={'execution:write'}
-    elif event.event_type=='execution.sla_alert':
+    elif event.event_type in ('execution.sla_alert','execution.assignment_unavailable'):
         capabilities={'review:decide','execution:write','intelligence:admin'}
     else: return
     departments={d}
@@ -178,18 +183,19 @@ async def notify(db,event):
         from uuid import UUID
         target=event.payload.get('department_id')
         if target: departments.add(UUID(target))
-    rows=(await db.execute(select(UserRole.user_id,Permission.code,UserRole.scope_department_id).join(User,User.id==UserRole.user_id).join(RolePermission,RolePermission.role_id==UserRole.role_id).join(Permission,Permission.id==RolePermission.permission_id).where(User.is_active.is_(True),User.is_service_account.is_(False),Permission.code.in_(capabilities|{'review:sensitive'}),or_(UserRole.scope_department_id.is_(None),UserRole.scope_department_id.in_(departments))))).all()
+    rows=(await db.execute(select(UserRole.user_id,Permission.code,UserRole.scope_department_id).join(User,User.id==UserRole.user_id).join(RolePermission,RolePermission.role_id==UserRole.role_id).join(Permission,Permission.id==RolePermission.permission_id).where(User.is_active.is_(True),User.is_service_account.is_(False),Permission.code.in_(capabilities|{'review:sensitive','field:assigned_only'}),or_(UserRole.scope_department_id.is_(None),UserRole.scope_department_id.in_(departments))))).all()
     grants={}
     for uid,code,scope in rows: grants.setdefault(uid,set()).add((code,scope))
     protected=bool(g.is_sensitive or g.identity_hidden or c.sensitive or c.identity_hiding)
     selected=None
-    if settings.isolated_demo_mode and event.event_type in ('execution.officer_designated','execution.officer_reassigned','execution.sla_alert','review.decision_recorded'):
+    if settings.isolated_demo_mode and event.event_type in ('execution.officer_designated','execution.officer_reassigned','execution.sla_alert','review.decision_recorded','execution.assignment_unavailable'):
         from backend.app.models.registry import DepartmentMembership
         selected=set((await db.scalars(select(DepartmentMembership.user_id).where(DepartmentMembership.department_id==d,DepartmentMembership.membership_role=='supervisor'))).all())
         selected.update((await db.scalars(select(Assignment.assignee_user_id).where(Assignment.grievance_id==g.id,Assignment.status=='assigned',Assignment.assignee_user_id.is_not(None)))).all())
     for uid,permissions in grants.items():
         if selected is not None and uid not in selected and not any(code=='intelligence:admin' for code,_ in permissions):continue
         target=Principal(frozenset(permissions),uid)
+        if any(code=='field:assigned_only' for code,_ in permissions) and not await db.scalar(select(Assignment.id).where(Assignment.grievance_id==g.id,Assignment.assignee_user_id==uid,Assignment.status=='assigned').limit(1)):continue
         if any(target.allows(cap,department) and (not protected or target.allows('review:sensitive',department)) for cap in capabilities for department in departments):
             db.add(Notification(recipient_user_id=uid,channel='in_app',template_key='staff.queue_updated',payload={},status='pending'))
             if not protected and (settings.isolated_demo_mode or settings.simulated_channels):
@@ -205,6 +211,7 @@ HANDLERS.update({name:notify for name in ('lifecycle.resolution_proposed','lifec
 
 
 async def coordinate(db,gid,data,actor):
+    require_supervisor(actor)
     async with db.begin():
         g,c,d=await context(db,gid)
         authorize(actor,d,g,c)
@@ -226,6 +233,7 @@ async def coordinate(db,gid,data,actor):
 async def designate(db,gid,data,actor,reassign=False):
     from backend.app.models.registry import User, UserRole, RolePermission, Permission
     from backend.app.core.auth import Principal
+    require_supervisor(actor)
     async with db.begin():
         g,c,d=await context(db,gid)
         authorize(actor,d,g,c)
@@ -255,6 +263,7 @@ async def designate(db,gid,data,actor,reassign=False):
 async def acknowledge(db,gid,version,actor):
     async with db.begin():
         g,c,d=await context(db,gid)
+        await require_assigned(db,actor,gid)
         authorize(actor,d,g,c)
         if g.status not in ('assigned','in_progress') or g.version!=version: deny()
         p=await approved(db,g,c,d)
@@ -272,6 +281,7 @@ HANDLERS.update({name:notify for name in ('execution.support_confirmed','executi
 
 async def escalate_dependency(db,gid,oid,data,actor):
     """Escalate an overdue prerequisite without changing execution authorization."""
+    require_supervisor(actor)
     async with db.begin():
         g,c,d=await context(db,gid)
         if g.status not in ('assigned','in_progress') or g.version!=data.version: deny()
@@ -304,6 +314,7 @@ HANDLERS['grievance.submitted']=enrich_and_notify
 
 async def request_support(db,gid,data,actor,accept=False,cancel=False):
     """Separate primary request and target-department acceptance; never grant roles."""
+    require_supervisor(actor)
     async with db.begin():
         g,c,d=await context(db,gid)
         target=data.department_id
@@ -341,3 +352,5 @@ async def approved_dispatch(db,event):
     await notify(db,event)
 HANDLERS['review.decision_recorded']=approved_dispatch
 HANDLERS['communication.simulate']=simulate_delivery
+
+HANDLERS['execution.assignment_unavailable']=notify

@@ -13,7 +13,7 @@ class Approval(BaseModel):
     model_config=ConfigDict(extra='forbid',str_strip_whitespace=True)
     email:str=Field(min_length=3,max_length=254)
     name:str=Field(min_length=1,max_length=160)
-    portal:Literal['officer','department','admin']
+    portal:Literal['officer','department','admin','field','supervisor']
     department_id:UUID|None=None
 @router.get('/admin/staff-email-approvals')
 async def list_approvals(response:Response,actor=Depends(principal),db=Depends(get_db_session)):
@@ -58,3 +58,18 @@ async def directory(response:Response,actor=Depends(principal),db=Depends(get_db
     require_admin(actor);response.headers['Cache-Control']='no-store'
     rows=(await db.execute(select(IdempotencyRecord,Department.name).join(Department,Department.id==IdempotencyRecord.resource_id).where(IdempotencyRecord.scope==DIRECTORY_SCOPE).order_by(Department.name).limit(200))).all()
     return [{'department':name,**(row.response_snapshot or {})} for row,name in rows]
+
+class NewDepartment(BaseModel):
+    model_config=ConfigDict(extra='forbid',str_strip_whitespace=True)
+    code:str=Field(min_length=2,max_length=40,pattern=r'^[A-Za-z0-9_-]+$')
+    name:str=Field(min_length=2,max_length=180)
+@router.post('/admin/staff-departments',status_code=201)
+async def create_department(data:NewDepartment,actor=Depends(principal),db=Depends(get_db_session)):
+    require_admin(actor)
+    async with db.begin():
+        await enrollment_lock(db)
+        if await db.scalar(select(Department.id).where(Department.code==data.code.upper())): raise HTTPException(409,'Department already exists')
+        d=Department(code=data.code.upper(),name=data.name,is_active=True,is_real_contact=False)
+        db.add(d);await db.flush()
+        db.add(AuditLog(actor_user_id=actor.user_id,actor_type='user',action='department.created',subject_type='department',subject_id=d.id,after_snapshot={'code':d.code}))
+        return {'id':str(d.id),'name':d.name}

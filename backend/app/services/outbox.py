@@ -25,6 +25,13 @@ async def process_one(db, handlers, max_attempts=5, *, quarantine_unknown=False)
             event.last_error='Handler failed'
             event.status='dead_letter' if event.attempt_count>=max_attempts else 'pending'
             event.available_at=now+timedelta(seconds=min(3600,2**min(event.attempt_count,12)))
+            if event.event_type=='communication.simulate':
+                from backend.app.models.registry import Notification
+                n=await db.get(Notification,event.aggregate_id)
+                if n and n.status!='simulated_delivered':
+                    n.attempt_count=event.attempt_count
+                    n.status='failed' if event.status=='dead_letter' else 'pending'
+                    n.last_error='Simulation handler failed'
         else:
             event.status='published'; event.published_at=now; event.last_error=None
         return True
@@ -58,4 +65,8 @@ async def retry_dead_letter(db,event_id,expected_attempts,actor):
         e.attempt_count=0
         e.available_at=datetime.now(timezone.utc)
         e.last_error=None
+        if e.event_type=='communication.simulate':
+            from backend.app.models.registry import Notification
+            n=await db.get(Notification,e.aggregate_id)
+            if n and n.status!='simulated_delivered': n.status='pending';n.attempt_count=0;n.last_error=None
         return {'id':str(e.id),'status':e.status}

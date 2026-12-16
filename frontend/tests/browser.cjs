@@ -75,7 +75,7 @@ const assert = require('node:assert/strict');
    if(path.endsWith('/agent-progress'))return route.fulfill({json:{reference:'TEST-1',status:lifecycleStatus,version:lifecycleVersion,protected:false,sla:'within_sla',workflow_execution:{status:'completed',steps:[{key:'classification',status:'completed',attempts:1,started_at:null,completed_at:null}]}}});
    if(path.endsWith('/citizen/profile'))return route.fulfill({json:route.request().postDataJSON()});
    if(path.endsWith('/categories')) return route.fulfill({json:[{id:'synthetic-category',code:'TEST',name:'Synthetic category'}]});
-   if(path.endsWith('/citizen/drafts')&&route.request().method()==='POST'){draftAttempts++;if(draftAttempts===1)return route.fulfill({status:409,headers:{'X-Request-ID':'12345678-1234-1234-1234-123456789abc'},json:{detail:'Case state or version conflict'}});return route.fulfill({json:{draft_id:'demo-draft',version:1,status:'awaiting_confirmation',draft_fields:route.request().postDataJSON().draft_fields,missing_fields:[]}});}
+   if(path.endsWith('/citizen/drafts')&&route.request().method()==='POST'){if(route.request().postDataJSON().draft_fields.description==='Sample issue')return route.fulfill({json:{draft_id:'chat-draft',version:1,status:'needs_clarification',draft_fields:route.request().postDataJSON().draft_fields,missing_fields:['locality_reference','category_candidate']}});draftAttempts++;if(draftAttempts===1)return route.fulfill({status:409,headers:{'X-Request-ID':'12345678-1234-1234-1234-123456789abc'},json:{detail:'Case state or version conflict'}});return route.fulfill({json:{draft_id:'demo-draft',version:1,status:'awaiting_confirmation',draft_fields:route.request().postDataJSON().draft_fields,missing_fields:[]}});}
    if(path.endsWith('/demo-draft/confirm')){assert.equal(route.request().postDataJSON().citizen_confirmed,true);assert.ok(route.request().headers()['idempotency-key']);return route.fulfill({json:{tracking_reference:'TEST-NEW',status:'submitted'}})}
    if(path.endsWith('/citizen/grievances')) return route.fulfill({json:[syntheticCase()]});
    if(path.endsWith('/synthetic-case/lifecycle')) return route.fulfill({json:{status:lifecycleStatus,version:lifecycleVersion,resolution:'Synthetic resolution'}});
@@ -102,6 +102,7 @@ const assert = require('node:assert/strict');
   await page.getByLabel('Your answer').fill('Sample issue');
   await page.getByRole('button',{name:'Send answer',exact:true}).click();
   await page.getByText('Where did this happen? Enter your village, ward or locality.',{exact:true}).waitFor();
+  await page.getByText('Conversation saved',{exact:true}).waitFor();
   assert.equal(await page.getByRole('link',{name:'Officer workspace'}).count(),0);
   assert.ok(await page.locator('.dashboard-layout').evaluate(el=>el.getBoundingClientRect().top<270),'Workspace starts too far down the screen');
 

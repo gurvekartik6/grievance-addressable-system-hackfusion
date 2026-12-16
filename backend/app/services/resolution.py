@@ -20,6 +20,8 @@ async def operate(db, gid, data, actor, action):
                 raise HTTPException(403,"Citizen permission required")
         elif action == "propose":
             execution_authorize(actor,d,g,c)
+            from backend.app.services.field_access import require_assigned
+            await require_assigned(db,actor,gid)
         else:
             authorize(actor,d,bool(g.is_sensitive or g.identity_hidden or c.sensitive or c.identity_hiding))
         expected = {"propose":"in_progress","approve":"resolution_proposed","accept":"resolved","dispute":"resolved"}

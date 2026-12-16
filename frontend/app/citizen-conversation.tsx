@@ -28,14 +28,15 @@ export default function CitizenConversation({token,lang,categories,profileName,l
  }
  async function advance(e:FormEvent){
   e.preventDefault();if(pending.current)return;const value=answer.trim();if(!value)return;
-  if(stage==='issue'){Fields(old=>({...old,description:value}));Answer('');Stage('place');return}
-  if(stage==='place'){Fields(old=>({...old,locality_reference:value}));Answer(profileName||'');Stage('name');return}
+  if(stage==='issue'){await run(async()=>{const next={...fields,description:value,category_candidate:''};await persist(next);Fields(next);Answer(next.locality_reference||'');Stage('place')});return}
+  if(stage==='place'){await run(async()=>{const next={...fields,locality_reference:value};await persist(next);Fields(next);Answer(profileName||'');Stage('name')});return}
   if(stage==='name'){Name(value);Answer('');Stage('category');await run(async()=>{const result=await request<{candidates:Candidate[]}>(token,'/citizen/intake-assistance','POST',{description:fields.description,locality_reference:fields.locality_reference,category_candidate:null});Candidates(result.candidates||[])});}
  }
- function choose(id:string){if(!id||pending.current)return;Fields(old=>({...old,category_candidate:id}));Message('');Stage('review')}
- async function persist(){
-  const current={...fields,description:stage==='issue'?(answer.trim()||fields.description):fields.description,locality_reference:stage==='place'?(answer.trim()||fields.locality_reference):fields.locality_reference};
+ function choose(id:string){if(!id||pending.current)return;void run(async()=>{const next={...fields,category_candidate:id};await persist(next);Fields(next);Stage('review')})}
+ async function persist(snapshot?:Fields){
+  const current=snapshot||{...fields,description:stage==='issue'?(answer.trim()||fields.description):fields.description,locality_reference:stage==='place'?(answer.trim()||fields.locality_reference):fields.locality_reference};
   const body={description:current.description||null,locality_reference:current.locality_reference||null,category_candidate:current.category_candidate||null};
+  if(saved&&(['description','locality_reference','category_candidate'] as (keyof Fields)[]).every(k=>(saved.draft_fields[k]||'')===(current[k]||'')))return saved;
   const draft=saved?await request<Draft>(token,'/citizen/drafts/'+encodeURIComponent(saved.draft_id),'PATCH',{expected_draft_version:saved.version,draft_fields:body}):await request<Draft>(token,'/citizen/drafts','POST',{language:lang,input_mode:voice?'voice':'text',transcript:null,draft_fields:body});
   Saved(draft);return draft;
  }
@@ -66,6 +67,7 @@ export default function CitizenConversation({token,lang,categories,profileName,l
   <div className="conversation-heading"><div><strong>{t('JanSahayak assistant')}</strong><p>{t('Tell me about your problem. I will guide you one step at a time.')}</p></div><span className="conversation-count">{t('Step')} {Math.min(index+1,5)}/5</span></div>
   <progress aria-label={t('Registration progress')} max={5} value={Math.min(index+1,5)}/>
   <p className="civic-safety-note">{t('Use sample information only. For an emergency, contact local emergency services.')}</p>
+  {saved&&stage!=='done'&&<p role="status">{t('Conversation saved')}</p>}
   <div className="conversation-messages" role="log" aria-live="polite">
    {index>0&&bubble(questions.issue,fields.description)}
    {index>1&&bubble(questions.place,fields.locality_reference)}

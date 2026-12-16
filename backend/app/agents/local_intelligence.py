@@ -16,12 +16,21 @@ def policy_signal(description,category,source_row):
     ranked=rank_categories(description,TERMS)
     protected=bool(category.sensitive or category.identity_hiding or protected_description(description) or not source_row or source_row.get('sensitive')=='TRUE' or source_row.get('identity_hiding')=='TRUE')
     confidence=0.9 if len(ranked)==1 and ranked[0]==category.source_category_id else 0.5 if ranked and ranked[0]==category.source_category_id else 0.0
-    return {'confidence_heuristic':confidence,'protected':protected,'automatic_routing_candidate':bool(not protected and confidence>=0.85 and source_row and source_row.get('auto_resolution_allowed')=='TRUE'),'auto_close_allowed':False,'human_review_required':True}
+    return {'confidence_heuristic':confidence,'protected':protected,'automatic_routing_candidate':bool(not protected and confidence>=0.85 and getattr(category,'auto_resolution_allowed',False) and source_row and source_row.get('auto_resolution_allowed')=='TRUE'),'auto_close_allowed':False,'human_review_required':True}
+
+def master_priority(category,description):
+    if category.sensitive or category.identity_hiding or protected_description(description): return 'critical'
+    row=next((r for r in source()['grievance_category_master.csv'] if r['category_id']==category.source_category_id),None)
+    value=(row or {}).get('default_priority','normal').lower()
+    return value if value in ('low','medium','high','critical','normal') else 'normal'
 
 def urgency(description):
-    return 'urgent_review' if protected_description(description) else 'routine_review'
+    from unicodedata import normalize
+    value=normalize('NFKC',description).casefold()
+    terms=('urgent','immediately','emergency','तातडी','तात्काळ','तुरंत','आपातकाल','तत्काल')
+    return 'urgent_review' if protected_description(description) or any(t in value for t in terms) else 'routine_review'
 
-@lru_cache(maxsize=1)
+@lru_cache(maxsize=128)
 def historical_duration(category):
     values=[]
     for row in source()['mock_grievance_history.csv']:
@@ -43,11 +52,16 @@ def embedding_model(path):
     if not Path(path).is_dir(): raise ValueError('Local embedding model directory required')
     return SentenceTransformer(path,local_files_only=True,trust_remote_code=False)
 
+@lru_cache(maxsize=128)
+def historical_vectors(path,category):
+    rows=[r for r in source()['mock_grievance_history.csv'] if r['category_id']==category and r['data_origin']=='SYNTHETIC_DEMO' and r['sensitive']==r['identity_hiding']=='FALSE']
+    if not rows:return rows,[]
+    return rows,embedding_model(path).encode([r['complaint_text'] for r in rows],normalize_embeddings=True)
+
 def semantic_evidence(description,category,limit=5):
     if not settings.local_embedding_model_path: return []
-    rows=[r for r in source()['mock_grievance_history.csv'] if r['category_id']==category and r['data_origin']=='SYNTHETIC_DEMO' and r['sensitive']==r['identity_hiding']=='FALSE']
+    rows,vectors=historical_vectors(settings.local_embedding_model_path,category)
     if not rows:return []
-    model=embedding_model(settings.local_embedding_model_path)
-    vectors=model.encode([description,*[r['complaint_text'] for r in rows]],normalize_embeddings=True)
-    scores=[float(vectors[0]@v) for v in vectors[1:]]
+    query=embedding_model(settings.local_embedding_model_path).encode([description],normalize_embeddings=True)[0]
+    scores=[float(query@v) for v in vectors]
     return [{'source_reference':rows[i]['grievance_id'],'similarity':round(scores[i],4),'historical_resolution':rows[i]['resolution_text'],'basis':'local_semantic_embedding'} for i in sorted(range(len(rows)),key=lambda i:-scores[i])[:limit]]

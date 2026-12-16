@@ -1,10 +1,10 @@
 """Transactional, simulated tool effects. No external recipients or network calls."""
 from datetime import datetime,timezone,timedelta
-from uuid import uuid4
+from uuid import uuid4,uuid5,NAMESPACE_URL
 from sqlalchemy import select,func,text
 from sqlalchemy.dialects.postgresql import insert
 from backend.app.core.config import settings
-from backend.app.models.registry import (Grievance,GrievanceCategory,GrievanceRelation,Assignment,User,UserRole,RolePermission,Permission,OfficerProfile,DepartmentMembership,Department,Notification,OutboxEvent,AuditLog,GrievanceDepartment,GrievanceStatusHistory,SLARecord)
+from backend.app.models.registry import (Grievance,GrievanceCategory,GrievanceRelation,Assignment,User,UserRole,RolePermission,Permission,OfficerProfile,DepartmentMembership,Department,Notification,OutboxEvent,AuditLog,GrievanceDepartment,GrievanceStatusHistory,SLARecord,Citizen)
 from backend.app.agents.local_intelligence import source,policy_signal,similarity,historical_duration
 
 def protected(g,c):
@@ -20,14 +20,24 @@ async def group(db,g,c):
         if score<0.88:continue
         root=await db.scalar(select(GrievanceRelation.target_grievance_id).where(GrievanceRelation.source_grievance_id==old.id,GrievanceRelation.relation_type=='related_incident').limit(1)) or old.id
         if root==g.id:continue
+        root_case=await db.get(Grievance,root)
+        if not root_case or protected(root_case,c) or root_case.category_id!=c.id or root_case.locality_code!=g.locality_code or root_case.status in ('closed','resolved'):continue
         await db.execute(insert(GrievanceRelation).values(source_grievance_id=g.id,target_grievance_id=root,relation_type='related_incident',confidence=round(score,4),confirmation_status='suggested',evidence={'basis':'token_cosine_exact_locality_72h','individual_tracking_preserved':True}).on_conflict_do_nothing(index_elements=['source_grievance_id','target_grievance_id','relation_type']))
         return
 
 async def enqueue_simulated(db,event,channel,*,user_id=None,citizen_id=None):
     if not (settings.isolated_demo_mode or settings.simulated_channels):return
-    nid=uuid4()
-    db.add(Notification(id=nid,recipient_user_id=user_id,citizen_id=citizen_id,channel=channel,template_key=event.event_type,status='pending',payload={'simulated':True,'event_id':str(event.id)}))
-    db.add(OutboxEvent(aggregate_type='notification',aggregate_id=nid,event_type='communication.simulate',payload={'notification_id':str(nid)}))
+    if (user_id is None)==(citizen_id is None): raise ValueError('Exactly one recipient required')
+    g=await db.get(Grievance,event.aggregate_id)
+    c=await db.get(GrievanceCategory,g.category_id) if g else None
+    if not g or not c or protected(g,c): return
+    recipient=await db.get(User,user_id) if user_id else await db.get(Citizen,citizen_id)
+    if not recipient:return
+    lang=recipient.preferred_language
+    from backend.app.services.message_templates import message_for
+    nid=uuid5(NAMESPACE_URL,f'jansahayak:simulation:{event.id}:{channel}:{user_id or citizen_id}')
+    inserted=await db.scalar(insert(Notification).values(id=nid,recipient_user_id=user_id,citizen_id=citizen_id,channel=channel,template_key=event.event_type,status='pending',payload={'simulated':True,'event_id':str(event.id),'reference':g.public_reference,'language':lang,'message':message_for(event.event_type,lang)}).on_conflict_do_nothing(index_elements=['id']).returning(Notification.id))
+    if inserted: db.add(OutboxEvent(aggregate_type='notification',aggregate_id=nid,event_type='communication.simulate',payload={'notification_id':str(nid)}))
 
 async def simulate_delivery(db,event):
     n=await db.scalar(select(Notification).where(Notification.id==event.aggregate_id).with_for_update())
@@ -35,6 +45,11 @@ async def simulate_delivery(db,event):
     if not (n.payload or {}).get('simulated') or n.channel not in ('email','whatsapp','sms','mock_webhook'): raise ValueError('Unsupported delivery')
     n.status='simulated_delivered';n.attempt_count=event.attempt_count;n.sent_at=datetime.now(timezone.utc);n.provider_reference='simulation:'+str(n.id);n.last_error=None
     db.add(AuditLog(actor_type='system',action='communication.simulated_delivery',subject_type='notification',subject_id=n.id,after_snapshot={'channel':n.channel,'status':n.status,'attempts':n.attempt_count}))
+
+async def no_officer(db,g,p):
+    existing=await db.scalar(select(OutboxEvent.id).where(OutboxEvent.aggregate_id==g.id,OutboxEvent.event_type=='execution.assignment_unavailable',OutboxEvent.payload['version'].astext==str(g.version)).limit(1))
+    if existing:return
+    db.add_all([AuditLog(actor_type='system',action='execution.assignment_unavailable',subject_type='grievance',subject_id=g.id,policy_reference=str(p.id),after_snapshot={'version':g.version}),OutboxEvent(aggregate_type='grievance',aggregate_id=g.id,event_type='execution.assignment_unavailable',payload={'version':g.version})])
 
 async def auto_assign(db,event):
     # Human approval remains mandatory under the deployed category policy.
@@ -56,13 +71,19 @@ async def auto_assign(db,event):
     for user,profile in officers:
         count=await db.scalar(select(func.count()).select_from(Assignment).where(Assignment.assignee_user_id==user.id,Assignment.status=='assigned'))
         if count<profile.max_active_workload:choices.append((count,str(user.id),user,profile))
-    if not choices:return
-    for _,__,candidate,profile in sorted(choices,key=lambda row:(row[0],row[1])):
+    if not choices:
+        await no_officer(db,g,p)
+        return
+    root=await db.scalar(select(GrievanceRelation.target_grievance_id).where(GrievanceRelation.source_grievance_id==g.id,GrievanceRelation.relation_type=='related_incident').limit(1))
+    preferred=await db.scalar(select(Assignment.assignee_user_id).where(Assignment.grievance_id==root,Assignment.department_id==d,Assignment.status=='assigned').limit(1)) if root else None
+    for _,__,candidate,profile in sorted(choices,key=lambda row:(row[2].id!=preferred,row[0],row[1])):
         user=await db.scalar(select(User).where(User.id==candidate.id).with_for_update())
         if not user or not user.is_active:continue
         count=await db.scalar(select(func.count()).select_from(Assignment).where(Assignment.assignee_user_id==user.id,Assignment.status=='assigned'))
         if count<profile.max_active_workload:break
-    else:return
+    else:
+        await no_officer(db,g,p)
+        return
     route=await db.scalar(select(GrievanceDepartment).where(GrievanceDepartment.grievance_id==g.id,GrievanceDepartment.department_id==d))
     route.confirmation_status='confirmed'
     a=Assignment(id=uuid4(),grievance_id=g.id,department_id=d,assignee_user_id=user.id,assignment_reason='Agent dispatch after recorded human approval; lowest eligible workload')
@@ -73,8 +94,9 @@ async def predictive_monitor(db):
     if not (settings.isolated_demo_mode or settings.simulated_channels):return False
     now=datetime.now(timezone.utc)
     async with db.begin():
-        rows=(await db.execute(select(Grievance,SLARecord,GrievanceCategory).join(SLARecord,SLARecord.grievance_id==Grievance.id).join(GrievanceCategory,GrievanceCategory.id==Grievance.category_id).where(Grievance.status.in_(['submitted','enrichment_pending','triage','human_review','assignment_pending','assigned','in_progress','awaiting_dependency']),SLARecord.status=='on_track',SLARecord.target_at>now+timedelta(hours=24),Grievance.is_sensitive.is_(False),Grievance.identity_hidden.is_(False),GrievanceCategory.sensitive.is_(False),GrievanceCategory.identity_hiding.is_(False)).order_by(SLARecord.target_at).limit(50).with_for_update(skip_locked=True,of=Grievance))).all()
+        rows=(await db.execute(select(Grievance,SLARecord,GrievanceCategory).join(SLARecord,SLARecord.grievance_id==Grievance.id).join(GrievanceCategory,GrievanceCategory.id==Grievance.category_id).where(Grievance.status.in_(['submitted','enrichment_pending','triage','human_review','assignment_pending','assigned','in_progress','awaiting_dependency']),SLARecord.status=='on_track',SLARecord.target_at>now+timedelta(hours=24),Grievance.is_sensitive.is_(False),Grievance.identity_hidden.is_(False),GrievanceCategory.sensitive.is_(False),GrievanceCategory.identity_hiding.is_(False)).where(func.coalesce(SLARecord.calculation_snapshot['predictive_checked_at'].astext,'')<(now-timedelta(minutes=5)).isoformat()).order_by(func.coalesce(SLARecord.calculation_snapshot['predictive_checked_at'].astext,''),SLARecord.target_at).limit(50).with_for_update(skip_locked=True,of=Grievance))).all()
         for g,s,c in rows:
+            s.calculation_snapshot={**(s.calculation_snapshot or {}),'predictive_checked_at':now.isoformat()}
             typical,n=historical_duration(c.source_category_id)
             if typical is None:continue
             remaining=(s.target_at-now).total_seconds()/86400

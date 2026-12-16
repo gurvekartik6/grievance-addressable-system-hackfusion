@@ -50,7 +50,7 @@ async def bind_approved_email(db,subject,email,provider):
     if not approval: return False
     data=approval.response_snapshot or {}
     portal=data.get('portal')
-    if data.get('email')!=email or portal not in ('officer','department','admin'): return False
+    if data.get('email')!=email or portal not in ('officer','department','admin','field','supervisor'): return False
     if await db.scalar(select(ExternalIdentity.id).where(ExternalIdentity.provider==provider,ExternalIdentity.subject==subject)): return False
     if await db.scalar(select(User.id).where(User.email==email)): raise HTTPException(409,'Staff email already assigned')
     scope=UUID(data['department_id']) if data.get('department_id') else None
@@ -63,8 +63,8 @@ async def bind_approved_email(db,subject,email,provider):
     user=User(display_name=data['name'],email=email,preferred_language='en',is_active=True,is_service_account=False)
     db.add(user);await db.flush()
     db.add_all([ExternalIdentity(user_id=user.id,provider=provider,subject=subject),UserRole(user_id=user.id,role_id=role.id,scope_department_id=scope)])
-    if scope: db.add(DepartmentMembership(user_id=user.id,department_id=scope,is_primary=True))
-    if portal!='admin': db.add(OfficerProfile(user_id=user.id,designation=portal))
+    if scope: db.add(DepartmentMembership(user_id=user.id,department_id=scope,is_primary=True,membership_role='supervisor' if portal=='supervisor' else 'officer'))
+    if portal!='admin': db.add(OfficerProfile(user_id=user.id,designation='Field officer' if portal=='field' else 'Department supervisor' if portal=='supervisor' else portal,max_active_workload=0 if portal=='supervisor' else 20))
     approval.status='completed';approval.resource_type='user';approval.resource_id=user.id
     db.add(AuditLog(actor_user_id=user.id,actor_type='user',action='identity.staff_email_bound',subject_type='user',subject_id=user.id,after_snapshot={'portal':portal}))
     await db.commit()

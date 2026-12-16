@@ -48,6 +48,7 @@ for code, terms in {
 'C024':('પશુ દવાખાનું','పశు వైద్యశాల'),
 'C026':('domestic violence','घरेलू हिंसा','कौटुंबिक हिंसा','ઘરેલુ હિંસા','గృహ హింస'),
 }.items(): TERMS[code]+=terms
+for code, extra in {'C001':('road kharab','rasta kharab','sadak kharab','khadde'),'C004':('pani nahi','paani nahi','pani yet nahi','paani yet nahi','water nahi','water band','पाणी बंद','पानी बंद','नळाला पाणी नाही'),'C003':('pipe phut','pipeline phut','पाईप फुट'),'C006':('kachra nahi uthaya','kachra uchalla nahi'),'C009':('light band','streetlight band','दिवा बंद'),'C008':('gutter block','nali jam')}.items(): TERMS[code]+=extra
 PROTECTED={'C010','C017','C018','C026','C030'}
 
 def protected_description(description):

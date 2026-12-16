@@ -117,7 +117,9 @@ class CitizenService:
                 due = sla_due(now, category.sla_days)
             except ValueError as exc:
                 raise HTTPException(409,'SLA configuration unavailable') from exc
-            g = Grievance(id=uuid4(),public_reference=uuid4().hex,citizen_id=citizen.id,category_id=category.id,
+            from backend.app.agents.local_intelligence import master_priority
+            priority=master_priority(category,fields['description'])
+            g = Grievance(priority=priority,id=uuid4(),public_reference=uuid4().hex,citizen_id=citizen.id,category_id=category.id,
                 title=fields['description'][:240],description=fields['description'],language=row.language,
                 locality_code=fields['locality_reference'],status='submitted',submitted_at=now,due_at=due,
                 is_sensitive=bool(category.sensitive or protected_description(fields['description'])),identity_hidden=bool(category.identity_hiding or protected_description(fields['description'])),version=1)
@@ -149,6 +151,12 @@ class CitizenService:
             department=await self.db.get(Department,category.responsible_department_id) if category and category.responsible_department_id else None
             result['department_name']=department.name if department else None
             result['category_name']=category.name if category else None
+            result['priority']=g.priority
+            # Citizen may see a public designation, never private contact details.
+            result['officer_designation']=None
+            if category and not (g.is_sensitive or g.identity_hidden or category.sensitive or category.identity_hiding):
+                from backend.app.models.registry import Assignment,OfficerProfile
+                result['officer_designation']=await self.db.scalar(select(OfficerProfile.designation).join(Assignment,Assignment.assignee_user_id==OfficerProfile.user_id).where(Assignment.grievance_id==g.id,Assignment.department_id==category.responsible_department_id,Assignment.status=='assigned').order_by(Assignment.assigned_at.desc()).limit(1))
             return result
         if reference is not None:
             row=await self.db.scalar(q.where(Grievance.public_reference==reference))
