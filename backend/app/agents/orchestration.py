@@ -76,7 +76,7 @@ async def preview_case(db, actor, case_id, datasets):
     execution=workflow_metadata(saved,steps) if not protected else None
     analysis=None
     if saved and not protected and saved.checkpoint:
-        analysis={k:saved.checkpoint.get(k) for k in ('outcome','evidence','warning','execution_authorized','policy_version','version','checkpoint_mode','checkpoint_error_code','trace_reference','policy_signal','semantic_evidence','semantic_evidence_status')}
+        analysis={k:saved.checkpoint.get(k) for k in ('outcome','evidence','warning','execution_authorized','policy_version','version','checkpoint_mode','checkpoint_error_code','trace_reference','policy_signal','semantic_evidence','semantic_evidence_status','population_advisory')}
     return {'case_summary':{'reference':g.public_reference,'description':g.description,'category':c.name,'locality':g.locality_code,'language':g.language,'status':g.status},'workflow_analysis':analysis,'workflow_execution':execution,'protected':protected,'case_id':str(g.id),'version':g.version,'policy_id':str(p.id),'policy_version':p.version,'outcome':decision['outcome'],'sla':risk(g.due_at,datetime.now(timezone.utc)),'missing_fields':[k for k,v in [('description',g.description),('locality',g.locality_code)] if not v or not v.strip()],'evidence':[{'source_reference':r.source_id,'content_hash':r.content_hash,'lexical_score':r.score} for r in refs],'duplicate_candidates':[r.source_id for r in refs if r.score>=.5],'verification':'historical references only; current conditions unverified'}
 
 
