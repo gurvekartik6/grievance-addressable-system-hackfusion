@@ -166,7 +166,7 @@ const assert = require('node:assert/strict');
   assert.equal(await page.getByLabel('Locality',{exact:true}).inputValue(),'Demo locality');
   assert.equal(await page.getByLabel('Category',{exact:true}).inputValue(),'synthetic-category');
   await page.getByRole('button',{name:'Save draft',exact:true}).click();
-  await page.getByRole('alert').filter({hasText:'Case state or version conflict'}).waitFor();
+  await page.getByRole('alert').filter({hasText:'An action was saved, but a later request failed. Refresh before retrying.'}).waitFor();
   assert.equal(draftAttempts,1,'Conflict must not trigger an automatic mutation retry');
   assert.equal(await page.getByLabel('Description',{exact:true}).inputValue(),'Synthetic road concern');
   assert.equal(await page.getByLabel('Locality',{exact:true}).inputValue(),'Demo locality');
