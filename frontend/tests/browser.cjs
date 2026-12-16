@@ -2,6 +2,13 @@ const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
 (async () => {
  const browser = await chromium.launch({headless:true});
+ async function assertResponsive(page,label,widths=[320,390,600,768,1000,1280]){
+  for(const width of widths){
+   await page.setViewportSize({width,height:844});
+   const info=await page.evaluate(()=>({viewport:innerWidth,scroll:document.documentElement.scrollWidth}));
+   assert.ok(info.scroll<=info.viewport+1,`${label}: horizontal overflow at ${width}px (${info.scroll})`);
+  }
+ }
  try {
   const page = await browser.newPage();
   await page.goto('http://127.0.0.1:3000/');
@@ -47,11 +54,19 @@ const assert = require('node:assert/strict');
   await guide.getByRole('heading',{name:'वापर मार्गदर्शिका',exact:true}).waitFor();
   await page.getByRole('combobox',{name:'भाषा'}).selectOption('en');
   await guide.getByRole('heading',{name:'User guide',exact:true}).waitFor();
-  await page.setViewportSize({width:390,height:844});
-  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),'Mobile user guide overflow');
+  await assertResponsive(page,'Public user guide');
   await page.goto('http://127.0.0.1:3000/');
   await page.getByRole('heading',{name:'Public grievance services'}).waitFor();
-  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),'Mobile homepage overflow');
+  await assertResponsive(page,'Homepage');
+  await page.setViewportSize({width:320,height:844});
+  await page.getByRole('button',{name:'Menu',exact:true}).click();
+  await page.getByRole('navigation',{name:'Main navigation'}).getByRole('link',{name:'FAQ',exact:true}).waitFor();
+  await page.getByRole('button',{name:'Close menu',exact:true}).click();
+  for(const path of ['features','how-it-works','about','faq','contact','track','privacy']){
+   await page.goto('http://127.0.0.1:3000/'+path);
+   await page.locator('main h1').waitFor();
+   await assertResponsive(page,'Public '+path,[320,390,768]);
+  }
   await page.setViewportSize({width:1280,height:800});
   await page.goto('http://127.0.0.1:3000/officer');
   await page.getByRole('heading',{name:'Officer workspace'}).waitFor();
@@ -103,6 +118,12 @@ const assert = require('node:assert/strict');
   await page.getByRole('button',{name:'Send answer',exact:true}).click();
   await page.getByText('Where did this happen? Enter your village, ward or locality.',{exact:true}).waitFor();
   await page.getByText('Conversation saved',{exact:true}).waitFor();
+  await assertResponsive(page,'Citizen conversation');
+  await page.setViewportSize({width:320,height:844});
+  await page.getByRole('combobox',{name:'Workspace menu'}).selectOption('guide');
+  await page.locator('.user-guide').waitFor();
+  await assertResponsive(page,'Citizen guide',[320,390,768]);
+  await page.setViewportSize({width:1280,height:800});
   assert.equal(await page.getByRole('link',{name:'Officer workspace'}).count(),0);
   assert.ok(await page.locator('.dashboard-layout').evaluate(el=>el.getBoundingClientRect().top<270),'Workspace starts too far down the screen');
 
@@ -209,8 +230,12 @@ const assert = require('node:assert/strict');
     if(portal==='admin'){await staffPage.getByRole('heading',{name:'Live operational intelligence'}).waitFor();await staffPage.getByRole('button',{name:'Staff accounts',exact:true}).click();await staffPage.getByText('Advanced staff administration',{exact:true}).click();await staffPage.getByRole('button',{name:'Load departments'}).click();await staffPage.getByLabel('Department scope',{exact:true}).selectOption('synthetic-department');await staffPage.getByRole('button',{name:'Generate invitation'}).click();await staffPage.getByLabel('Generated invitation code').waitFor();assert.equal(await staffPage.getByLabel('Generated invitation code').inputValue(),'synthetic-generated-invitation-123');await staffPage.getByRole('button',{name:'Hide code'}).click();assert.equal(await staffPage.getByLabel('Generated invitation code').count(),0);}
     if(portal!=='admin'){await staffPage.getByRole('button',{name:'Queue',exact:true}).click();await staffPage.getByText('TEST-STAFF-001',{exact:true}).waitFor();await staffPage.getByLabel('Search cases').fill('not-a-case');await staffPage.getByText('No matching cases.',{exact:true}).waitFor();await staffPage.getByLabel('Search cases').fill('TEST-STAFF');await staffPage.getByRole('button',{name:'Open case',exact:true}).click();if(portal==='department'){await staffPage.getByRole('button',{name:'Confirm assignment',exact:true}).waitFor();await staffPage.getByRole('heading',{name:'Recommended next actions'}).waitFor();await staffPage.getByText('Confirm approved assignment',{exact:true}).waitFor();assert.equal(await staffPage.getByRole('button',{name:'Create work order',exact:true}).isDisabled(),true)}else{await staffPage.getByRole('button',{name:'Open human assignment review',exact:true}).waitFor();await staffPage.getByRole('button',{name:'Intelligence',exact:true}).click();await staffPage.getByRole('button',{name:'Load advisory intelligence',exact:true}).click();await staffPage.getByText('Recorded workflow execution',{exact:true}).click();await staffPage.getByText('Synthetic complaint',{exact:true}).waitFor();await staffPage.getByText('External AI · Synthetic data only',{exact:true}).click();await staffPage.getByLabel('Synthetic example',{exact:true}).selectOption('SYN-1');assert.equal(await staffPage.getByRole('button',{name:'Run Gemini assessment'}).isDisabled(),true);await staffPage.getByLabel('I agree to send the selected synthetic example to Gemini.').check();await staffPage.getByRole('button',{name:'Run Gemini assessment'}).click();await staffPage.getByRole('heading',{name:'Gemini assessment returned'}).waitFor();await staffPage.getByRole('button',{name:'Open case lifecycle',exact:true}).click();await staffPage.getByRole('button',{name:'Open human assignment review',exact:true}).waitFor()}}
     assert.equal(await staffPage.getByRole('link',{name:'Citizen portal'}).count(),0);
+    await assertResponsive(staffPage,'Staff portal '+portal);
     await staffPage.setViewportSize({width:390,height:844});
-    assert.ok(await staffPage.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),'Mobile staff portal overflow: '+portal);
+    await staffPage.getByRole('combobox',{name:'Workspace menu'}).selectOption('guide');
+    await staffPage.locator('.user-guide').waitFor();
+    await assertResponsive(staffPage,'Staff guide '+portal,[320,390,768]);
+    await staffPage.setViewportSize({width:390,height:844});
     await staffPage.getByRole('combobox',{name:'Language'}).selectOption('gu');
     await staffPage.getByRole('button',{name:'સાઇન આઉટ',exact:true}).waitFor({state:'visible'});
     await staffPage.getByRole('combobox',{name:'ભાષા'}).selectOption('te');

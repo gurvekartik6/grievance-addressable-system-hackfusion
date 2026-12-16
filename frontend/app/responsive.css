@@ -1,0 +1,138 @@
+/* Responsive layout contract. Loaded after legacy styles; do not hide overflow on body.
+   Keep scrollable data tables local to their own container. */
+:root{--ui-gap:16px;--ui-line:#d5dfe8;--ui-ink:#153a5e;--ui-muted:#52677b}
+.civic-service,.civic-workspace{min-width:0;min-height:100dvh;overflow-wrap:anywhere}
+.civic-service{display:flex;flex-direction:column}
+.civic-service .public-main{width:100%;flex:1;min-height:0}
+.civic-service .public-header,.civic-workspace .civic-workspace-header{min-width:0;align-items:center;gap:12px}
+.civic-service .site-brand,.civic-workspace .civic-brand{min-width:0;max-width:100%;overflow-wrap:anywhere}
+.site-brand .brand-mark{flex:0 0 52px}
+.civic-service .site-brand>span:last-child,.civic-brand .brand{min-width:0}
+.civic-service .public-header nav{min-width:0;align-items:center}
+.civic-service .public-header nav a,.civic-header-tools a{min-height:44px;display:flex;align-items:center}
+.civic-service .public-header button,.civic-service .public-header select,.civic-header-tools button,.civic-header-tools select{min-height:44px;margin:0;max-width:100%}
+.civic-service .public-header .actions{gap:8px;min-width:0}
+.civic-service .public-header select,.civic-header-tools select{width:auto;max-width:100%;min-width:0}
+.civic-service .civic-hero{grid-template-columns:minmax(0,1.4fr) minmax(0,1fr)}
+.civic-hero>*,.civic-quick a>span:first-child,.civic-help>*{min-width:0}
+.civic-service .primary-link,.civic-service .secondary-link{min-height:44px;display:inline-flex;align-items:center;justify-content:center;max-width:100%;text-align:center}
+.civic-service .portal-picker{width:calc(100% - 32px);max-width:1192px;margin:16px auto;min-width:0}
+.civic-service .portal-picker .service-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));margin:12px 0}
+.civic-service .service-grid,.civic-service .step-grid,.civic-workspace .service-grid,.portal-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr))}
+.civic-service .public-footer{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:24px;padding:28px max(4%,calc((100% - 1192px)/2))}
+.civic-service .public-footer>div{min-width:0}
+.civic-service .public-footer>div:last-child{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 16px;align-content:start}
+.civic-service .public-footer a{display:flex;align-items:center;min-height:44px;margin:0;text-decoration:underline;text-underline-offset:3px}
+.civic-service .public-footer p{margin:6px 0}
+.civic-workspace main{width:100%;min-width:0}
+.civic-pagebar>div,.civic-pagebar nav,.civic-header-tools{min-width:0;max-width:100%}
+.civic-workspace .civic-dashboard{grid-template-columns:minmax(180px,220px) minmax(0,1fr);gap:clamp(12px,2vw,24px)}
+.civic-dashboard .dashboard-sidebar{min-width:0;max-height:calc(100dvh - 24px);overflow-y:auto;overscroll-behavior:contain}
+.civic-dashboard .dashboard-sidebar button{white-space:normal;overflow-wrap:anywhere;min-height:44px;text-align:start}
+.civic-dashboard .dashboard-content,.civic-dashboard .dashboard-content>fieldset{min-width:0;width:100%;max-width:100%;padding:0;margin:0}
+.civic-dashboard .dashboard-content section{min-width:0;max-width:100%}
+.civic-dashboard .dashboard-content>fieldset>section{padding:clamp(12px,2vw,24px)}
+.civic-dashboard .dashboard-content section section{padding:clamp(10px,1.5vw,18px);margin:12px 0}
+.civic-workspace .dashboard-content button,.civic-service button{min-height:44px;max-width:100%;white-space:normal;overflow-wrap:anywhere;margin:4px 6px 4px 0}
+.civic-workspace .dashboard-content button[aria-pressed=true]{outline-offset:2px}
+.civic-workspace .dashboard-content label{min-width:0;line-height:1.5}
+.civic-workspace .dashboard-content input:not([type=checkbox]),.civic-workspace .dashboard-content select,.civic-workspace .dashboard-content textarea,.civic-service select{font-size:1rem;min-height:44px;max-width:100%}
+.civic-workspace input[type=checkbox]{accent-color:var(--ui-ink)}
+.civic-workspace textarea{resize:vertical}
+.civic-workspace .dashboard-content form,.civic-workspace .dashboard-content article,.civic-workspace .dashboard-content details,.civic-workspace .dashboard-content pre{min-width:0;max-width:100%}
+.civic-workspace .dashboard-content .actions{align-items:center;gap:8px;margin:12px 0}
+.civic-workspace .dashboard-content .actions>button{margin:0}
+.civic-workspace .metric-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,135px),1fr))}
+.civic-workspace .queue-filters{grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));align-items:end}
+.civic-workspace .queue-filters label{margin:0}
+.civic-workspace .queue-filters button{margin:0}
+.civic-workspace .registration-steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+.civic-workspace .registration-steps li{min-width:0;white-space:normal}
+.civic-workspace .case-status{white-space:normal;max-width:100%;overflow-wrap:anywhere}
+.civic-workspace .table-scroll{width:100%;min-width:0;max-width:100%;overflow-x:auto;overscroll-behavior-inline:contain;border:1px solid var(--ui-line);border-radius:6px}
+.civic-workspace .table-scroll table{min-width:440px}
+.civic-workspace .table-scroll th,.civic-workspace .table-scroll td{padding:10px;word-break:normal;overflow-wrap:anywhere}
+.civic-workspace .table-scroll td button{white-space:normal;min-width:80px}
+.civic-workspace .table-scroll:focus-visible{outline:3px solid #b35e00;outline-offset:2px}
+.civic-workspace .civic-suggestions .m13-candidate{min-width:min(100%,180px)}
+.civic-workspace .m13-stage-grid .m13-node{min-width:0}
+.civic-workspace .m13-stage-grid .m13-node:after{display:none}
+.civic-workspace .m13-board .m13-column{min-width:0}
+.civic-workspace .civic-request-feedback>span:last-child{min-width:0;overflow-wrap:anywhere}
+.civic-workspace .civic-request-feedback,.civic-service .civic-request-feedback{scroll-margin-top:12px}
+.citizen-conversation{width:100%}
+.conversation-heading>div{min-width:0}
+.conversation-compose{grid-template-columns:minmax(0,1fr)}
+.civic-workspace .conversation-compose textarea{min-height:96px}
+.civic-workspace .conversation-actions{align-items:center;gap:8px}
+.civic-workspace .conversation-actions button,.civic-workspace .conversation-compose button,.civic-workspace .conversation-choices button{margin:0}
+.civic-workspace .conversation-actions p{flex-basis:100%;margin:4px 0}
+.civic-workspace .conversation-choices button{width:100%}
+.civic-workspace .conversation-choices select{width:100%}
+.civic-workspace .voice-control{padding:8px 0}
+.civic-workspace .voice-control p{font-size:.9rem;color:var(--ui-muted);margin:5px 0}
+.civic-workspace .staff-queue-cards{display:none}
+.civic-workspace .staff-queue-cards article{border:1px solid var(--ui-line);border-radius:8px;padding:14px;background:#fff}
+.civic-workspace .staff-queue-cards article>p{margin:6px 0}
+.civic-workspace .staff-queue-cards article button{width:100%;margin:8px 0 0}
+.workspace-mobile-menu,.public-mobile-toggle{display:none!important}
+@media(max-width:1000px){
+ .civic-service .public-header nav{order:4;width:100%;flex-wrap:wrap}
+ .civic-service .public-header .site-brand{margin-inline-end:auto}
+ .civic-service .public-header nav a{flex:1 1 auto;justify-content:center}
+ .civic-workspace .civic-dashboard{grid-template-columns:minmax(0,1fr)}
+ .civic-dashboard .dashboard-sidebar{position:static;max-height:none;overflow:visible;display:block}
+ .civic-dashboard .desktop-workspace-menu{display:none}
+ .civic-dashboard .workspace-mobile-menu{display:block!important}
+ .workspace-mobile-menu label{margin:0;font-weight:650}
+ .workspace-mobile-menu select{max-width:100%;margin-top:6px;min-height:44px;font-size:1rem}
+ .civic-workspace .m13-board{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media(max-width:760px){
+ .civic-service .civic-hero{grid-template-columns:minmax(0,1fr);gap:18px}
+ .civic-service .public-header{display:grid;grid-template-columns:minmax(0,1fr) auto;padding:12px 14px}
+ .civic-service .public-header .site-brand{grid-column:1;grid-row:1;margin:0}
+ .civic-service .public-header .public-mobile-toggle{display:inline-flex!important;grid-column:2;grid-row:1;align-items:center;justify-content:center;padding:8px 12px;min-width:44px}
+ .civic-service .public-header select{grid-row:2;grid-column:1;width:100%}
+ .civic-service .public-header .actions,.civic-service .public-header>.primary-link{grid-column:2;grid-row:2}
+ .civic-service .public-header .actions{flex-wrap:wrap;justify-content:flex-end}
+ .civic-service .public-header .actions button{padding:8px 10px}
+ .civic-service .public-header nav{grid-column:1/-1;grid-row:3;display:none}
+ .civic-service .public-header nav[data-expanded=true]{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+ .civic-service .public-header nav a{justify-content:flex-start;padding:8px 12px}
+ .civic-service .public-footer{grid-template-columns:minmax(0,1fr);gap:18px;padding:24px 16px}
+ .civic-workspace .civic-workspace-header{padding:12px 14px;align-items:center}
+ .civic-workspace .civic-header-tools{width:100%;justify-content:flex-start;gap:8px 12px}
+ .civic-workspace .civic-header-tools select{max-width:100%;flex:1 1 100px}
+ .civic-workspace .civic-pagebar{margin:0 0 12px}
+ .civic-workspace main{padding:12px 12px 28px}
+ .civic-workspace .m13-board{grid-template-columns:minmax(0,1fr)}
+ .civic-workspace .staff-queue-table{display:none}
+ .civic-workspace .staff-queue-cards{display:grid;gap:10px}
+ .civic-workspace .dashboard-content .metric-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .civic-workspace .m13-command-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .civic-workspace .m13-stage-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .civic-workspace .registration-steps li{font-size:.85rem;padding:8px}
+}
+@media(max-width:420px){
+ .civic-service .public-header .site-brand{font-size:1.08rem;gap:8px}
+ .site-brand .brand-mark{flex-basis:38px;width:38px;height:38px}
+ .site-brand .brand-mark svg{width:26px;height:26px}
+ .civic-service .site-brand small{font-size:.72rem}
+ .civic-service .public-header .actions{grid-column:1/-1;grid-row:3;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:100%}
+ .civic-service .public-header>.primary-link{grid-column:1/-1;grid-row:3;width:100%}
+ .civic-service .public-header select{grid-column:1/-1}
+ .civic-service .public-header nav{grid-row:4}
+ .civic-service .civic-hero .actions>*{width:100%}
+ .civic-service .public-main{padding:14px 12px 30px}
+ .civic-service .civic-top{align-items:flex-start}
+ .civic-service .public-footer>div:last-child{grid-template-columns:minmax(0,1fr);gap:0}
+ .civic-workspace .dashboard-content>fieldset>section{padding:12px}
+ .civic-workspace .civic-header-tools>a{font-size:.82rem}
+ .civic-workspace .dashboard-content .registration-steps{grid-template-columns:minmax(0,1fr)}
+ .civic-workspace .conversation-actions button,.civic-workspace .conversation-compose button{width:100%}
+ .civic-workspace .conversation-heading{gap:4px}
+ .civic-workspace .m13-stage-grid .m13-node{padding:9px}
+ .civic-workspace .guide-detail{padding:12px}
+}
+@media(prefers-reduced-motion:reduce){.civic-service *,.civic-workspace *{scroll-behavior:auto!important}}

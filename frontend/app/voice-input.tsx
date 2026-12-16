@@ -2,13 +2,14 @@
 import {useEffect,useRef,useState} from 'react';
 import {tr} from '../lib/i18n';
 type Recognition={lang:string;continuous:boolean;interimResults:boolean;onresult:((event:{results:ArrayLike<ArrayLike<{transcript:string}>>})=>void)|null;onerror:(()=>void)|null;onend:(()=>void)|null;start:()=>void;stop:()=>void;abort:()=>void};
-export default function VoiceInput({lang,onTranscript}:{lang:string;onTranscript:(text:string)=>void}){
+export default function VoiceInput({lang,onTranscript,disabled=false}:{lang:string;onTranscript:(text:string)=>void;disabled?:boolean}){
  const active=useRef<Recognition|null>(null);
  const [supported,Supported]=useState(false),[listening,Listening]=useState(false),[message,Message]=useState('');
  const constructor=()=>{const browser=window as unknown as {SpeechRecognition?:new()=>Recognition;webkitSpeechRecognition?:new()=>Recognition};return browser.SpeechRecognition||browser.webkitSpeechRecognition};
  useEffect(()=>{Supported(!!constructor());return()=>{if(active.current){active.current.onresult=null;active.current.onerror=null;active.current.onend=null;active.current.abort();active.current=null}}},[]);
  useEffect(()=>{if(active.current){active.current.onresult=null;active.current.onerror=null;active.current.onend=null;active.current.abort();active.current=null;Listening(false);Message('')}},[lang]);
  function start(){
+  if(disabled)return;
   if(listening){active.current?.stop();return}
   const RecognitionClass=constructor();if(!RecognitionClass)return;
   if(!window.confirm(tr(lang,'Voice recognition may send audio to your browser speech service. Use fictional demonstration information only. Continue?')))return;
@@ -20,5 +21,5 @@ export default function VoiceInput({lang,onTranscript}:{lang:string;onTranscript
    r.start();Listening(true);Message('');
   }catch{Listening(false);Message('Voice recognition unavailable. Type your complaint instead.')}
  }
- return <div><button type="button" disabled={!supported} onClick={start}>{tr(lang,listening?'Stop recording':'Speak your complaint')}</button><p role="status">{message?tr(lang,message):(!supported?tr(lang,'Voice recognition is unavailable in this browser. Text entry is available.'):tr(lang,'Optional voice entry. Review and edit the transcript before confirmation.'))}</p></div>
+ return <div className="voice-control"><button type="button" disabled={!supported||disabled} onClick={start}>{tr(lang,listening?'Stop recording':'Speak your complaint')}</button><p role="status">{message?tr(lang,message):(!supported?tr(lang,'Voice recognition is unavailable in this browser. Text entry is available.'):tr(lang,'Optional voice entry. Review and edit the transcript before confirmation.'))}</p></div>
 }
