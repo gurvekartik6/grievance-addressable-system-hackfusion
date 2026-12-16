@@ -1,0 +1,18 @@
+"""Conservative local extraction. Citizen-provided numbers are claims, not verified impact."""
+import re
+import unicodedata
+
+def normalize_locality(value):
+    return ' '.join(unicodedata.normalize('NFKC',value or '').casefold().split())
+
+def hints(description,locality=''):
+    text=unicodedata.normalize('NFKC',description or '')
+    # Unicode decimal digits work for Indic scripts. Avoid inferring a unit or number.
+    match=re.search(r'(\d{1,7})\s*(households?|families|homes|people|persons|घरे|घरांना|कुटुंबे|कुटुंबांना|परिवार|लोग|घर|લોકો|ઘરો|కుటుంబాలు|ప్రజలు)',text,re.I)
+    impact=None
+    if match:
+        count=int(match.group(1))
+        if count>0:
+            impact={'count':count,'unit_as_reported':match.group(2),'verification':'citizen_reported'}
+    duration=re.search(r'(\d{1,4})\s*(days?|hours?|दिवस|दिवसांपासून|दिन|घंटे|દિવસ|గంటలు|రోజులు)',text,re.I)
+    return {'affected_population':impact,'duration_as_reported':duration.group(0) if duration else None,'normalized_locality':normalize_locality(locality) or None,'requires_confirmation':True}

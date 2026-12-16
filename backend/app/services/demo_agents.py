@@ -1,11 +1,12 @@
 """Transactional, simulated tool effects. No external recipients or network calls."""
 from datetime import datetime,timezone,timedelta
 from uuid import uuid4,uuid5,NAMESPACE_URL
-from sqlalchemy import select,func,text
+from sqlalchemy import select,func,text,cast,String
 from sqlalchemy.dialects.postgresql import insert
 from backend.app.core.config import settings
 from backend.app.models.registry import (Grievance,GrievanceCategory,GrievanceRelation,Assignment,User,UserRole,RolePermission,Permission,OfficerProfile,DepartmentMembership,Department,Notification,OutboxEvent,AuditLog,GrievanceDepartment,GrievanceStatusHistory,SLARecord,Citizen)
 from backend.app.agents.local_intelligence import source,policy_signal,similarity,historical_duration
+from backend.app.models.registry import AIActionLog
 
 def protected(g,c):
     return bool(g.is_sensitive or g.identity_hidden or c.sensitive or c.identity_hiding)
@@ -80,7 +81,8 @@ async def auto_assign(db,event):
         user=await db.scalar(select(User).where(User.id==candidate.id).with_for_update())
         if not user or not user.is_active:continue
         count=await db.scalar(select(func.count()).select_from(Assignment).where(Assignment.assignee_user_id==user.id,Assignment.status=='assigned'))
-        if count<profile.max_active_workload:break
+        current_profile=await db.scalar(select(OfficerProfile).where(OfficerProfile.user_id==user.id).with_for_update())
+        if current_profile and current_profile.is_available and count<current_profile.max_active_workload:break
     else:
         await no_officer(db,g,p)
         return
@@ -88,6 +90,7 @@ async def auto_assign(db,event):
     route.confirmation_status='confirmed'
     a=Assignment(id=uuid4(),grievance_id=g.id,department_id=d,assignee_user_id=user.id,assignment_reason='Agent dispatch after recorded human approval; lowest eligible workload')
     db.add(a);old=g.status;g.status='assigned';g.version+=1
+    db.add(AIActionLog(actor_type='AI_SYSTEM',action_name='assign_officer',subject_type='grievance',subject_id=g.id,policy_version_id=p.id,policy_outcome='human_approved',sanitized_summary='Deterministic workload selection after recorded human approval; simulated environment.',outcome='success'))
     db.add_all([GrievanceStatusHistory(grievance_id=g.id,previous_status=old,new_status=g.status),AuditLog(actor_type='system',action='execution.agent_assigned',subject_type='grievance',subject_id=g.id,policy_reference=str(p.id),after_snapshot={'version':g.version,'assignment_id':str(a.id)}),OutboxEvent(aggregate_type='grievance',aggregate_id=g.id,event_type='execution.officer_designated',payload={'assignment_id':str(a.id),'version':g.version})])
 
 async def predictive_monitor(db):
@@ -105,3 +108,21 @@ async def predictive_monitor(db):
             db.add_all([AuditLog(actor_type='system',action='execution.predictive_warning',subject_type='grievance',subject_id=g.id,after_snapshot={'historical_median_days':typical,'sample':n}),OutboxEvent(aggregate_type='grievance',aggregate_id=g.id,event_type='execution.sla_alert',payload={'status':'warning','reason':'historical_median'})])
             return True
     return False
+
+async def retry_unavailable_assignment(db):
+    """Bounded, durable retry of an already escalated case; never bypass approval."""
+    if not settings.isolated_demo_mode:return False
+    from fastapi import HTTPException
+    now=datetime.now(timezone.utc)
+    async with db.begin():
+        event=await db.scalar(select(OutboxEvent).join(Grievance,Grievance.id==OutboxEvent.aggregate_id).where(OutboxEvent.event_type=='execution.assignment_unavailable',OutboxEvent.status=='published',Grievance.status=='assignment_pending',OutboxEvent.payload['version'].astext==cast(Grievance.version,String),OutboxEvent.published_at<=now-timedelta(minutes=1),func.coalesce(OutboxEvent.payload['retry_checked_at'].astext,'')<(now-timedelta(minutes=1)).isoformat()).order_by(func.coalesce(OutboxEvent.payload['retry_checked_at'].astext,''),OutboxEvent.id).limit(1).with_for_update(skip_locked=True,of=OutboxEvent))
+        if event is None:return False
+        event.payload={**event.payload,'retry_checked_at':now.isoformat()}
+        try:
+            async with db.begin_nested():
+                await auto_assign(db,event)
+                await db.flush()
+        except HTTPException as exc:
+            if exc.status_code not in (404,409):raise
+            # A changed approval or routing requires the existing human review path.
+        return True

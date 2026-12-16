@@ -49,7 +49,7 @@ export default function CitizenConversation({token,lang,categories,profileName,l
   const draft=await request<Draft>(token,'/citizen/drafts/'+encodeURIComponent(id));
   if(draft.receipt){Receipt({tracking_reference:draft.receipt.tracking_reference,status:draft.receipt.status,grievance_id:draft.receipt.grievance_id||''});Stage('done');return}
   const next={description:draft.draft_fields.description||'',locality_reference:draft.draft_fields.locality_reference||'',category_candidate:draft.draft_fields.category_candidate||''};
-  Fields(next);Saved(draft);Candidates([]);Name(profileName||'');Answer(next.description&&next.locality_reference?profileName||'':'');Stage(!next.description?'issue':!next.locality_reference?'place':'name');Recovery(null)
+  Fields(next);Saved(draft);Candidates([]);Name(profileName||'');Answer(next.description&&next.locality_reference?profileName||'':'');Stage(!next.description?'issue':!next.locality_reference?'place':!profileName?'name':next.category_candidate?'review':'category');if(next.description&&next.locality_reference&&profileName&&!next.category_candidate){const result=await request<{candidates:Candidate[]}>(token,'/citizen/intake-assistance','POST',{description:next.description,locality_reference:next.locality_reference,category_candidate:null});Candidates(result.candidates||[])}Recovery(null)
  }
  async function confirm(){
   if(stage!=='review'||!fields.category_candidate||!fields.description.trim()||!fields.locality_reference.trim()||!name.trim())return;

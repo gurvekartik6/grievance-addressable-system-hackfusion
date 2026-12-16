@@ -12,14 +12,14 @@ class DatasetLoadError(Exception):
     """Raised when a source dataset cannot be loaded correctly."""
 
 
-def load_csv(schema: DatasetSchema) -> list[dict[str, str]]:
+def load_csv(schema: DatasetSchema, source_dir: Path | None = None) -> list[dict[str, str]]:
     """
     Load a CSV dataset and validate its required columns.
 
     The source file is opened in read-only mode.
     """
 
-    file_path = SOURCE_DATA_DIR / schema.filename
+    file_path = (source_dir or SOURCE_DATA_DIR) / schema.filename
 
     if not file_path.exists():
         raise DatasetLoadError(
@@ -71,13 +71,22 @@ def load_csv(schema: DatasetSchema) -> list[dict[str, str]]:
         ) from exc
 
 
-def load_all_datasets() -> dict[str, list[dict[str, str]]]:
+def load_all_datasets(source_dir: Path | None = None) -> dict[str, list[dict[str, str]]]:
     """Load all registered source datasets."""
 
+    # Replacement packs are explicit and available only in a pinned isolated test environment.
+    if source_dir is None:
+        import os
+        override = os.getenv('JANSAHAYAK_EVALUATION_DATA_DIR')
+        if override:
+            from backend.app.core.config import settings
+            from scripts.isolated_target import require_isolated_target
+            require_isolated_target(settings.database_url)
+            source_dir = Path(override)
     datasets = {}
 
     for schema in DATASET_SCHEMAS:
-        records = load_csv(schema)
+        records = load_csv(schema, source_dir)
         datasets[schema.filename] = records
 
     return datasets

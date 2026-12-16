@@ -6,7 +6,7 @@ from backend.app.core.config import settings
 from datetime import datetime, timezone
 from uuid import uuid4
 from sqlalchemy import select
-from backend.app.models.registry import (Grievance, GrievanceStatusHistory, AuditLog, WorkflowExecution, WorkflowStep)
+from backend.app.models.registry import (Grievance, GrievanceStatusHistory, AuditLog, WorkflowExecution, WorkflowStep, AIActionLog)
 from backend.app.services.governance import context, active_policy
 from backend.app.agents.workflow import build_intake_graph
 from backend.app.agents.tracing import trace_step
@@ -88,6 +88,7 @@ async def enrich(db,event):
     stages=result.pop('stages',[])
     for stage in stages:
         db.add(WorkflowStep(workflow_execution_id=workflow.id,step_key=stage['key'],step_type='langgraph',status=stage['status'],attempt_count=1,started_at=datetime.fromisoformat(stage['started_at']),completed_at=datetime.fromisoformat(stage['completed_at'])))
+    db.add(AIActionLog(workflow_execution_id=workflow.id,actor_type='AI_SYSTEM',action_name='intake_advisory',subject_type='grievance',subject_id=g.id,policy_version_id=p.id,policy_outcome='human_review_required',sanitized_summary='Local advisory workflow; no autonomous closure authorized.',outcome=workflow.status))
     workflow.checkpoint={**result,'version':g.version,'policy_id':str(p.id),'policy_version':p.version}
     workflow.completed_at=datetime.now(timezone.utc)
     db.add(WorkflowStep(workflow_execution_id=workflow.id,step_key='advisory',

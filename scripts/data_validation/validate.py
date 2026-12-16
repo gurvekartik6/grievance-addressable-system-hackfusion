@@ -32,6 +32,7 @@ def validate(datasets):
         require(row['is_real_contact'] == 'FALSE', f'{key}: non-synthetic contact')
         require(row['contact_email_demo'].endswith('.invalid'), f'{key}: unsafe demo email')
     for key, row in categories.items():
+        require(row['default_priority'] in ('LOW','MEDIUM','HIGH','CRITICAL'), f'{key}: invalid default priority')
         require(row['responsible_department_id'] in departments, f'{key}: unknown department')
         sensitive = boolean(row, 'sensitive', key)
         hidden = boolean(row, 'identity_hiding', key)
@@ -50,6 +51,8 @@ def validate(datasets):
             for field in ('sensitive', 'identity_hiding', 'category', 'subcategory'):
                 require(row[field] == category[field], f'{key}: category {field} mismatch')
             require(row['department_id'] == category['responsible_department_id'], f'{key}: routing mismatch')
+            require(row['sla_days'] == category['sla_days'], f'{key}: SLA mismatch')
+            require(not auto or category['auto_resolution_allowed']=='TRUE', f'{key}: historical automation not permitted')
             sensitive |= category['sensitive'] == 'TRUE'
             hidden |= category['identity_hiding'] == 'TRUE'
         require(not ((sensitive or hidden) and auto), f'{key}: unsafe historical closure')
