@@ -222,7 +222,7 @@ async def incident_relationships(gid:UUID,response:Response,mode:str=Query(...,p
     relation=GrievanceRelation
     root=await db.scalar(select(relation.target_grievance_id).where(relation.source_grievance_id==gid,relation.relation_type=='related_incident',relation.confirmation_status.in_(['suggested','confirmed']),relation.target_grievance_id.in_(eligible)).order_by(relation.created_at,relation.id).limit(1))
     root=root or gid
-    links=(await db.scalars(select(relation).where(relation.target_grievance_id==root,relation.relation_type=='related_incident',relation.confirmation_status.in_(['suggested','confirmed']),relation.source_grievance_id.in_(eligible),relation.target_grievance_id.in_(eligible)).order_by(relation.created_at,relation.id).limit(49))).all()
+    links=(await db.scalars(select(relation).where(relation.target_grievance_id==root,relation.relation_type=='related_incident',relation.confirmation_status.in_(['suggested','confirmed']),relation.source_grievance_id.in_(eligible),relation.target_grievance_id.in_(eligible)).order_by((relation.source_grievance_id==gid).desc(),relation.created_at,relation.id).limit(49))).all()
     ids={root,gid,*[x.source_grievance_id for x in links]}
     rows=(await db.scalars(select(Grievance).where(Grievance.id.in_(ids),Grievance.id.in_(eligible)).order_by(Grievance.submitted_at,Grievance.id))).all()
     refs={x.id:x.public_reference for x in rows}
