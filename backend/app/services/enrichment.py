@@ -101,6 +101,8 @@ async def enrich(db,event):
     # Advisory metadata only: never use sentiment for eligibility, priority or closure.
     g.sentiment_label=sentiment['label']
     result['sentiment']=sentiment
+    from backend.app.agents.intake_hints import population_advisory
+    result['population_advisory']=population_advisory(g.description,protected=bool(g.is_sensitive or g.identity_hidden or c.sensitive or c.identity_hiding))
     stages=result.pop('stages',[])
     for stage in stages:
         db.add(WorkflowStep(workflow_execution_id=workflow.id,step_key=stage['key'],step_type='langgraph',status=stage['status'],attempt_count=1,started_at=datetime.fromisoformat(stage['started_at']),completed_at=datetime.fromisoformat(stage['completed_at'])))
