@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import './style.css';
 import './responsive.css';
+import './service-design.css';
 import {SessionProvider} from './session';
 export const metadata = { title: 'JanSahayak AI', description: 'Public grievance services' };
 export default function Layout({children}: {children: ReactNode}) {
