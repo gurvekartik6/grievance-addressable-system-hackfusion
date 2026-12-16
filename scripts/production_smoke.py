@@ -16,6 +16,25 @@ def probe(path, expected, method="GET", headers=None):
         assert response.status == expected, (path, response.status, expected)
         return response.headers, response.read(65536)
 
+def check_session_endpoint():
+    # No real credentials or tokens: verify deployed route fails closed and clears an empty session.
+    url = ORIGIN + '/api/session'
+    for headers in ({}, {'X-JanSahayak-Session':'1','Origin':'https://external.example','Sec-Fetch-Site':'cross-site'}):
+        try:
+            with urlopen(Request(url,headers=headers),timeout=30) as response:
+                raise AssertionError(('Session request should be forbidden',response.status))
+        except HTTPError as exc:
+            assert exc.code==403, ('Session origin check',exc.code)
+            assert 'no-store' in exc.headers.get('Cache-Control','')
+    with urlopen(Request(url,headers={'X-JanSahayak-Session':'1','Sec-Fetch-Site':'same-origin'}),timeout=30) as response:
+        assert response.status==200
+        assert json.loads(response.read(4096))=={'token':None}
+        assert 'no-store' in response.headers.get('Cache-Control','')
+        cookie=response.headers.get('Set-Cookie','').lower()
+        assert 'jansahayak_session=' in cookie and 'httponly' in cookie and 'secure' in cookie and 'samesite=strict' in cookie
+    print('Production session endpoint: anonymous, origin and cache checks passed')
+
+
 def main():
     probe("/health/live", 200)
     _, body = probe("/health/ready", 200)
@@ -30,6 +49,7 @@ def main():
         assert response.status == 200
         body = response.read(524288).lower()
         assert b"jansahayak" in body and b"public grievance services" in body, "Expected public homepage not returned"
+    check_session_endpoint()
     print("Production readiness, anonymous authorization, CORS and frontend checks passed")
 
 if __name__ == "__main__":

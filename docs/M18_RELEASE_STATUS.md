@@ -6,3 +6,5 @@ Additional changes: automatic server-side save on citizen answers/category selec
 
 ## Phase 1 stabilization
 The prior M18 run failed four resolution tests due to incomplete mock principals and failed isolated acceptance because the pytest session setup discarded the database URL for the isolated-only job. Both root causes are corrected without weakening production authorization or isolated database validation. Generated CI signing material is masked. Isolated account acceptance now exercises signed bearer-token verification as well as password authentication and checks for unprocessed handled outbox events. The new release result must be checked before marking Phase 1 complete.
+
+Phase 1 follow-up: the disposable CI run reached citizen provisioning but failed because autoflush is disabled and the newly staged citizen role grant was queried before it was flushed. Explicitly flush that grant, then retain the exact permission-set verification. Production smoke now also checks anonymous session recovery, cross-origin rejection, cache protection and secure cookie attributes; authenticated production reload testing still needs an authorized account.

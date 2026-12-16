@@ -35,6 +35,8 @@ async def seed(db,output):
                     perm=await db.scalar(select(Permission).where(Permission.code=='citizen:self'))
                     if not perm: perm=Permission(code='citizen:self');db.add(perm);await db.flush()
                     db.add(RolePermission(role_id=citizen.id,permission_id=perm.id))
+                    # AsyncSessionFactory disables autoflush. Validate the persisted grant.
+                    await db.flush()
                 codes=set((await db.scalars(select(Permission.code).join(RolePermission,RolePermission.permission_id==Permission.id).where(RolePermission.role_id==citizen.id))).all())
                 if codes!={'citizen:self'}: raise ValueError('Unsafe citizen role')
                 roles['citizen']=citizen
