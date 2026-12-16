@@ -35,6 +35,27 @@ def workflow_metadata(saved, steps):
                 for step in steps]}
 
 
+def decision_receipt(saved, protected):
+    """Allowlisted citizen projection; never expose checkpoint text, IDs or traces."""
+    if protected or saved is None:
+        return None
+    checkpoint = saved.checkpoint or {}
+    outcome = checkpoint.get('outcome')
+    if outcome not in ('human_review_required', 'clarification_required', 'manual_review_required'):
+        return None
+    version = checkpoint.get('policy_version')
+    if type(version) is not int or version < 1:
+        version = None
+    return {
+        'outcome': outcome,
+        'policy_version': version,
+        'execution_authorized': False,
+        'completed_at': saved.completed_at,
+        'status': saved.status if saved.status in ('completed', 'failed', 'running') else 'unknown',
+        'evidence_status': 'historical_only',
+    }
+
+
 async def preview_case(db, actor, case_id, datasets):
     g = await db.get(Grievance, case_id)
     if actor.user_id is None: raise HTTPException(403,'Review permission required')
