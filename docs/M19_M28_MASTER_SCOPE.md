@@ -1,0 +1,15 @@
+# Final implementation scope
+M19 stabilization: unique component identity, mutation/refresh distinction, permission-scoped notifications, secure session renewal, readiness, six CI checks.
+M20 validated versioned replacement datasets, locality normalization, dynamic master rules, multilingual embeddings and provenance.
+M21 natural multilingual intake, voice, missing-field clarification, population and urgency, tracking and drafts.
+M22 evaluated confidence, protected/critical safeguards, authorized routine routing and evidence-backed mock resolution, automatic reopening on dispute.
+M23 top-k RAG, evidence explanations, semantic/geographic/temporal incidents, individual updates, pre-breach risk and recurrence.
+M24 authorized tools, assignment retry, dependency work orders, mock webhook/n8n dispatch, simulated email/WhatsApp/SMS inbound and outbound, idempotency and recovery.
+M25 AI_SYSTEM audit, Langfuse stage traces, recorded rationale, sentiment, citizen receipts and sanitized public trace link.
+M26 eight innovations: aggregate GIS hotspots; population-aware priority; explainable receipts; multi-department orchestration; before/after evidence; unseen-scenario lab; rural-first accessibility; unified communications and recovery.
+M27 compact existing frontend, consolidated CSS, dynamic translations, accessible role workflows and voice.
+M28 full integrated testing: routine, protected, duplicates, pre-breach, dispute, unavailable officer, communication recovery, authenticated deployment, README, trace link and video.
+## Boundaries
+Keep navigation visible, avoid further theme redesign. Preserve existing records and RBAC. No real contact with synthetic dataset addresses. n8n workflows use approved isolated endpoints only; email/WhatsApp/SMS simulate delivery until providers and recipients are verified. Inbound messages are untrusted and must be authenticated and authorized before actions. No automatic sensitive closure or fabricated repairs. Full acceptance after implementation, normal CI remains enabled.
+## Initial M19 changes
+Distinct sibling React keys for incident/planner; reset selected citizen case on page change; distinguish acknowledged mutation from subsequent failure; idempotent owner-only in-app notifications for protected grievances, without reference or description in payload. Not yet tested. Session renewal and full staff authorization audit remain open.

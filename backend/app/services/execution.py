@@ -155,13 +155,19 @@ async def monitor_one(db):
 
 
 async def notify(db,event):
+    from uuid import uuid5, NAMESPACE_URL
+    from sqlalchemy.dialects.postgresql import insert
+    async def in_app(*, citizen_id=None, user_id=None, template, payload):
+        nid=uuid5(NAMESPACE_URL,f'jansahayak:in_app:{event.id}:{citizen_id or user_id}')
+        await db.execute(insert(Notification).values(id=nid,citizen_id=citizen_id,recipient_user_id=user_id,channel='in_app',template_key=template,payload=payload,status='pending').on_conflict_do_nothing(index_elements=['id']))
     g=await db.get(Grievance,event.aggregate_id)
     c=await db.get(GrievanceCategory,g.category_id) if g else None
     from backend.app.services.demo_agents import enqueue_simulated
     from backend.app.core.config import settings
-    if g and c and g.citizen_id and not (g.is_sensitive or g.identity_hidden or c.sensitive or c.identity_hiding):
-        db.add(Notification(citizen_id=g.citizen_id,channel='in_app',template_key=event.event_type,payload={'reference':g.public_reference},status='pending'))
-        if settings.isolated_demo_mode or settings.simulated_channels:
+    if g and c and g.citizen_id:
+        protected_case=bool(g.is_sensitive or g.identity_hidden or c.sensitive or c.identity_hiding)
+        await in_app(citizen_id=g.citizen_id,template=event.event_type,payload={} if protected_case else {'reference':g.public_reference})
+        if not protected_case and (settings.isolated_demo_mode or settings.simulated_channels):
             for channel in ('email','whatsapp','sms'):
                 await enqueue_simulated(db,event,channel,citizen_id=g.citizen_id)
     if not g or not c or not c.responsible_department_id: return
@@ -197,7 +203,7 @@ async def notify(db,event):
         target=Principal(frozenset(permissions),uid)
         if any(code=='field:assigned_only' for code,_ in permissions) and not await db.scalar(select(Assignment.id).where(Assignment.grievance_id==g.id,Assignment.assignee_user_id==uid,Assignment.status=='assigned').limit(1)):continue
         if any(target.allows(cap,department) and (not protected or target.allows('review:sensitive',department)) for cap in capabilities for department in departments):
-            db.add(Notification(recipient_user_id=uid,channel='in_app',template_key='staff.queue_updated',payload={},status='pending'))
+            await in_app(user_id=uid,template='staff.queue_updated',payload={})
             if not protected and (settings.isolated_demo_mode or settings.simulated_channels):
                 for channel in ('email','whatsapp','sms'):
                     await enqueue_simulated(db,event,channel,user_id=uid)

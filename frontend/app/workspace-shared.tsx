@@ -35,8 +35,9 @@ export function useWorkspaceController({token,lang,logout}:WorkspaceProps,initia
  const [view,View]=useState(initial),[search,Search]=useState(''),[busy,B]=useState(false),[message,M]=useState(''),[failed,Failed]=useState(false),[initialLoaded,InitialLoaded]=useState(false);
  const running=useRef(false),mounted=useRef(true);const toast=useToast();
  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false}},[]);
- const api=<T,>(p:string,m='GET',b?:unknown,k?:string)=>request<T>(token,p,m,b,k);
- const run=async(fn:()=>Promise<void|false>,quiet=false)=>{if(running.current)return;running.current=true;B(true);M('');Failed(false);try{const outcome=await fn();if(!quiet&&outcome!==false){M('Action completed successfully.');if(mounted.current)toast('Action completed successfully.',lang)}}catch(e){if(e instanceof ApiError&&e.status===401)logout();Failed(true);M(errorMessage(e));if(!quiet&&mounted.current)toast('Request failed.',lang,true)}finally{running.current=false;B(false)}};
+ const saved=useRef(false);
+ const api=async<T,>(p:string,m='GET',b?:unknown,k?:string)=>{const value=await request<T>(token,p,m,b,k);if(running.current&&['POST','PUT','PATCH','DELETE'].includes(m.toUpperCase()))saved.current=true;return value};
+ const run=async(fn:()=>Promise<void|false>,quiet=false)=>{if(running.current)return;running.current=true;saved.current=false;B(true);M('');Failed(false);try{const outcome=await fn();if(!quiet&&outcome!==false){M('Action completed successfully.');if(mounted.current)toast('Action completed successfully.',lang)}}catch(e){if(e instanceof ApiError&&e.status===401)logout();Failed(true);const detail=saved.current?'An action was saved, but a later request failed. Refresh before retrying.':errorMessage(e);M(detail);if(!quiet&&mounted.current)toast(saved.current?detail:'Request failed.',lang,true)}finally{running.current=false;B(false)}};
  const submit=(fn:()=>Promise<void|false>)=>(e:FormEvent)=>{e.preventDefault();void run(fn)};
  const show=(name:string)=>view===name;
  const matches=(value:string)=>value.toLowerCase().includes(search.trim().toLowerCase());
