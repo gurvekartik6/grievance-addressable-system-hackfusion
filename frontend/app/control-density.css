@@ -113,3 +113,20 @@
  .civic-workspace .auth-form>button{width:auto}
 }
 html[data-service-text=large]{--control-font:1rem}
+
+/* M27: compact, accessible layouts without clipping content or controls. */
+.civic-workspace .dashboard-content,.civic-workspace .dashboard-content fieldset{min-inline-size:0}
+.civic-workspace .dashboard-content :is(dl,dd,pre,code){max-inline-size:100%;overflow-wrap:anywhere}
+.civic-workspace .dashboard-content dd{margin-inline-start:0}
+.civic-workspace .dashboard-content pre{white-space:pre-wrap}
+.civic-workspace .service-navigation button:focus-visible{outline:3px solid var(--service-accent);outline-offset:2px}
+.civic-workspace .dashboard-content [tabindex="-1"]:focus-visible{outline:2px solid var(--service-accent);outline-offset:3px}
+@media(max-width:420px){
+ .civic-workspace .dashboard-content .metric-grid,.civic-workspace .m13-command-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,120px),1fr))}
+ .civic-workspace .service-nav-items{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .civic-workspace .service-navigation button{min-inline-size:0;align-items:center}
+}
+@media(prefers-reduced-motion:reduce){
+ .civic-workspace .civic-spinner,.civic-service .civic-spinner{animation:none!important;border-color:currentColor;border-right-color:transparent}
+ .civic-workspace .service-navigation button,.civic-workspace .dashboard-content button,.civic-service button{transition:none!important}
+}
