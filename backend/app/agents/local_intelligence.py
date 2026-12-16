@@ -71,3 +71,36 @@ def semantic_evidence(description,category,limit=5):
     query=embedding_model(settings.local_embedding_model_path).encode([description],normalize_embeddings=True)[0]
     scores=[float(query@v) for v in vectors]
     return [{'source_reference':rows[i]['grievance_id'],'similarity':round(scores[i],4),'historical_resolution':rows[i]['resolution_text'],'basis':'local_semantic_embedding'} for i in sorted(range(len(rows)),key=lambda i:-scores[i])[:limit]]
+
+
+def advisory_sentiment(description, language, *, protected=False):
+    """Explicit phrase signals only, not a calibrated emotion or credibility model."""
+    from unicodedata import normalize
+    import re
+    if protected:
+        return {'label': None, 'basis': 'protected_case', 'calibrated': False}
+    phrases = {
+        'en': (('frustrated', 'disappointed', 'unhappy'), ('satisfied', 'thank you', 'grateful')),
+        'hi': (('निराश', 'असंतुष्ट', 'परेशान'), ('संतुष्ट हूँ', 'धन्यवाद', 'आभारी')),
+        'mr': (('निराश', 'असमाधानी', 'त्रस्त'), ('समाधानी आहे', 'धन्यवाद', 'आभारी')),
+        'gu': (('નિરાશ', 'અસંતુષ્ટ', 'પરેશાન'), ('સંતુષ્ટ છું', 'આભાર')),
+        'te': (('నిరాశ', 'అసంతృప్తి', 'విసుగు'), ('సంతృప్తిగా ఉన్నాను', 'ధన్యవాదాలు')),
+    }
+    lang = (language or '').lower().split('-')[0]
+    if lang not in phrases:
+        return {'label': None, 'basis': 'unsupported_language', 'calibrated': False}
+    value = normalize('NFKC', description or '').casefold()
+    negative, positive = phrases[lang]
+    def contains(phrase):
+        # Unicode letter/mark boundaries avoid matching embedded words.
+        import unicodedata
+        for match in re.finditer(re.escape(normalize('NFKC', phrase).casefold()), value):
+            left = value[match.start()-1] if match.start() else ''
+            right = value[match.end()] if match.end() < len(value) else ''
+            if not any(ch and (ch.isalnum() or unicodedata.category(ch).startswith('M')) for ch in (left, right)):
+                return True
+        return False
+    neg, pos = any(map(contains, negative)), any(map(contains, positive))
+    # Negation, sarcasm and mixed-language inference are not supported.
+    label = 'mixed_signal' if neg and pos else 'negative_signal' if neg else 'positive_signal' if pos else None
+    return {'label': label, 'basis': 'unvalidated_phrase_signal', 'calibrated': False}
