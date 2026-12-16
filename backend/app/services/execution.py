@@ -163,10 +163,13 @@ async def notify(db,event):
     g=await db.get(Grievance,event.aggregate_id)
     c=await db.get(GrievanceCategory,g.category_id) if g else None
     from backend.app.services.demo_agents import enqueue_simulated
+    from backend.app.services.live_communication import enqueue_live,enqueue_n8n
     from backend.app.core.config import settings
     if g and c and g.citizen_id:
         protected_case=bool(g.is_sensitive or g.identity_hidden or c.sensitive or c.identity_hiding)
         await in_app(citizen_id=g.citizen_id,template=event.event_type,payload={} if protected_case else {'reference':g.public_reference})
+        if not protected_case and settings.live_channels:
+            await enqueue_live(db,event,g,c,citizen_id=g.citizen_id)
         if not protected_case and (settings.isolated_demo_mode or settings.simulated_channels):
             for channel in ('email','whatsapp','sms'):
                 await enqueue_simulated(db,event,channel,citizen_id=g.citizen_id)
@@ -174,6 +177,7 @@ async def notify(db,event):
     from backend.app.models.registry import User, UserRole, RolePermission, Permission
     from backend.app.core.auth import Principal
     d=c.responsible_department_id
+    if settings.live_channels:await enqueue_n8n(db,event,g,c)
     if event.event_type in ('review.requested','lifecycle.resolution_proposed','lifecycle.disputed','lifecycle.reopened','lifecycle.clarification_answered','enrichment.manual_triage'):
         capabilities={'review:decide'}
     elif event.event_type in ('review.decision_recorded','execution.officer_designated','execution.officer_reassigned','execution.dependency_escalated','execution.support_confirmed','execution.support_requested','execution.support_cancelled'):
@@ -204,6 +208,8 @@ async def notify(db,event):
         if any(code=='field:assigned_only' for code,_ in permissions) and not await db.scalar(select(Assignment.id).where(Assignment.grievance_id==g.id,Assignment.assignee_user_id==uid,Assignment.status=='assigned').limit(1)):continue
         if any(target.allows(cap,department) and (not protected or target.allows('review:sensitive',department)) for cap in capabilities for department in departments):
             await in_app(user_id=uid,template='staff.queue_updated',payload={})
+            if not protected and settings.live_channels:
+                await enqueue_live(db,event,g,c,user_id=uid)
             if not protected and (settings.isolated_demo_mode or settings.simulated_channels):
                 for channel in ('email','whatsapp','sms'):
                     await enqueue_simulated(db,event,channel,user_id=uid)

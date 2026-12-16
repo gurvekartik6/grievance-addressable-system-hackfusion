@@ -43,12 +43,25 @@ class Settings(BaseSettings):
     isolated_demo_mode: bool = False
     demo_signing_key: str = ""
     simulated_channels: bool = False
+    live_channels: bool = False
+    live_recipient_allowlist: dict[str, dict[str,str]] = Field(default_factory=dict)
+    resend_api_key: str = ""
+    resend_from_email: str = ""
+    whatsapp_access_token: str = ""
+    whatsapp_phone_number_id: str = ""
+    whatsapp_graph_version: str = ""
+    whatsapp_template_name: str = ""
+    whatsapp_template_language: str = "en"
+    n8n_webhook_url: str = ""
+    n8n_webhook_token: str = ""
     local_embedding_model_path: str = ""
     # Explicit operator opt-in, one execution per unique diagnostic ID.
     ai_diagnostic_run_id: str = Field(default='',max_length=80)
 
     @model_validator(mode="after")
     def validate_security(self):
+        if self.live_channels and (self.isolated_demo_mode or self.simulated_channels or self.environment!="production"):
+            raise ValueError("Live delivery requires production and cannot mix with simulation")
         if self.isolated_demo_mode:
             from sqlalchemy.engine import make_url
             if self.environment != "testing" or not self.database_url or make_url(self.database_url).host not in ("localhost", "127.0.0.1", "::1") or len(self.demo_signing_key)<32:

@@ -8,6 +8,7 @@ from backend.app.services.worker_health import record_heartbeat
 from backend.app.infrastructure.database.session import AsyncSessionFactory
 from backend.app.services.execution import monitor_one,HANDLERS
 from backend.app.services.outbox import process_one
+from backend.app.services.live_communication import process_live_one
 from backend.app.services.demo_agents import predictive_monitor,retry_unavailable_assignment
 
 async def run(factory=None, once=False):
@@ -36,7 +37,9 @@ async def run(factory=None, once=False):
                 async with factory() as db: monitored=await predictive_monitor(db)
             if not monitored:
                 async with factory() as db: monitored=await retry_unavailable_assignment(db)
+            live=await process_live_one(factory)
             async with factory() as db: processed=await process_one(db,HANDLERS,quarantine_unknown=True)
+            processed=processed or live
         except Exception:
             if once: raise
             last_error=datetime.now(timezone.utc)
