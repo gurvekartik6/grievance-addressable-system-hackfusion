@@ -92,6 +92,10 @@ const assert = require('node:assert/strict');
   await page.getByRole('heading',{name:'Citizen portal',exact:true}).waitFor({state:'visible'});
   await page.getByRole('button',{name:'Sign out',exact:true}).waitFor({state:'visible'});
   await page.getByRole('heading',{name:'Start complaint',exact:true}).waitFor({state:'visible'});
+  await page.getByText('What problem are you facing?',{exact:true}).waitFor();
+  await page.getByLabel('Your answer').fill('Sample issue');
+  await page.getByRole('button',{name:'Send answer',exact:true}).click();
+  await page.getByText('Where did this happen? Enter your village, ward or locality.',{exact:true}).waitFor();
   assert.equal(await page.getByRole('link',{name:'Officer workspace'}).count(),0);
   assert.ok(await page.locator('.dashboard-layout').evaluate(el=>el.getBoundingClientRect().top<270),'Workspace starts too far down the screen');
 

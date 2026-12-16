@@ -39,3 +39,21 @@ nav a{padding:10px 14px;border:1px solid #075c59;border-radius:6px;color:#075c59
 
 /* M16: recovery and regional accessibility. */
 .civic-draft-recovery{border:1px solid #c4d5e2;border-radius:8px;padding:12px;margin:12px 0;background:#f5f9fc}.civic-draft-recovery summary{cursor:pointer;font-weight:650;color:#153a5e}.civic-draft-recovery article{overflow-wrap:anywhere}.civic-safety-note{border-inline-start:4px solid #9a6b15;padding:10px 12px;background:#faf6ea;color:#563b0b;font-size:.93rem}.civic-service:lang(hi),.civic-service:lang(mr),.civic-workspace:lang(hi),.civic-workspace:lang(mr){font-family:"Noto Sans Devanagari","Nirmala UI","Mangal",system-ui,sans-serif}.civic-service:lang(gu),.civic-workspace:lang(gu){font-family:"Noto Sans Gujarati","Nirmala UI","Shruti",system-ui,sans-serif}.civic-service:lang(te),.civic-workspace:lang(te){font-family:"Noto Sans Telugu","Nirmala UI","Gautami",system-ui,sans-serif}.civic-workspace button,.civic-service button{overflow-wrap:anywhere}.civic-draft-recovery button{min-height:44px}@media(max-width:480px){.civic-draft-recovery button{max-width:100%}.civic-workspace .dashboard-content{min-width:0}}
+
+/* Conversation-first citizen workspace: simple questions, large touch targets, no decorative complexity. */
+.citizen-conversation{max-width:760px;margin:0 auto;min-width:0;overflow-wrap:anywhere;line-height:1.65}
+.conversation-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;border-bottom:1px solid #dbe4ea;padding:8px 0 12px}
+.conversation-heading strong{font-size:1.2rem;color:#163d59}.conversation-heading p{margin:4px 0;color:#425a68}
+.conversation-count{flex-shrink:0;font-weight:650;color:#184e55}
+.citizen-conversation progress{width:100%;height:10px;accent-color:#087b72;margin:12px 0 0}
+.conversation-messages{display:flex;flex-direction:column;gap:12px;padding:14px 0;min-width:0}
+.conversation-bubble{max-width:92%;border-radius:12px;padding:12px 15px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:1.05rem}
+.conversation-bubble.assistant{align-self:flex-start;background:#eef4f8;color:#183b53;border:1px solid #d6e4ed;border-bottom-left-radius:3px}
+.conversation-bubble.citizen{align-self:flex-end;background:#dff2eb;color:#16483b;border:1px solid #c4e5d8;border-bottom-right-radius:3px}
+.conversation-reference{font-size:1.15rem;display:block;overflow-wrap:anywhere}
+.conversation-compose{display:grid;gap:8px;min-width:0;padding-top:8px}
+.conversation-compose input,.conversation-compose textarea,.conversation-choices select{width:100%;min-width:0;font-size:1.05rem;line-height:1.6}
+.conversation-choices{display:grid;gap:10px}.conversation-choices button{text-align:start;display:grid;gap:3px}
+.conversation-actions{display:flex;flex-wrap:wrap;gap:10px;margin:14px 0}
+.citizen-conversation button{min-height:46px;font:inherit;overflow-wrap:anywhere}
+@media(max-width:520px){.conversation-heading{flex-wrap:wrap}.conversation-bubble{max-width:96%;padding:10px 12px}.conversation-actions button,.conversation-compose button{width:100%}.citizen-conversation{max-width:100%}}
