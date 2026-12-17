@@ -11,12 +11,13 @@ import UserGuide from './user-guide';
 import RoleSummary from './role-summary';
 import {useToast} from './toast';
 import CommunicationSimulator from './communication-simulator';
+import type {Observation} from './evidence-comparison';
 
 export type Lang='en'|'hi'|'mr'|'gu'|'te';
 export type WorkspaceProps={token:string;lang:Lang;w:string[];logout:()=>void};
 export type StaffCase={id:string;reference:string;status:string;version:number;department_id:string;department_name:string};
 export type WorkOrder={id:string;grievance_id:string;department_id:string;title:string;status:string;due_at:string;version:number;grievance_version:number;primary_access?:boolean;blocked:boolean;prerequisites?:{id:string;status:string;due_at:string|null}[]};
-export type Lifecycle={status:string;version:number;resolution?:string;question?:string;dispute?:string;observations?:{order_id:string;observation:string;before_observation?:string;after_observation?:string}[];clarifications?:{question?:string;response?:string;status:string}[]};
+export type Lifecycle={status:string;version:number;resolution?:string;question?:string;dispute?:string;observations?:Observation[];clarifications?:{question?:string;response?:string;status:string}[]};
 export const empty={description:'',locality_reference:'',category_candidate:''};
 export function downloadReceipt(value:unknown,lang:string){
  const r=value as {tracking_reference?:string;status?:string;submitted_at?:string;due_at?:string};

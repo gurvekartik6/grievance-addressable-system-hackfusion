@@ -1,5 +1,5 @@
 from uuid import UUID
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Response
 from pydantic import BaseModel, ConfigDict, Field
 from backend.app.core.auth import principal
 from backend.app.infrastructure.database.session import get_db_session
@@ -28,6 +28,8 @@ class EvidenceObservation(BaseModel):
     observation:str=Field(min_length=1,max_length=1000)
     before_observation:str|None=Field(default=None,max_length=1000)
     after_observation:str|None=Field(default=None,max_length=1000)
+    before_photo:str|None=Field(default=None,max_length=200000)
+    after_photo:str|None=Field(default=None,max_length=200000)
 
 class ResolutionProposal(ResolutionAction):
     evidence_items:list[EvidenceObservation]=Field(default_factory=list,max_length=20)
@@ -59,7 +61,7 @@ async def decide_dispute(gid:UUID,data:DisputeReview,actor=Depends(principal),db
 
 from sqlalchemy import select
 from fastapi import HTTPException
-from backend.app.models.registry import Citizen, ResolutionRecord, HumanReview, CitizenDispute
+from backend.app.models.registry import Citizen, ResolutionRecord, HumanReview, CitizenDispute, EvidenceRecord
 from backend.app.services.governance import context, authorize
 
 @router.get('/citizen/grievances/{gid}/lifecycle')
@@ -85,3 +87,32 @@ async def officer_lifecycle(gid:UUID,actor=Depends(principal),db=Depends(get_db_
         dispute=await db.scalar(select(CitizenDispute).where(CitizenDispute.grievance_id==gid,CitizenDispute.status=='submitted').limit(1))
         clarifications=(await db.scalars(select(HumanReview).where(HumanReview.subject_id==gid,HumanReview.subject_type=='grievance',HumanReview.review_type=='clarification').order_by(HumanReview.created_at.desc()).limit(30))).all()
         return {'clarifications':[{'question':(x.evidence_snapshot or {}).get('question'),'response':(x.evidence_snapshot or {}).get('response'),'status':x.status} for x in clarifications],'status':g.status,'version':g.version,'resolution':r.resolution_summary if r else None,'dispute':dispute.dispute_reason if dispute else None,'observations':(r.evidence or {}).get('observations',[]) if r else []}
+
+
+@router.get('/officer/grievances/{gid}/resolution/photo/{photo_id}')
+async def resolution_photo(gid:UUID,photo_id:UUID,response:Response,actor=Depends(principal),db=Depends(get_db_session)):
+    async with db.begin():
+        g,c,d=await context(db,gid)
+        authorize(actor,d,bool(g.is_sensitive or g.identity_hidden or c.sensitive or c.identity_hiding))
+        from backend.app.agents.assistance import protected_description
+        if g.is_sensitive or g.identity_hidden or c.sensitive or c.identity_hiding or protected_description(g.description):
+            raise HTTPException(404,'Photo unavailable')
+        r=await db.scalar(select(ResolutionRecord).where(ResolutionRecord.grievance_id==gid))
+        ids={value for item in ((r.evidence or {}).get('observations',[]) if r else []) for value in (item.get('photo_pair') or {}).values()}
+        if str(photo_id) not in ids:
+            raise HTTPException(404,'Photo unavailable')
+        photo=await db.scalar(select(EvidenceRecord).where(EvidenceRecord.id==photo_id,EvidenceRecord.subject_id==gid,
+            EvidenceRecord.subject_type=='grievance',EvidenceRecord.evidence_type=='resolution_photo',EvidenceRecord.source_type=='OFFICER_UPLOAD'))
+        if not photo:
+            raise HTTPException(404,'Photo unavailable')
+        from hashlib import sha256
+        import base64
+        encoded=(photo.provenance or {}).get('image_base64')
+        try:
+            valid=isinstance(encoded,str) and len(encoded)<=200000 and sha256(base64.b64decode(encoded,validate=True)).hexdigest()==photo.content_hash
+        except (ValueError,TypeError):
+            valid=False
+        if not valid:
+            raise HTTPException(404,'Photo unavailable')
+        response.headers['Cache-Control']='no-store, private'
+        return {'image_base64':encoded,'verification':'officer_reported_unverified'}

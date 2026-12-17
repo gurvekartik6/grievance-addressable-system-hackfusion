@@ -103,6 +103,8 @@ app = FastAPI(
 # Middleware
 # --------------------------------------------------
 
+from backend.app.middleware.proposal_limit import ProposalLimitMiddleware
+app.add_middleware(ProposalLimitMiddleware)
 app.add_middleware(RequestContextMiddleware)
 app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins,
                    allow_methods=["GET", "POST", "PATCH", "PUT"],

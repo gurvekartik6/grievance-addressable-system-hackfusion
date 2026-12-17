@@ -46,6 +46,7 @@ async def operate(db, gid, data, actor, action):
             allowed_orders={o.id for o in orders}
             if not getattr(data,'evidence_items',[]):
                 raise HTTPException(422,'Resolution evidence required')
+            photo_count=0
             for item in getattr(data,"evidence_items",[]):
                 if item.order_id not in allowed_orders or not item.observation.strip():
                     raise HTTPException(422,"Evidence must reference completed work on this grievance")
@@ -56,6 +57,16 @@ async def operate(db, gid, data, actor, action):
                 entry={"order_id":str(item.order_id),"observation":item.observation.strip(),"recorded_by":str(actor.user_id),"recorded_at":datetime.now(timezone.utc).isoformat()}
                 if before and after:
                     entry.update(before_observation=before,after_observation=after,evidence_kind="officer_reported_comparison")
+                before_photo=getattr(item,'before_photo',None)
+                after_photo=getattr(item,'after_photo',None)
+                if before_photo or after_photo:
+                    from backend.app.agents.assistance import protected_description
+                    if g.is_sensitive or g.identity_hidden or c.sensitive or c.identity_hiding or protected_description(g.description):
+                        raise HTTPException(422,'Photos unavailable for protected cases')
+                    photo_count+=1
+                    if photo_count>1:raise HTTPException(422,'One photo pair per proposal')
+                    from backend.app.services.photo_evidence import store_pair
+                    entry['photo_pair']=await store_pair(db,g,item.order_id,actor,before_photo,after_photo)
                 evidence_items.append(entry)
             # Every department completing current-cycle work must have evidence.
             observed={item['order_id'] for item in evidence_items}
