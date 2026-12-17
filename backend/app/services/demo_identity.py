@@ -6,7 +6,7 @@ from secrets import token_bytes
 from uuid import UUID
 import jwt
 from sqlalchemy import select
-from backend.app.models.registry import IdempotencyRecord, User
+from backend.app.models.registry import IdempotencyRecord, User, ExternalIdentity
 from backend.app.core.config import settings
 
 PROVIDER='isolated_mock'
@@ -41,10 +41,14 @@ def matches(password,stored):
 
 def credential_key(email): return sha256(email.encode()).hexdigest()
 
-def issue(user_id):
+def issue(user_id, *, credential_hash=None, session_end=None):
     if not enabled(): raise ValueError('Demo disabled')
     now=datetime.now(timezone.utc)
-    return jwt.encode({'sub':str(user_id),'iss':ISSUER,'aud':ISSUER,'iat':now,'exp':now+timedelta(hours=2)},settings.demo_signing_key,algorithm='HS256')
+    end=int((now+timedelta(hours=8)).timestamp()) if session_end is None else session_end
+    expiry=min(int((now+timedelta(hours=2)).timestamp()),end)
+    claims={'sub':str(user_id),'iss':ISSUER,'aud':ISSUER,'iat':now,'exp':expiry,'session_end':end}
+    if credential_hash:claims['cv']=sha256(credential_hash.encode()).hexdigest()
+    return jwt.encode(claims,settings.demo_signing_key,algorithm='HS256')
 
 def verify(token):
     if not enabled(): raise jwt.InvalidTokenError('Demo disabled')
@@ -59,4 +63,32 @@ async def authenticate(db,email,password):
     stored=(row.response_snapshot or {}).get('hash','') if row else '00'*16+':'+'00'*32
     ok=await asyncio.to_thread(matches,password,stored)
     user=await db.get(User,row.resource_id) if row and ok else None
-    return issue(user.id) if user and user.is_active and user.email==email and not user.is_service_account else None
+    return issue(user.id,credential_hash=stored) if user and user.is_active and user.email==email and not user.is_service_account else None
+
+
+async def renew(db, token):
+    """Renew only a still-valid local login, with an absolute eight-hour lifetime."""
+    if not enabled():
+        return None
+    try:
+        data=jwt.decode(token,settings.demo_signing_key,algorithms=['HS256'],issuer=ISSUER,audience=ISSUER,
+                        options={'require':['sub','iss','aud','exp','iat','session_end','cv']})
+        uid=UUID(data['sub'])
+        now=int(datetime.now(timezone.utc).timestamp())
+        end=data['session_end']
+        if type(end) is not int or end<=now+60 or end>now+8*3600 or data['exp']>end or data['exp']-now>900:
+            return None
+    except (jwt.InvalidTokenError,ValueError,TypeError,KeyError):
+        return None
+    user=await db.get(User,uid)
+    if not user or not user.is_active or user.is_service_account or not user.email or not user.email.endswith('@'+DOMAIN):
+        return None
+    identity=await db.scalar(select(ExternalIdentity.id).where(ExternalIdentity.user_id==uid,
+        ExternalIdentity.provider==PROVIDER,ExternalIdentity.subject==str(uid)))
+    row=await db.scalar(select(IdempotencyRecord).where(IdempotencyRecord.scope==SCOPE,
+        IdempotencyRecord.idempotency_key==credential_key(user.email),IdempotencyRecord.resource_id==uid,
+        IdempotencyRecord.status=='completed'))
+    stored=(row.response_snapshot or {}).get('hash') if row else None
+    if not identity or not isinstance(stored,str) or not isinstance(data['cv'],str) or not compare_digest(sha256(stored.encode()).hexdigest(),data['cv']):
+        return None
+    return issue(uid,credential_hash=stored,session_end=end)
