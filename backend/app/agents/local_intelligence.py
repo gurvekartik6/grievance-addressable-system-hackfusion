@@ -23,11 +23,9 @@ def policy_signal(description,category,source_row):
 
 def master_priority(category,description):
     if category.sensitive or category.identity_hiding or protected_description(description): return 'critical'
-    row=next((r for r in source()['grievance_category_master.csv'] if r['category_id']==category.source_category_id),None)
-    # The active imported record takes precedence over the original CSV fallback.
     metadata=getattr(category,'policy_metadata',None) or {}
-    record=metadata.get('record') or row or {}
-    value=record.get('default_priority','normal').lower()
+    record=metadata.get('record') or {}
+    value=str(record.get('default_priority','normal')).lower()
     return value if value in ('low','medium','high','critical','normal') else 'normal'
 
 def urgency(description):
