@@ -69,14 +69,15 @@ async def preview_case(db, actor, case_id, datasets):
     p = await active_policy(db,c.id)
     try: decision = evaluate(p.rules,g,c)
     except ValueError: raise HTTPException(409,'Unsupported policy') from None
-    rows = datasets['mock_grievance_history.csv']
+    from backend.app.agents.active_history import history_rows
+    rows = [] if protected else await history_rows(db,c.source_category_id)
     refs = [] if protected else retrieve(g.description,rows,c.source_category_id)
     saved=await db.scalar(select(WorkflowExecution).where(WorkflowExecution.subject_id==g.id,WorkflowExecution.subject_type=='grievance',WorkflowExecution.workflow_type=='intake_advisory').order_by(WorkflowExecution.created_at.desc()).limit(1))
     steps=[] if saved is None or protected else (await db.scalars(select(WorkflowStep).where(WorkflowStep.workflow_execution_id==saved.id).order_by(WorkflowStep.started_at,WorkflowStep.id).limit(50))).all()
     execution=workflow_metadata(saved,steps) if not protected else None
     analysis=None
     if saved and not protected and saved.checkpoint:
-        analysis={k:saved.checkpoint.get(k) for k in ('outcome','evidence','warning','execution_authorized','policy_version','version','checkpoint_mode','checkpoint_error_code','trace_reference','policy_signal','semantic_evidence','semantic_evidence_status','population_advisory')}
+        analysis={k:saved.checkpoint.get(k) for k in ('outcome','evidence','warning','execution_authorized','policy_version','version','checkpoint_mode','checkpoint_error_code','trace_reference','policy_signal','semantic_evidence','semantic_evidence_status','population_advisory','sentiment')}
     return {'case_summary':{'reference':g.public_reference,'description':g.description,'category':c.name,'locality':g.locality_code,'language':g.language,'status':g.status},'workflow_analysis':analysis,'workflow_execution':execution,'protected':protected,'case_id':str(g.id),'version':g.version,'policy_id':str(p.id),'policy_version':p.version,'outcome':decision['outcome'],'sla':risk(g.due_at,datetime.now(timezone.utc)),'missing_fields':[k for k,v in [('description',g.description),('locality',g.locality_code)] if not v or not v.strip()],'evidence':[{'source_reference':r.source_id,'content_hash':r.content_hash,'lexical_score':r.score} for r in refs],'duplicate_candidates':[r.source_id for r in refs if r.score>=.5],'verification':'historical references only; current conditions unverified'}
 
 
