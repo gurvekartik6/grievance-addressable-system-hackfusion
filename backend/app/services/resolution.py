@@ -49,7 +49,14 @@ async def operate(db, gid, data, actor, action):
             for item in getattr(data,"evidence_items",[]):
                 if item.order_id not in allowed_orders or not item.observation.strip():
                     raise HTTPException(422,"Evidence must reference completed work on this grievance")
-                evidence_items.append({"order_id":str(item.order_id),"observation":item.observation.strip(),"recorded_by":str(actor.user_id),"recorded_at":datetime.now(timezone.utc).isoformat()})
+                before=(getattr(item,"before_observation",None) or "").strip()
+                after=(getattr(item,"after_observation",None) or "").strip()
+                if bool(before)!=bool(after):
+                    raise HTTPException(422,"Before and after observations must be paired")
+                entry={"order_id":str(item.order_id),"observation":item.observation.strip(),"recorded_by":str(actor.user_id),"recorded_at":datetime.now(timezone.utc).isoformat()}
+                if before and after:
+                    entry.update(before_observation=before,after_observation=after,evidence_kind="officer_reported_comparison")
+                evidence_items.append(entry)
             # Every department completing current-cycle work must have evidence.
             observed={item['order_id'] for item in evidence_items}
             if {o.department_id for o in orders if str(o.id) in observed}!={o.department_id for o in orders}:
