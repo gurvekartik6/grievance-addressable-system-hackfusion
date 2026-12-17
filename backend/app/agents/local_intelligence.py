@@ -3,7 +3,7 @@ from functools import lru_cache
 from datetime import datetime
 from statistics import median
 from math import sqrt
-from backend.app.agents.assistance import rank_categories,protected_description,TERMS
+from backend.app.agents.assistance import protected_description,normalize_label,LABEL_ALIASES,imported_terms
 from backend.app.agents.retrieval import tokens
 from backend.app.core.config import settings
 from scripts.data_validation.loader import load_all_datasets
@@ -13,12 +13,16 @@ def source():
     return load_all_datasets()
 
 def policy_signal(description,category,source_row):
-    ranked=rank_categories(description,TERMS)
     record=(getattr(category,'policy_metadata',None) or {}).get('record') or source_row or {}
     critical=str(record.get('default_priority','')).lower()=='critical'
     urgent=urgency(description)=='urgent_review'
     protected=bool(category.sensitive or category.identity_hiding or protected_description(description) or not record or str(record.get('sensitive','')).upper()!='FALSE' or str(record.get('identity_hiding','')).upper()!='FALSE')
-    confidence=0.9 if len(ranked)==1 and ranked[0]==category.source_category_id else 0.5 if ranked and ranked[0]==category.source_category_id else 0.0
+    value=normalize_label(description)
+    label=normalize_label(record.get('subcategory') or getattr(category,'name',''))
+    terms=LABEL_ALIASES.get(label,())
+    matches=any(term and term in value for term in terms) or bool(label and label in value)
+    conflicting=any(other!=label and any(term in value for term in aliases) for other,aliases in LABEL_ALIASES.items())
+    confidence=0.9 if matches and label in LABEL_ALIASES and not conflicting else 0.5 if matches else 0.0
     return {'confidence_heuristic':confidence,'protected':protected,'urgent':urgent,'automatic_routing_candidate':bool(not protected and not critical and not urgent and confidence>=0.85 and getattr(category,'auto_resolution_allowed',False) and str(record.get('auto_resolution_allowed','')).upper()=='TRUE'),'auto_close_allowed':False,'human_review_required':True}
 
 def master_priority(category,description):

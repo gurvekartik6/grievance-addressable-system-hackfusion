@@ -7,7 +7,7 @@ from sqlalchemy import select
 from backend.app.core.auth import principal
 from backend.app.infrastructure.database.session import get_db_session
 from backend.app.models.registry import Citizen,Grievance,GrievanceCategory,Department,Assignment,WorkOrder,GrievanceDepartment,WorkflowExecution,WorkflowStep
-from backend.app.agents.assistance import rank_categories,next_citizen_step,plan_steps
+from backend.app.agents.assistance import rank_imported_categories,next_citizen_step,plan_steps
 from backend.app.agents.orchestration import risk,workflow_metadata,decision_receipt
 from backend.app.services import execution
 router=APIRouter()
@@ -22,7 +22,7 @@ async def intake(data:Intake,response:Response,actor=Depends(principal),db=Depen
     response.headers['Cache-Control']='no-store'
     rows=(await db.execute(select(GrievanceCategory,Department.name).join(Department,Department.id==GrievanceCategory.responsible_department_id).where(Department.is_active.is_(True),GrievanceCategory.sla_days.is_not(None)).limit(500))).all()
     by_code={c.source_category_id or c.code:(c,name) for c,name in rows}
-    candidates=[{'id':str(by_code[code][0].id),'name':by_code[code][0].name,'department':by_code[code][1],'sla_days':by_code[code][0].sla_days,'protected':bool(by_code[code][0].sensitive or by_code[code][0].identity_hiding)} for code in rank_categories(data.description,by_code)]
+    candidates=[{'id':str(by_code[code][0].id),'name':by_code[code][0].name,'department':by_code[code][1],'sla_days':by_code[code][0].sla_days,'protected':bool(by_code[code][0].sensitive or by_code[code][0].identity_hiding)} for code in rank_imported_categories(data.description,{code:item[0] for code,item in by_code.items()})]
     valid=any(c.id==data.category_candidate for c,_ in rows)
     from backend.app.agents.local_intelligence import urgency,master_priority
     selected=next((c for c,_ in rows if c.id==data.category_candidate),None)

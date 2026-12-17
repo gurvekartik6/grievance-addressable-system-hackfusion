@@ -12,7 +12,7 @@ def test_password_hash():
     assert matches('sample-only-password',digest) and not matches('wrong',digest)
 def test_protected_policy():
     c=NS(sensitive=False,identity_hiding=False,source_category_id='C004',auto_resolution_allowed=True)
-    row={'sensitive':'FALSE','identity_hiding':'FALSE','auto_resolution_allowed':'TRUE'}
+    row={'subcategory':'Irregular water supply','sensitive':'FALSE','identity_hiding':'FALSE','auto_resolution_allowed':'TRUE'}
     assert policy_signal('no water',c,row)['automatic_routing_candidate']
     assert not policy_signal('no water',c,None)['automatic_routing_candidate']
     c.sensitive=True

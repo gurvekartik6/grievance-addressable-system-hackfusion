@@ -59,7 +59,7 @@ def test_message_templates_and_master_priority():
     from backend.app.services.message_templates import message_for
     from backend.app.agents.local_intelligence import master_priority,policy_signal
     category=SimpleNamespace(source_category_id='C004',sensitive=False,identity_hiding=False,auto_resolution_allowed=True)
-    category.policy_metadata={'record':{'default_priority':'MEDIUM','sensitive':'FALSE','identity_hiding':'FALSE','auto_resolution_allowed':'TRUE'}}
+    category.policy_metadata={'record':{'subcategory':'Irregular water supply','default_priority':'MEDIUM','sensitive':'FALSE','identity_hiding':'FALSE','auto_resolution_allowed':'TRUE'}}
     assert master_priority(category,'no water')=='medium'
     assert master_priority(category,'no water') in ('low','medium','high','critical','normal')
     assert message_for('grievance.submitted','mr')!='Complaint received.'
