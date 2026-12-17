@@ -41,7 +41,10 @@ def decision_receipt(saved, protected):
         return None
     checkpoint = saved.checkpoint or {}
     outcome = checkpoint.get('outcome')
-    if outcome not in ('human_review_required', 'clarification_required', 'manual_review_required'):
+    simulated = outcome == 'routine_simulated_resolved'
+    if outcome not in ('human_review_required', 'clarification_required', 'manual_review_required', 'routine_simulated_resolved'):
+        return None
+    if simulated and (saved.status != 'completed' or checkpoint.get('execution_authorized') is not True or (checkpoint.get('routine_resolution') or {}).get('status') != 'simulated_completed' or (checkpoint.get('routine_resolution') or {}).get('external_execution') is not False):
         return None
     version = checkpoint.get('policy_version')
     if type(version) is not int or version < 1:
@@ -49,10 +52,10 @@ def decision_receipt(saved, protected):
     return {
         'outcome': outcome,
         'policy_version': version,
-        'execution_authorized': False,
+        'execution_authorized': simulated,
         'completed_at': saved.completed_at,
         'status': saved.status if saved.status in ('completed', 'failed', 'running') else 'unknown',
-        'evidence_status': 'historical_only',
+        'evidence_status': 'simulated_tool_receipt' if simulated else 'historical_only',
     }
 
 
@@ -77,7 +80,7 @@ async def preview_case(db, actor, case_id, datasets):
     execution=workflow_metadata(saved,steps) if not protected else None
     analysis=None
     if saved and not protected and saved.checkpoint:
-        analysis={k:saved.checkpoint.get(k) for k in ('outcome','evidence','warning','execution_authorized','policy_version','version','checkpoint_mode','checkpoint_error_code','trace_reference','policy_signal','semantic_evidence','semantic_evidence_status','population_advisory','sentiment')}
+        analysis={k:saved.checkpoint.get(k) for k in ('outcome','evidence','warning','execution_authorized','policy_version','version','checkpoint_mode','checkpoint_error_code','trace_reference','policy_signal','semantic_evidence','semantic_evidence_status','population_advisory','sentiment','routine_resolution')}
     return {'case_summary':{'reference':g.public_reference,'description':g.description,'category':c.name,'locality':g.locality_code,'language':g.language,'status':g.status},'workflow_analysis':analysis,'workflow_execution':execution,'protected':protected,'case_id':str(g.id),'version':g.version,'policy_id':str(p.id),'policy_version':p.version,'outcome':decision['outcome'],'sla':risk(g.due_at,datetime.now(timezone.utc)),'missing_fields':[k for k,v in [('description',g.description),('locality',g.locality_code)] if not v or not v.strip()],'evidence':[{'source_reference':r.source_id,'content_hash':r.content_hash,'lexical_score':r.score} for r in refs],'duplicate_candidates':[r.source_id for r in refs if r.score>=.5],'verification':'historical references only; current conditions unverified'}
 
 
