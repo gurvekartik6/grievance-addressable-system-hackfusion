@@ -10,10 +10,9 @@ from backend.app.models.registry import (Grievance, GrievanceStatusHistory, Audi
 from backend.app.services.governance import context, active_policy
 from backend.app.agents.workflow import build_intake_graph
 from backend.app.agents.tracing import trace_step
-from scripts.data_validation.loader import load_all_datasets
+from backend.app.agents.active_history import history_rows
 
-def assess(state):
-    datasets=load_all_datasets()
+def assess(state,datasets):
     thread=state.get('_checkpoint_thread')
     trace_id=uuid4().hex
     checkpoint_mode='local'
@@ -22,16 +21,16 @@ def assess(state):
         if settings.environment=='production' and settings.durable_intake_checkpoints and thread:
             try:
                 from backend.app.agents.durable_intake import resume_intake
-                result=resume_intake(datasets,state,thread)
+                result=resume_intake(datasets,state,thread,active_snapshot=True)
                 checkpoint_mode='durable'
             except Exception as exc:
                 from psycopg import Error as DatabaseError
                 checkpoint_error_code='CHECKPOINT_DATABASE_UNAVAILABLE' if isinstance(exc,(DatabaseError,OSError,TimeoutError)) else 'CHECKPOINT_RESUME_FAILED'
                 # If checkpoint storage is temporarily unavailable, retain local human-reviewed intake.
-                result=build_intake_graph(datasets).invoke(state)
+                result=build_intake_graph(datasets,active_snapshot=True).invoke(state)
                 checkpoint_mode='local_fallback'
         else:
-            result=build_intake_graph(datasets).invoke(state)
+            result=build_intake_graph(datasets,active_snapshot=True).invoke(state)
     return {'outcome':result['outcome'],'evidence':result.get('evidence',[]),
             'warning':result.get('warning'),'checkpoint_mode':checkpoint_mode,'checkpoint_error_code':checkpoint_error_code,'trace_reference':trace_id if traced else None,'sla':result.get('sla'),'missing_fields':result.get('missing_fields',[]),'stages':result.get('stages',[]),'execution_authorized':False}
 
@@ -64,7 +63,15 @@ async def enrich(db,event):
     try:
         # Bound the database transaction even if advisory/checkpoint IO is slow.
         # The thread only performs advisory work; it cannot commit grievance state.
-        result=await asyncio.wait_for(asyncio.to_thread(assess,state),timeout=45)
+        record=(c.policy_metadata or {}).get('record') or {}
+        # Protection flags are enforced from both current database fields and imported policy.
+        category={**record,'category_id':c.source_category_id or '',
+                  'sensitive':'TRUE' if c.sensitive or record.get('sensitive')!='FALSE' else 'FALSE',
+                  'identity_hiding':'TRUE' if c.identity_hiding or record.get('identity_hiding')!='FALSE' else 'FALSE'}
+        rows=[] if state['sensitive'] or state['identity_hidden'] or category['sensitive']=='TRUE' or category['identity_hiding']=='TRUE' else await history_rows(db,c.source_category_id)
+        datasets={'grievance_category_master.csv':[category],'mock_grievance_history.csv':rows}
+        state['_checkpoint_thread']+='-'+hashlib.sha256(json.dumps(datasets,sort_keys=True).encode()).hexdigest()[:24]
+        result=await asyncio.wait_for(asyncio.to_thread(assess,state,datasets),timeout=45)
         if result['outcome'] not in ('human_review_required','clarification_required'):
             raise ValueError('Advisory policy blocked')
     except Exception as exc:
@@ -76,8 +83,8 @@ async def enrich(db,event):
         workflow.status='completed'
         move(db,g,'triage',p)
     if not (g.is_sensitive or g.identity_hidden or c.sensitive or c.identity_hiding):
-        from backend.app.agents.local_intelligence import source,policy_signal,semantic_evidence
-        master=next((r for r in source()['grievance_category_master.csv'] if r['category_id']==c.source_category_id),None)
+        from backend.app.agents.local_intelligence import policy_signal
+        master=(c.policy_metadata or {}).get('record')
         result['policy_signal']=policy_signal(g.description,c,master)
         if settings.local_embedding_model_path:
             from backend.app.agents.local_vector_index import indexed_evidence
@@ -87,12 +94,6 @@ async def enrich(db,event):
                 result['semantic_evidence_status']='indexed' if result['semantic_evidence'] else 'index_empty'
             except Exception:
                 result['semantic_evidence_status']='index_unavailable'
-            if not result.get('semantic_evidence'):
-                try:
-                    result['semantic_evidence']=await asyncio.wait_for(asyncio.to_thread(semantic_evidence,g.description,c.source_category_id),timeout=20)
-                    result['semantic_evidence_status']='local_fallback' if result['semantic_evidence'] else 'no_evidence'
-                except Exception:
-                    result['semantic_evidence_status']='unavailable'
         if settings.isolated_demo_mode:
             from backend.app.services.demo_agents import group
             await group(db,g,c)
