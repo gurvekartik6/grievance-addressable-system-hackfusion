@@ -18,6 +18,9 @@ async def group(db,g,c):
     # Serialize per category, bounded recent candidates. No changes to references/statuses.
     await db.execute(text('SELECT pg_advisory_xact_lock(hashtext(:key))'),{'key':'incident:'+str(c.id)})
     candidates=(await db.scalars(select(Grievance).where(Grievance.id!=g.id,Grievance.category_id==c.id,locality_key(Grievance.locality_code)==locality_key(g.locality_code),Grievance.submitted_at>=g.submitted_at-timedelta(days=3),Grievance.submitted_at<=g.submitted_at,Grievance.is_sensitive.is_(False),Grievance.identity_hidden.is_(False),Grievance.source_grievance_id.is_(None),Grievance.status.not_in(['closed','resolved'])).order_by(Grievance.submitted_at,Grievance.id).limit(50))).all()
+    from backend.app.agents.assistance import protected_description
+    if protected_description(g.description):return
+    candidates=[old for old in candidates if not protected_description(old.description)]
     lexical=lexical_scores(g.description,[old.description for old in candidates])
     semantic=[]
     if candidates and not any(value>=0.88 for value in lexical) and settings.local_embedding_model_path:
@@ -34,7 +37,7 @@ async def group(db,g,c):
         root=await db.scalar(select(GrievanceRelation.target_grievance_id).where(GrievanceRelation.source_grievance_id==old.id,GrievanceRelation.relation_type=='related_incident').limit(1)) or old.id
         if root==g.id:continue
         root_case=await db.get(Grievance,root)
-        if not root_case or protected(root_case,c) or root_case.category_id!=c.id or root_case.status in ('closed','resolved'):continue
+        if not root_case or protected(root_case,c) or protected_description(root_case.description) or root_case.category_id!=c.id or root_case.status in ('closed','resolved'):continue
         same_locality=await db.scalar(select(locality_key(Grievance.locality_code)==locality_key(g.locality_code)).where(Grievance.id==root))
         if not same_locality:continue
         await db.execute(insert(GrievanceRelation).values(source_grievance_id=g.id,target_grievance_id=root,relation_type='related_incident',confidence=round(score,4),confirmation_status='suggested',evidence={'basis':basis,'individual_tracking_preserved':True,'confidence_calibrated':False}).on_conflict_do_nothing(index_elements=['source_grievance_id','target_grievance_id','relation_type']))
