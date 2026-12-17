@@ -118,3 +118,5 @@ Installable PWA, offline public guidance in five languages, low data mode and in
 Consent-based assisted draft preparation, private site evidence, reviewer-approved community incident subscriptions and two-person pre-assignment jurisdiction correction. See [Civic access and routing](docs/M42_4_CIVIC_ACCESS.md) for safeguards and acceptance requirements.
 
 Final pre-acceptance source corrections are recorded in [M42 final integration review](docs/M42_FINAL_INTEGRATION_REVIEW.md). Application, browser, provider and deployment acceptance are tracked separately in M43.
+
+Pre-acceptance deployment configuration and safe defaults are recorded in [the deployment environment audit](docs/M42_ENVIRONMENT_AUDIT.md).
