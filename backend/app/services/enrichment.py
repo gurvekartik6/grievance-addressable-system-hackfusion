@@ -94,7 +94,7 @@ async def enrich(db,event):
                 result['semantic_evidence_status']='indexed' if result['semantic_evidence'] else 'index_empty'
             except Exception:
                 result['semantic_evidence_status']='index_unavailable'
-        if settings.isolated_demo_mode:
+        if settings.incident_grouping_enabled and workflow.status=='completed' and not result.get('missing_fields') and result['policy_signal'].get('protected') is False:
             from backend.app.services.demo_agents import group
             await group(db,g,c)
     from backend.app.agents.local_intelligence import advisory_sentiment
