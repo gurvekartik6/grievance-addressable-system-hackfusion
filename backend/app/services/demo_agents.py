@@ -90,9 +90,10 @@ async def auto_assign(db,event):
     await db.execute(text('SELECT pg_advisory_xact_lock(hashtext(:key))'),{'key':'autoassign:'+str(d)})
     grant=select(UserRole.user_id).join(RolePermission,RolePermission.role_id==UserRole.role_id).join(Permission,Permission.id==RolePermission.permission_id).where(Permission.code=='execution:write',UserRole.scope_department_id==d)
     officers=(await db.execute(select(User,OfficerProfile).join(OfficerProfile,OfficerProfile.user_id==User.id).join(DepartmentMembership,DepartmentMembership.user_id==User.id).where(User.id.in_(grant),User.is_active.is_(True),User.is_service_account.is_(False),OfficerProfile.is_available.is_(True),DepartmentMembership.department_id==d,DepartmentMembership.membership_role=='officer').order_by(User.id))).all()
+    workloads=dict((await db.execute(select(Assignment.assignee_user_id,func.count()).where(Assignment.assignee_user_id.in_([u.id for u,_ in officers]),Assignment.status=='assigned').group_by(Assignment.assignee_user_id))).all()) if officers else {}
     choices=[]
     for user,profile in officers:
-        count=await db.scalar(select(func.count()).select_from(Assignment).where(Assignment.assignee_user_id==user.id,Assignment.status=='assigned'))
+        count=workloads.get(user.id,0)
         if count<profile.max_active_workload:choices.append((count,str(user.id),user,profile))
     if not choices:
         await no_officer(db,g,p)
@@ -101,7 +102,9 @@ async def auto_assign(db,event):
     preferred=await db.scalar(select(Assignment.assignee_user_id).where(Assignment.grievance_id==root,Assignment.department_id==d,Assignment.status=='assigned').limit(1)) if root else None
     for _,__,candidate,profile in sorted(choices,key=lambda row:(row[2].id!=preferred,row[0],row[1])):
         user=await db.scalar(select(User).where(User.id==candidate.id).with_for_update())
-        if not user or not user.is_active:continue
+        if not user or not user.is_active or user.is_service_account:continue
+        if not await db.scalar(select(User.id).where(User.id==user.id,User.id.in_(grant))):continue
+        if not await db.scalar(select(DepartmentMembership.id).where(DepartmentMembership.user_id==user.id,DepartmentMembership.department_id==d,DepartmentMembership.membership_role=='officer').limit(1)):continue
         count=await db.scalar(select(func.count()).select_from(Assignment).where(Assignment.assignee_user_id==user.id,Assignment.status=='assigned'))
         current_profile=await db.scalar(select(OfficerProfile).where(OfficerProfile.user_id==user.id).with_for_update())
         if current_profile and current_profile.is_available and count<current_profile.max_active_workload:break
@@ -116,13 +119,16 @@ async def auto_assign(db,event):
     db.add_all([GrievanceStatusHistory(grievance_id=g.id,previous_status=old,new_status=g.status),AuditLog(actor_type='system',action='execution.agent_assigned',subject_type='grievance',subject_id=g.id,policy_reference=str(p.id),after_snapshot={'version':g.version,'assignment_id':str(a.id)}),OutboxEvent(aggregate_type='grievance',aggregate_id=g.id,event_type='execution.officer_designated',payload={'assignment_id':str(a.id),'version':g.version})])
 
 async def predictive_monitor(db):
-    if not (settings.isolated_demo_mode or settings.simulated_channels):return False
+    if not settings.predictive_sla_enabled:return False
     now=datetime.now(timezone.utc)
     async with db.begin():
         rows=(await db.execute(select(Grievance,SLARecord,GrievanceCategory).join(SLARecord,SLARecord.grievance_id==Grievance.id).join(GrievanceCategory,GrievanceCategory.id==Grievance.category_id).where(Grievance.status.in_(['submitted','enrichment_pending','triage','human_review','assignment_pending','assigned','in_progress','awaiting_dependency']),SLARecord.status=='on_track',SLARecord.target_at>now+timedelta(hours=24),Grievance.is_sensitive.is_(False),Grievance.identity_hidden.is_(False),GrievanceCategory.sensitive.is_(False),GrievanceCategory.identity_hiding.is_(False)).where(func.coalesce(SLARecord.calculation_snapshot['predictive_checked_at'].astext,'')<(now-timedelta(minutes=5)).isoformat()).order_by(func.coalesce(SLARecord.calculation_snapshot['predictive_checked_at'].astext,''),SLARecord.target_at).limit(50).with_for_update(skip_locked=True,of=Grievance))).all()
+        duration_cache={}
         for g,s,c in rows:
             s.calculation_snapshot={**(s.calculation_snapshot or {}),'predictive_checked_at':now.isoformat()}
-            typical,n=await historical_duration(db,c.source_category_id)
+            if c.source_category_id not in duration_cache:
+                duration_cache[c.source_category_id]=await historical_duration(db,c.source_category_id)
+            typical,n=duration_cache[c.source_category_id]
             if typical is None:continue
             remaining=(s.target_at-now).total_seconds()/86400
             if typical<remaining:continue
