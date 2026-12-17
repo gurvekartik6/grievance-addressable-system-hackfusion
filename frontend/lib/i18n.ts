@@ -715,6 +715,8 @@ Object.assign(catalog,{"Reported impact raised review priority; the population i
 Object.assign(regionalCatalog,{"reported impact raised review priority; the population is not verified.":["જણાવેલી અસરથી સમીક્ષાની પ્રાથમિકતા વધી; વસ્તી ચકાસેલી નથી.","నివేదించిన ప్రభావం సమీక్ష ప్రాధాన్యతను పెంచింది; జనాభా ధృవీకరించబడలేదు."]});
 Object.assign(catalog,{"Before observation (optional)":["पहले की स्थिति (वैकल्पिक)","पूर्वस्थितीचे निरीक्षण (ऐच्छिक)"],"After observation (optional)":["बाद की स्थिति (वैकल्पिक)","नंतरच्या स्थितीचे निरीक्षण (ऐच्छिक)"]});
 Object.assign(regionalCatalog,{"before observation (optional)":["પહેલાંનું નિરીક્ષણ (વૈકલ્પિક)","ముందు పరిశీలన (ఐచ్ఛికం)"],"after observation (optional)":["પછીનું નિરીક્ષણ (વૈકલ્પિક)","తర్వాత పరిశీలన (ఐచ్ఛికం)"]});
+Object.assign(catalog,{"Export sanitized workflow trace":["गोपनीयता-सुरक्षित कार्यप्रवाह विवरण निर्यात करें","गोपनीयता-सुरक्षित कार्यप्रवाह तपशील निर्यात करा"]});
+Object.assign(regionalCatalog,{"export sanitized workflow trace":["ગોપનીયતા-સુરક્ષિત કાર્યપ્રવાહ વિગતો નિકાસ કરો","గోప్యతా సురక్షిత కార్యప్రవాహ వివరాలను ఎగుమతి చేయండి"]});
 const normalizedCatalog=Object.fromEntries(Object.entries(catalog).map(([key,value])=>[key.toLowerCase(),value]));
 export function tr(lang:string,key:string):string{if(lang==='gu'||lang==='te')return regionalCatalog[key.toLowerCase()]?.[lang==='gu'?0:1]??key;if(lang!=='hi'&&lang!=='mr')return key;return (catalog[key]||normalizedCatalog[key.toLowerCase()])?.[lang==='hi'?0:1]??key}
 
