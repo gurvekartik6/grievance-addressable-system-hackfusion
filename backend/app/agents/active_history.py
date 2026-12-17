@@ -7,14 +7,16 @@ from sqlalchemy import select
 from backend.app.models.registry import EvidenceRecord
 
 
-async def history_rows(db, category_id):
-    records = (await db.scalars(select(EvidenceRecord).where(
+async def history_rows(db, category_id=None):
+    query = select(EvidenceRecord).where(
         EvidenceRecord.subject_type == "synthetic_history",
         EvidenceRecord.source_type == "SYNTHETIC_DEMO",
-        EvidenceRecord.provenance["record"]["category_id"].astext == category_id,
         EvidenceRecord.provenance["record"]["sensitive"].astext == "FALSE",
         EvidenceRecord.provenance["record"]["identity_hiding"].astext == "FALSE",
-    ).order_by(EvidenceRecord.id).limit(5000))).all()
+    )
+    if category_id is not None:
+        query=query.where(EvidenceRecord.provenance['record']['category_id'].astext==category_id)
+    records=(await db.scalars(query.order_by(EvidenceRecord.id).limit(5000))).all()
     rows = []
     for evidence in records:
         row = (evidence.provenance or {}).get("record")
