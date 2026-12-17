@@ -26,9 +26,9 @@ async def intake(data:Intake,response:Response,actor=Depends(principal),db=Depen
     valid=any(c.id==data.category_candidate for c,_ in rows)
     from backend.app.agents.local_intelligence import urgency,master_priority
     selected=next((c for c,_ in rows if c.id==data.category_candidate),None)
-    from backend.app.agents.intake_hints import hints
+    from backend.app.agents.intake_hints import hints,review_priority
     extracted=hints(data.description,data.locality_reference)
-    return {'structured_draft':{'description':data.description,'locality':data.locality_reference,'category':str(selected.id) if selected else None,'priority':master_priority(selected,data.description) if selected else None,'urgency':urgency(data.description),**extracted,'missing_details':[k for k,v in [('description',data.description),('locality',data.locality_reference),('category',valid)] if not v]},'mode':'local_category_assistance','candidates':candidates,'next_prompt':next_citizen_step(data.description,data.locality_reference,valid),'external_processing':False,'submission_authorized':False}
+    return {'structured_draft':{'description':data.description,'locality':data.locality_reference,'category':str(selected.id) if selected else None,'priority':review_priority(master_priority(selected,data.description),data.description,protected=bool(selected.sensitive or selected.identity_hiding)) if selected else None,'urgency':urgency(data.description),**extracted,'missing_details':[k for k,v in [('description',data.description),('locality',data.locality_reference),('category',valid)] if not v]},'mode':'local_category_assistance','candidates':candidates,'next_prompt':next_citizen_step(data.description,data.locality_reference,valid),'external_processing':False,'submission_authorized':False}
 @router.get('/citizen/grievances/{gid}/agent-progress')
 async def citizen_progress(gid:UUID,response:Response,actor=Depends(principal),db=Depends(get_db_session)):
     if not actor.user_id or not actor.allows('citizen:self'): raise HTTPException(404,'Case unavailable')
