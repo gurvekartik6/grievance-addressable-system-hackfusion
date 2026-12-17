@@ -1,5 +1,4 @@
 """Dataset-derived locality hints. Never infer coordinates or authorize routing."""
-import re
 import unicodedata
 
 def locality_display(value):

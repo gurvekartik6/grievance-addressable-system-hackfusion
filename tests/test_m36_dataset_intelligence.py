@@ -1,6 +1,6 @@
 from backend.app.agents.hybrid_retrieval import hybrid_rank
 from backend.app.agents.locality_catalog import match_locality,jurisdiction_report
-from backend.app.services.demo_identity import account_specs
+from backend.app.services.demo_account_specs import account_specs
 import pytest
 
 def test_dynamic_provisioning_preserves_legacy_names():

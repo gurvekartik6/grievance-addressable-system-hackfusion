@@ -30,12 +30,15 @@ class LocalEmbedder:
     def __init__(self,path):
         self.path=path
         self.embedding_model=model_identity(path)
+    def embed_many(self,queries):
+        if not 1<=len(queries)<=32 or any(not isinstance(q,str) or not q.strip() for q in queries):
+            raise ValueError('Invalid embedding batch')
+        vectors=[[float(v) for v in vector] for vector in embedding_model(self.path).encode(queries,normalize_embeddings=True,batch_size=min(8,len(queries)))]
+        if len(vectors)!=len(queries) or any(len(v)!=768 or not all(math.isfinite(x) for x in v) or not any(v) for v in vectors):
+            raise ValueError('Local model must provide finite 768-dimensional embeddings')
+        return vectors
     def embed(self,query,task=None):
-        # Same symmetric representation for documents and queries.
-        vector=[float(v) for v in embedding_model(self.path).encode([query],normalize_embeddings=True)[0]]
-        if len(vector)!=768 or not all(math.isfinite(v) for v in vector) or not any(vector):
-            raise ValueError('Local model must provide a finite 768-dimensional embedding')
-        return vector
+        return self.embed_many([query])[0]
 
 async def indexed_evidence(db,description,category,path,limit=5,*,rows=None):
     def encode():
@@ -79,7 +82,7 @@ async def populate_active_batch(factory, path, limit=8):
                 WHERE v.evidence_id=e.id AND v.model=:model AND v.content_hash=e.content_hash)
             ORDER BY e.id LIMIT 1000
         """), {"model": model.embedding_model})).mappings().all()
-    count = 0
+    accepted=[]
     for item in pending:
         row = (item["provenance"] or {}).get("record")
         if not isinstance(row, dict) or row.get("data_origin") != "SYNTHETIC_DEMO":
@@ -91,8 +94,13 @@ async def populate_active_batch(factory, path, limit=8):
         description = row.get("complaint_text")
         if not isinstance(description, str) or not description.strip():
             continue
-        vector = await asyncio.to_thread(model.embed, description)
-        async with factory() as db, db.begin():
+        accepted.append((item,description))
+        if len(accepted)>=limit:break
+    if not accepted:return 0
+    vectors=await asyncio.to_thread(model.embed_many,[description for _,description in accepted])
+    count=0
+    async with factory() as db, db.begin():
+        for (item,_),vector in zip(accepted,vectors):
             inserted = await db.scalar(text("""
                 INSERT INTO synthetic_evidence_embeddings(evidence_id,model,content_hash,embedding)
                 SELECT e.id,:model,e.content_hash,CAST(:vector AS vector) FROM evidence_records e
@@ -109,7 +117,5 @@ async def populate_active_batch(factory, path, limit=8):
                 WHERE synthetic_evidence_embeddings.content_hash<>excluded.content_hash
                 RETURNING evidence_id
             """), {"id":item["id"],"hash":item["content_hash"],"model":model.embedding_model,"vector":str(vector)})
-        count += int(inserted is not None)
-        if count >= limit:
-            break
+            count += int(inserted is not None)
     return count

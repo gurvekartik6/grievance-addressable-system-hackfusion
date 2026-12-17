@@ -12,30 +12,10 @@ from backend.app.core.config import settings
 PROVIDER='isolated_mock'
 ISSUER='urn:jansahayak:isolated-demo'
 SCOPE='isolated_mock_credential'
-DOMAIN='jansahayak.example'
-SLUGS=('pwd','waterdept','sanitationdept','healthdept','electricaldept','revenuedept','ruraldept','municipal','wcd','socialjustice','educationdept','transportdept','agriculturedept','animaldept','fooddept','safetydept','womensupport','childprotection','disasterdept','grievancedept')
+from backend.app.services.demo_account_specs import DOMAIN, SLUGS, account_specs
 
 def enabled():
     return settings.environment=='testing' and settings.isolated_demo_mode
-
-def account_specs(department_codes=None, *, legacy_names=True):
-    """Derive isolated staff identities from the supplied master, never real contacts."""
-    legacy={f'D{i:03}':slug for i,slug in enumerate(SLUGS,1)}
-    codes=list(legacy) if department_codes is None else sorted(department_codes)
-    if not codes or len(codes)>100 or len(set(codes))!=len(codes):
-        raise ValueError('Expected 1–100 unique source departments')
-    for code in codes:
-        if not isinstance(code,str) or not code.strip() or len(code)>80:
-            raise ValueError('Invalid department identifier')
-        slug=legacy.get(code) if legacy_names else None
-        slug=slug or 'dept'+sha256(code.encode()).hexdigest()[:24]
-        yield (f'{slug}@{DOMAIN}','department',code,'supervisor',f'{slug} supervisor')
-        for n in range(1,21):
-            yield (f'officer{n:02}{slug}@{DOMAIN}','department',code,'officer',f'{slug} officer {n:02}')
-    yield (f'admin@{DOMAIN}','admin',None,'admin','Demo administrator')
-    for n in (1,2):
-        yield (f'reviewer{n:02}@{DOMAIN}','officer',None,'reviewer',f'Independent reviewer {n:02}')
-    yield (f'citizen@{DOMAIN}','citizen',None,'citizen','Demo citizen')
 
 def password_hash(password,salt=None):
     salt=salt or token_bytes(16)

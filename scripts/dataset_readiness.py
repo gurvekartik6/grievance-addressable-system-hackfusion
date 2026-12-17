@@ -55,6 +55,9 @@ async def index_coverage(db,datasets,model):
     return {'eligible':len(expected),'indexed':indexed,'missing':len(expected)-indexed}
 
 async def readiness(factory,datasets,*,versioned=False,path='',build=False,max_batches=100,batch_size=16):
+    if build:
+        require_isolated_target(settings.database_url)
+        if not settings.isolated_demo_mode:raise ValueError('Isolated demo mode required')
     report=manifest(datasets)
     if not report['valid']:
         return {'dataset':report,'ready':False,'semantic_status':'invalid_dataset'}
