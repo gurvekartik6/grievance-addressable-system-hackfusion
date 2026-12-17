@@ -183,19 +183,25 @@ async def support_requests(actor=Depends(principal),db=Depends(get_db_session),o
     if field_only(actor): q=q.where(Grievance.id.in_(assigned_cases(actor)))
     rows=(await db.execute(q.order_by(GrievanceDepartment.created_at.desc(),GrievanceDepartment.id).offset(offset).limit(limit))).all()
     result=[]
+    case_ids={g.id for _,g,_,_ in rows}
+    assignments=(await db.scalars(select(Assignment).where(Assignment.grievance_id.in_(case_ids),Assignment.status=='assigned').order_by(Assignment.assigned_at.desc(),Assignment.id))).all() if case_ids else []
+    by_case={}
+    for assignment in assignments:by_case.setdefault((assignment.grievance_id,assignment.department_id),assignment)
     for route,g,c,name in rows:
         protected=bool(g.is_sensitive or g.identity_hidden or c.sensitive or c.identity_hiding)
         can_accept=actor.allows('execution:write',route.department_id) and (not protected or actor.allows('review:sensitive',route.department_id))
         from backend.app.services.execution import cycle_order_filter
-        assignment=await db.scalar(select(Assignment).where(Assignment.grievance_id==g.id,Assignment.department_id==c.responsible_department_id,Assignment.status=='assigned'))
+        assignment=by_case.get((g.id,c.responsible_department_id))
         ready=bool(assignment and assignment.assignee_user_id and assignment.accepted_at)
         own=[]
         if assignment and can_accept and route.confirmation_status=='confirmed':
             orders=(await db.scalars(select(WorkOrder).where(WorkOrder.grievance_id==g.id,WorkOrder.department_id==route.department_id,cycle_order_filter(assignment)).order_by(WorkOrder.created_at,WorkOrder.id).limit(100))).all()
+            dependencies=(await db.execute(select(WorkOrderDependency.work_order_id,WorkOrder.due_at).join(WorkOrder,WorkOrder.id==WorkOrderDependency.depends_on_work_order_id).where(WorkOrderDependency.work_order_id.in_([o.id for o in orders]),WorkOrder.status!='completed'))).all() if orders else []
+            blocked={oid for oid,_ in dependencies}
+            now=datetime.now(timezone.utc)
+            overdue={oid for oid,due in dependencies if due is not None and due<=now}
             for o in orders:
-                blocked=await db.scalar(select(WorkOrderDependency.id).join(WorkOrder,WorkOrder.id==WorkOrderDependency.depends_on_work_order_id).where(WorkOrderDependency.work_order_id==o.id,WorkOrder.status!='completed').limit(1))
-                overdue=await db.scalar(select(WorkOrderDependency.id).join(WorkOrder,WorkOrder.id==WorkOrderDependency.depends_on_work_order_id).where(WorkOrderDependency.work_order_id==o.id,WorkOrder.status!='completed',WorkOrder.due_at<=datetime.now(timezone.utc)).limit(1))
-                own.append({'overdue_dependency':bool(overdue),'id':str(o.id),'title':o.title,'instructions':o.instructions,'status':o.status,'version':o.version,'blocked':bool(blocked)})
+                own.append({'overdue_dependency':o.id in overdue,'id':str(o.id),'title':o.title,'instructions':o.instructions,'status':o.status,'version':o.version,'blocked':o.id in blocked})
         result.append({'execution_ready':ready,'id':str(route.id),'case_id':str(g.id),'reference':g.public_reference,'category':c.name,'version':g.version,'department_id':str(route.department_id),'department':name,'status':route.confirmation_status,'can_accept':can_accept and not field_only(actor),'can_cancel':not field_only(actor) and actor.allows('execution:write',c.responsible_department_id) and (not protected or actor.allows('review:sensitive',c.responsible_department_id)),'orders':own})
     return result
 

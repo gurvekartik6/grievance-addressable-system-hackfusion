@@ -197,15 +197,16 @@ async def notify(db,event):
     grants={}
     for uid,code,scope in rows: grants.setdefault(uid,set()).add((code,scope))
     protected=bool(g.is_sensitive or g.identity_hidden or c.sensitive or c.identity_hiding)
+    assigned=set((await db.scalars(select(Assignment.assignee_user_id).where(Assignment.grievance_id==g.id,Assignment.status=='assigned',Assignment.assignee_user_id.is_not(None)))).all())
     selected=None
     if settings.isolated_demo_mode and event.event_type in ('execution.officer_designated','execution.officer_reassigned','execution.sla_alert','review.decision_recorded','execution.assignment_unavailable'):
         from backend.app.models.registry import DepartmentMembership
         selected=set((await db.scalars(select(DepartmentMembership.user_id).where(DepartmentMembership.department_id==d,DepartmentMembership.membership_role=='supervisor'))).all())
-        selected.update((await db.scalars(select(Assignment.assignee_user_id).where(Assignment.grievance_id==g.id,Assignment.status=='assigned',Assignment.assignee_user_id.is_not(None)))).all())
+        selected.update(assigned)
     for uid,permissions in grants.items():
         if selected is not None and uid not in selected and not any(code=='intelligence:admin' for code,_ in permissions):continue
         target=Principal(frozenset(permissions),uid)
-        if any(code=='field:assigned_only' for code,_ in permissions) and not await db.scalar(select(Assignment.id).where(Assignment.grievance_id==g.id,Assignment.assignee_user_id==uid,Assignment.status=='assigned').limit(1)):continue
+        if any(code=='field:assigned_only' for code,_ in permissions) and uid not in assigned:continue
         if any(target.allows(cap,department) and (not protected or target.allows('review:sensitive',department)) for cap in capabilities for department in departments):
             await in_app(user_id=uid,template='staff.queue_updated',payload={})
             if not protected and settings.live_channels:
