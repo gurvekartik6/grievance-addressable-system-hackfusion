@@ -1,9 +1,9 @@
 'use client';
-import {useState,useEffect} from 'react';
-import {ApiError,request,errorMessage,type Draft,type Fields,type Category,type Case,type Review,type Report} from '../lib/api';
+import {useState} from 'react';
+import {type Review,type Report} from '../lib/api';
 import {tr} from '../lib/i18n';
-import {EmptyState} from './service-ui';
-import {WorkspaceFrame,useWorkspaceController,Panel,ResultDetails,downloadReceipt,downloadResolution,empty,type WorkspaceProps,type StaffCase,type WorkOrder,type Lifecycle} from './workspace-shared';
+
+import {WorkspaceFrame,useWorkspaceController,Panel,ResultDetails,type WorkspaceProps} from './workspace-shared';
 import OperationsDashboard from './operations';
 import StaffEmail from './staff-email';
 import {KnowledgeGraph,SimulationResult} from './civic-visuals';

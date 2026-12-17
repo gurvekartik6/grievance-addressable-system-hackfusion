@@ -10,12 +10,22 @@ import {Feedback} from './feedback';
 import DemoLogin from './demo-login';
 import Preferences from './preferences';
 import AuthShell from './auth-shell';
-import {Panel,type Lang} from './workspace-shared';
-import CitizenWorkspace from './citizen-workspace';
-import ReviewerWorkspace from './reviewer-workspace';
-import DepartmentWorkspace from './department-workspace';
-import AdminWorkspace from './admin-workspace';
-const controllers=[CitizenWorkspace,ReviewerWorkspace,DepartmentWorkspace,AdminWorkspace];
+import dynamic from 'next/dynamic';
+import {ServiceCard as Panel} from './service-ui';
+import type {Lang,WorkspaceProps} from './workspace-shared';
+
+// Load the selected authorized role rather than every workspace on sign-in.
+function RoleLoading(){
+ const [lang,setLang]=useState<Lang>('en');
+ useEffect(()=>{const value=document.documentElement.lang;if(['en','hi','mr','gu','te'].includes(value))setLang(value as Lang)},[]);
+ return <Feedback busy lang={lang} label="Loading page…"/>;
+}
+const controllers=[
+ dynamic<WorkspaceProps>(()=>import('./citizen-workspace'),{loading:RoleLoading}),
+ dynamic<WorkspaceProps>(()=>import('./reviewer-workspace'),{loading:RoleLoading}),
+ dynamic<WorkspaceProps>(()=>import('./department-workspace'),{loading:RoleLoading}),
+ dynamic<WorkspaceProps>(()=>import('./admin-workspace'),{loading:RoleLoading}),
+];
 const words={en:['Citizen portal','Officer workspace','Department coordination','District analytics','Start complaint','Description','Locality','Category','Save draft','Confirm registration','My grievances','Profile name','Save profile','Select category','Review the saved draft','I confirm these details','Tracking reference','Find grievance'],hi:['नागरिक पोर्टल','अधिकारी कार्यक्षेत्र','विभाग समन्वय','जिला विश्लेषण','शिकायत शुरू करें','विवरण','स्थान','श्रेणी','मसौदा सहेजें','पंजीकरण की पुष्टि','मेरी शिकायतें','नाम','प्रोफ़ाइल सहेजें','श्रेणी चुनें','मसौदे की समीक्षा करें','मैं इन विवरणों की पुष्टि करता हूँ','ट्रैकिंग संदर्भ','शिकायत खोजें'],mr:['नागरिक पोर्टल','अधिकारी कार्यक्षेत्र','विभाग समन्वय','जिल्हा विश्लेषण','तक्रार सुरू करा','वर्णन','ठिकाण','श्रेणी','मसुदा जतन करा','नोंदणीची पुष्टी','माझ्या तक्रारी','नाव','प्रोफाइल जतन करा','श्रेणी निवडा','मसुदा तपासा','मी या तपशीलांची पुष्टी करतो','ट्रॅकिंग संदर्भ','तक्रार शोधा']};
 export default function Home({route}:{route?:number}){
  const [lang,L]=useState<Lang>('en'),[token,T]=useState(''),[error,ERR]=useState(''),[invitation,Invitation]=useState(''),[staffName,StaffName]=useState(''),[enrolling,Enrolling]=useState(false),[signing,Signing]=useState(false); const authPending=useRef(false); const w=lang==='gu'||lang==='te'?words.en.map(key=>tr(lang,key)):words[lang]; const {session,sessionEpoch,setSession:S,access,setAccess:A,loginError,checking,endSession}=useSession();

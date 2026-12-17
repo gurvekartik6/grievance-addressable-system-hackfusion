@@ -1,9 +1,9 @@
 'use client';
 import {useState,useEffect} from 'react';
-import {ApiError,request,errorMessage,type Draft,type Fields,type Category,type Case,type Review,type Report} from '../lib/api';
+import {type Draft,type Fields,type Category,type Case,type Review} from '../lib/api';
 import {tr} from '../lib/i18n';
 import {EmptyState} from './service-ui';
-import {WorkspaceFrame,useWorkspaceController,Panel,ResultDetails,downloadReceipt,downloadResolution,empty,type WorkspaceProps,type StaffCase,type WorkOrder,type Lifecycle} from './workspace-shared';
+import {WorkspaceFrame,useWorkspaceController,Panel,ResultDetails,downloadReceipt,downloadResolution,empty,type WorkspaceProps,type Lifecycle} from './workspace-shared';
 import CitizenConversation from './citizen-conversation';
 import VoiceInput from './voice-input';
 import {CitizenAssistant,CitizenProgress} from './agent-experience';

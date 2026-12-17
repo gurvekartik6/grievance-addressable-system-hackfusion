@@ -1,10 +1,10 @@
 'use client';
 import {useState,useEffect} from 'react';
-import {ApiError,request,errorMessage,type Draft,type Fields,type Category,type Case,type Review,type Report} from '../lib/api';
+import {type Review} from '../lib/api';
 import {tr} from '../lib/i18n';
 import {RecordedObservation} from './evidence-comparison';
-import {EmptyState} from './service-ui';
-import {WorkspaceFrame,useWorkspaceController,Panel,ResultDetails,downloadReceipt,downloadResolution,empty,type WorkspaceProps,type StaffCase,type WorkOrder,type Lifecycle} from './workspace-shared';
+
+import {WorkspaceFrame,useWorkspaceController,Panel,ResultDetails,type WorkspaceProps,type StaffCase,type Lifecycle} from './workspace-shared';
 import StaffQueue from './staff-queue';
 import AgentIntelligence,{AgentDetails} from './agent-intelligence';
 import RoleSummary from './role-summary';

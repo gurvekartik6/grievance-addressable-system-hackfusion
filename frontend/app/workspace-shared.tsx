@@ -1,9 +1,9 @@
 'use client';
 import {useState,useEffect,useRef,type FormEvent,type ReactNode} from 'react';
-import {ApiError,request,errorMessage,type Draft,type Fields,type Category,type Case,type Review,type Report} from '../lib/api';
+import {ApiError,request,errorMessage} from '../lib/api';
 import {tr} from '../lib/i18n';
 import {Feedback} from './feedback';
-import {ServiceCard,EmptyState,Skeleton} from './service-ui';
+import {ServiceCard,Skeleton} from './service-ui';
 import CommunicationCentre,{type Notice} from './communication-centre';
 import WorkspaceNavigation,{WorkspaceOverview} from './workspace-navigation';
 import WorkspaceHeading from './workspace-heading';

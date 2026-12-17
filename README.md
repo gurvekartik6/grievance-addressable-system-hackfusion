@@ -11,6 +11,7 @@ Multilingual public grievance management and agent-assisted case coordination. T
 | `frontend/lib/locales` | Language catalogs, separate from translation lookup logic |
 | `frontend/styles` | Global, responsive and component styling in explicit cascade order |
 | `backend/app/api/v1` | FastAPI request validation and authorized endpoints |
+| `backend/app/api/v1/endpoints/workspaces` | Account, staff and department API projections with shared scope rules |
 | `backend/app/services` | Grievance lifecycle, execution, delivery, recovery and audit |
 | `backend/app/agents` | LangGraph advisory workflows, policy signals, retrieval and tracing |
 | `backend/app/domain` | Domain and policy rules |
