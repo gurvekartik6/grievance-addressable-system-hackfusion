@@ -119,7 +119,9 @@ class CitizenService:
             except ValueError as exc:
                 raise HTTPException(409,'SLA configuration unavailable') from exc
             from backend.app.agents.local_intelligence import master_priority
-            priority=master_priority(category,fields['description'])
+            from backend.app.agents.intake_hints import review_priority
+            base_priority=master_priority(category,fields['description'])
+            priority=review_priority(base_priority,fields['description'],protected=bool(category.sensitive or category.identity_hiding or protected_description(fields['description'])))
             g = Grievance(priority=priority,id=uuid4(),public_reference=uuid4().hex,citizen_id=citizen.id,category_id=category.id,
                 title=fields['description'][:240],description=fields['description'],language=row.language,
                 locality_code=fields['locality_reference'],status='submitted',submitted_at=now,due_at=due,
@@ -128,7 +130,7 @@ class CitizenService:
             await self.db.flush()
             self.db.add_all([
                 GrievanceDepartment(grievance_id=g.id,department_id=department.id,involvement_type='primary',confirmation_status='suggested'),
-                SLARecord(grievance_id=g.id,target_at=due,calculation_snapshot={'sla_days':category.sla_days,'basis':'calendar_days'}),
+                SLARecord(grievance_id=g.id,target_at=due,calculation_snapshot={'sla_days':category.sla_days,'basis':'calendar_days','base_priority':base_priority,'reported_impact_review_priority':priority}),
                 GrievanceStatusHistory(grievance_id=g.id,new_status='submitted',changed_by_user_id=self.user_id),
                 AuditLog(actor_user_id=self.user_id,actor_type='citizen',action='grievance.submitted',subject_type='grievance',subject_id=g.id),
                 OutboxEvent(aggregate_type='grievance',aggregate_id=g.id,event_type='grievance.submitted',payload={'grievance_id':str(g.id),'version':1}),
