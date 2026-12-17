@@ -12,6 +12,7 @@ from backend.app.models.registry import (
 )
 from backend.app.services.demo_identity import PROVIDER
 from backend.app.services.mock_n8n import fulfill_routine
+from backend.app.agents.tracing import trace_step
 
 
 async def try_resolve(db, g, c, department_id, policy, result, workflow_id, agent_id):
@@ -53,8 +54,9 @@ async def try_resolve(db, g, c, department_id, policy, result, workflow_id, agen
         return None
 
     order_id = uuid5(NAMESPACE_URL, f"jansahayak:isolated-fulfillment:{g.id}:{policy.id}")
-    receipt = fulfill_routine(grievance_id=g.id, order_id=order_id,
-                              department_id=department_id, policy_id=policy.id)
+    with trace_step('routine_fulfillment',result.get('trace_reference')):
+        receipt = fulfill_routine(grievance_id=g.id, order_id=order_id,
+                                  department_id=department_id, policy_id=policy.id)
     ids = [str(x) for x in (g.id, order_id, department_id, policy.id)]
     expected = sha256(":".join(ids).encode()).hexdigest()
     if (receipt.get("adapter") != "n8n_mock" or receipt.get("status") != "simulated_completed"
@@ -86,8 +88,8 @@ async def try_resolve(db, g, c, department_id, policy, result, workflow_id, agen
         AIActionLog(agent_run_id=agent_id,workflow_execution_id=workflow_id,
             actor_type="AI_SYSTEM",action_name="routine.simulated_resolution",
             subject_type="grievance",subject_id=g.id,policy_version_id=policy.id,
-            policy_outcome="isolated_routine_allowed",
-            sanitized_summary="Validated simulated fulfillment; citizen confirmation pending.",
+            policy_outcome="isolated_routine_allowed",confidence=signal['confidence_heuristic'],
+            sanitized_summary="Validated simulated fulfillment; heuristic confidence is not calibrated; citizen confirmation pending.",
             outcome="success"),
         AuditLog(actor_type="system",action="routine.simulated_resolution",subject_type="grievance",
             subject_id=g.id,policy_reference=str(policy.id),before_snapshot={"status":previous},
