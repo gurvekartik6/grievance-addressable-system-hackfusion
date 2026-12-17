@@ -68,13 +68,13 @@ def build_reference_graph(checkpointer):
     return graph.compile(checkpointer=checkpointer)
 
 
-def build_intake_graph(datasets,checkpointer=None,local_context=None):
+def build_intake_graph(datasets,checkpointer=None,local_context=None, *, active_snapshot=False):
     """Deterministic multi-stage local advisory. Atomic outbox replay is the durable recovery boundary."""
     from datetime import datetime, timezone
     from backend.app.agents.tracing import trace_step
     from langgraph.graph import StateGraph, START, END
     from backend.app.agents.orchestration import risk
-    if validate(datasets):
+    if not active_snapshot and validate(datasets):
         raise ValueError('Invalid source datasets')
     categories={r['category_id']:r for r in datasets['grievance_category_master.csv']}
     rows=datasets['mock_grievance_history.csv']
