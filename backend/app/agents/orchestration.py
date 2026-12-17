@@ -4,7 +4,7 @@ from hashlib import sha256
 import json
 from fastapi import HTTPException
 from sqlalchemy import select
-from backend.app.models.registry import Grievance, GrievanceCategory, GrievanceDepartment, WorkflowExecution, WorkflowStep
+from backend.app.models.registry import Grievance, GrievanceCategory, GrievanceDepartment, WorkflowExecution, WorkflowStep, AgentRun, AgentToolCall
 from backend.app.services.governance import active_policy
 from backend.app.domain.policy import evaluate
 from backend.app.agents.retrieval import retrieve
@@ -78,10 +78,15 @@ async def preview_case(db, actor, case_id, datasets):
     saved=await db.scalar(select(WorkflowExecution).where(WorkflowExecution.subject_id==g.id,WorkflowExecution.subject_type=='grievance',WorkflowExecution.workflow_type=='intake_advisory').order_by(WorkflowExecution.created_at.desc()).limit(1))
     steps=[] if saved is None or protected else (await db.scalars(select(WorkflowStep).where(WorkflowStep.workflow_execution_id==saved.id).order_by(WorkflowStep.started_at,WorkflowStep.id).limit(50))).all()
     execution=workflow_metadata(saved,steps) if not protected else None
+    tools=[]
+    if saved and not protected:
+        recorded=(await db.execute(select(AgentToolCall.tool_name,AgentToolCall.status,AgentToolCall.duration_ms).join(AgentRun,AgentRun.id==AgentToolCall.agent_run_id).where(AgentRun.workflow_execution_id==saved.id).order_by(AgentToolCall.created_at.desc()).limit(30))).all()
+        allowed={'assign_officer','dispatch_inspection','predictive_sla','incident_grouping','isolated_mock_fulfillment'}
+        tools=[{'name':name,'status':status,'duration_ms':duration} for name,status,duration in recorded if name in allowed and status in ('completed','failed')]
     analysis=None
     if saved and not protected and saved.checkpoint:
         analysis={k:saved.checkpoint.get(k) for k in ('outcome','evidence','warning','execution_authorized','policy_version','version','checkpoint_mode','checkpoint_error_code','trace_reference','policy_signal','semantic_evidence','semantic_evidence_status','population_advisory','sentiment','routine_resolution')}
-    return {'case_summary':{'reference':g.public_reference,'description':g.description,'category':c.name,'locality':g.locality_code,'language':g.language,'status':g.status},'workflow_analysis':analysis,'workflow_execution':execution,'protected':protected,'case_id':str(g.id),'version':g.version,'policy_id':str(p.id),'policy_version':p.version,'outcome':decision['outcome'],'sla':risk(g.due_at,datetime.now(timezone.utc)),'missing_fields':[k for k,v in [('description',g.description),('locality',g.locality_code)] if not v or not v.strip()],'evidence':[{'source_reference':r.source_id,'content_hash':r.content_hash,'lexical_score':r.score} for r in refs],'duplicate_candidates':[r.source_id for r in refs if r.score>=.5],'verification':'historical references only; current conditions unverified'}
+    return {'case_summary':{'reference':g.public_reference,'description':g.description,'category':c.name,'locality':g.locality_code,'language':g.language,'status':g.status},'workflow_analysis':analysis,'workflow_execution':execution,'tool_executions':tools,'protected':protected,'case_id':str(g.id),'version':g.version,'policy_id':str(p.id),'policy_version':p.version,'outcome':decision['outcome'],'sla':risk(g.due_at,datetime.now(timezone.utc)),'missing_fields':[k for k,v in [('description',g.description),('locality',g.locality_code)] if not v or not v.strip()],'evidence':[{'source_reference':r.source_id,'content_hash':r.content_hash,'lexical_score':r.score} for r in refs],'duplicate_candidates':[r.source_id for r in refs if r.score>=.5],'verification':'historical references only; current conditions unverified'}
 
 
 # Provisional synthetic candidate threshold; not a confirmed duplicate decision.

@@ -54,7 +54,7 @@ async def lifespan(app: FastAPI):
             logger.warning('Reference directory import unavailable: %s',type(exc).__name__)
     if settings.environment=='production' and AsyncSessionFactory is not None:
         directory_sync=asyncio.create_task(import_directory())
-    if settings.environment == 'production' and settings.embedded_worker and AsyncSessionFactory is not None:
+    if (settings.environment == 'production' or settings.isolated_demo_mode) and settings.embedded_worker and AsyncSessionFactory is not None:
         from scripts.execution_worker import run
         worker = asyncio.create_task(run())
     if settings.environment=='production' and settings.ai_diagnostic_run_id and AsyncSessionFactory is not None:

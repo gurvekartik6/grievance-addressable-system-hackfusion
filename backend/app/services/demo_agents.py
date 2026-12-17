@@ -9,11 +9,13 @@ from backend.app.agents.local_intelligence import policy_signal,similarity
 from backend.app.agents.active_history import historical_duration
 from backend.app.models.registry import AIActionLog
 from backend.app.agents.incident_matching import locality_key,lexical_scores,semantic_scores
+from backend.app.services.tool_records import record_tool
 
 def protected(g,c):
     return bool(g.is_sensitive or g.identity_hidden or c.sensitive or c.identity_hiding)
 
 async def group(db,g,c):
+    started=datetime.now(timezone.utc)
     if protected(g,c) or not g.locality_code or not g.locality_code.strip(): return
     # Serialize per category, bounded recent candidates. No changes to references/statuses.
     await db.execute(text('SELECT pg_advisory_xact_lock(hashtext(:key))'),{'key':'incident:'+str(c.id)})
@@ -40,7 +42,9 @@ async def group(db,g,c):
         if not root_case or protected(root_case,c) or protected_description(root_case.description) or root_case.category_id!=c.id or root_case.status in ('closed','resolved'):continue
         same_locality=await db.scalar(select(locality_key(Grievance.locality_code)==locality_key(g.locality_code)).where(Grievance.id==root))
         if not same_locality:continue
-        await db.execute(insert(GrievanceRelation).values(source_grievance_id=g.id,target_grievance_id=root,relation_type='related_incident',confidence=round(score,4),confirmation_status='suggested',evidence={'basis':basis,'individual_tracking_preserved':True,'confidence_calibrated':False}).on_conflict_do_nothing(index_elements=['source_grievance_id','target_grievance_id','relation_type']))
+        inserted=await db.scalar(insert(GrievanceRelation).values(source_grievance_id=g.id,target_grievance_id=root,relation_type='related_incident',confidence=round(score,4),confirmation_status='suggested',evidence={'basis':basis,'individual_tracking_preserved':True,'confidence_calibrated':False}).on_conflict_do_nothing(index_elements=['source_grievance_id','target_grievance_id','relation_type']).returning(GrievanceRelation.id))
+        if inserted:
+            await record_tool(db,grievance_id=g.id,event_id=inserted,tool='incident_grouping',confidence=round(score,4),started_at=started)
         return
 
 async def enqueue_simulated(db,event,channel,*,user_id=None,citizen_id=None):
@@ -78,15 +82,20 @@ async def no_officer(db,g,p):
     db.add_all([AuditLog(actor_type='system',action='execution.assignment_unavailable',subject_type='grievance',subject_id=g.id,policy_reference=str(p.id),after_snapshot={'version':g.version}),OutboxEvent(aggregate_type='grievance',aggregate_id=g.id,event_type='execution.assignment_unavailable',payload={'version':g.version})])
 
 async def auto_assign(db,event):
+    started=datetime.now(timezone.utc)
     # Human approval remains mandatory under the deployed category policy.
     # Automatic dispatch/designation only on the isolated database.
     if not settings.isolated_demo_mode:return
     from backend.app.services.execution import approved
     from backend.app.services.governance import context
     g,c,d=await context(db,event.aggregate_id)
-    if g.status!='assignment_pending' or protected(g,c) or g.priority=='critical':return
+    if g.status!='assignment_pending' or protected(g,c) or g.priority not in ('low','normal','medium'):return
+    if event.event_type=='review.decision_recorded' and (event.payload or {}).get('version')!=g.version:return
     master=(c.policy_metadata or {}).get('record')
-    if not policy_signal(g.description,c,master)['automatic_routing_candidate']:return
+    signal=policy_signal(g.description,c,master)
+    if signal.get('protected') or signal.get('urgent') is not False:return
+    # Current human approval authorizes routing even when the category cannot auto-resolve.
+    if signal.get('confidence_heuristic',0)<0.85:return
     p=await approved(db,g,c,d)
     dep=await db.get(Department,d)
     if not dep or not dep.is_active:return
@@ -118,7 +127,7 @@ async def auto_assign(db,event):
     route.confirmation_status='confirmed'
     a=Assignment(id=uuid4(),grievance_id=g.id,department_id=d,assignee_user_id=user.id,assignment_reason='Agent dispatch after recorded human approval; lowest eligible workload')
     db.add(a);old=g.status;g.status='assigned';g.version+=1
-    db.add(AIActionLog(actor_type='AI_SYSTEM',action_name='assign_officer',subject_type='grievance',subject_id=g.id,policy_version_id=p.id,policy_outcome='human_approved',sanitized_summary='Deterministic workload selection after recorded human approval; simulated environment.',outcome='success'))
+    await record_tool(db,grievance_id=g.id,event_id=event.id,tool='assign_officer',policy_id=p.id,confidence=signal['confidence_heuristic'],started_at=started)
     db.add_all([GrievanceStatusHistory(grievance_id=g.id,previous_status=old,new_status=g.status),AuditLog(actor_type='system',action='execution.agent_assigned',subject_type='grievance',subject_id=g.id,policy_reference=str(p.id),after_snapshot={'version':g.version,'assignment_id':str(a.id)}),OutboxEvent(aggregate_type='grievance',aggregate_id=g.id,event_type='execution.officer_designated',payload={'assignment_id':str(a.id),'version':g.version})])
 
 async def predictive_monitor(db):
@@ -136,6 +145,7 @@ async def predictive_monitor(db):
             remaining=(s.target_at-now).total_seconds()/86400
             if typical<remaining:continue
             s.status='warning';s.warning_at=now;s.calculation_snapshot={**(s.calculation_snapshot or {}),'historical_median_days':typical,'historical_sample':n,'method':'synthetic_median_early_warning'}
+            await record_tool(db,grievance_id=g.id,event_id=s.id,tool='predictive_sla',policy_id=s.policy_version_id,started_at=now)
             db.add_all([AuditLog(actor_type='system',action='execution.predictive_warning',subject_type='grievance',subject_id=g.id,after_snapshot={'historical_median_days':typical,'sample':n}),OutboxEvent(aggregate_type='grievance',aggregate_id=g.id,event_type='execution.sla_alert',payload={'status':'warning','reason':'historical_median'})])
             return True
     return False

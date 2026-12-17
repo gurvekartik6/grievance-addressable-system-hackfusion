@@ -8,7 +8,7 @@ from backend.app.core.config import settings
 from backend.app.domain.policy import routine_gate
 from backend.app.models.registry import (
     AIActionLog, AgentToolCall, AuditLog, Citizen, Department, ExternalIdentity,
-    GrievanceDepartment, GrievanceStatusHistory, OutboxEvent, ResolutionRecord, User, WorkOrder,
+    GrievanceDepartment, GrievanceStatusHistory, OutboxEvent, ResolutionRecord, User, WorkOrder, WorkflowStep,
 )
 from backend.app.services.demo_identity import PROVIDER
 from backend.app.services.mock_n8n import fulfill_routine
@@ -54,6 +54,7 @@ async def try_resolve(db, g, c, department_id, policy, result, workflow_id, agen
         return None
 
     order_id = uuid5(NAMESPACE_URL, f"jansahayak:isolated-fulfillment:{g.id}:{policy.id}")
+    started=datetime.now(timezone.utc)
     with trace_step('routine_fulfillment',result.get('trace_reference')):
         receipt = fulfill_routine(grievance_id=g.id, order_id=order_id,
                                   department_id=department_id, policy_id=policy.id)
@@ -83,8 +84,9 @@ async def try_resolve(db, g, c, department_id, policy, result, workflow_id, agen
         GrievanceStatusHistory(grievance_id=g.id, previous_status=previous,new_status=g.status,
             reason="Isolated mock fulfillment; citizen acceptance or dispute available."),
         AgentToolCall(agent_run_id=agent_id,tool_name="isolated_mock_fulfillment",tool_version="1",
-            status="completed",input_summary={"policy_version":policy.version},
+            status="completed",duration_ms=max(0,int((now-started).total_seconds()*1000)),input_summary={"policy_version":policy.version},
             output_summary={"simulated":True,"receipt":expected}),
+        WorkflowStep(workflow_execution_id=workflow_id,step_key='routine_fulfillment',step_type='tool',status='completed',attempt_count=1,started_at=started,completed_at=now,output_summary={'simulated':True}),
         AIActionLog(agent_run_id=agent_id,workflow_execution_id=workflow_id,
             actor_type="AI_SYSTEM",action_name="routine.simulated_resolution",
             subject_type="grievance",subject_id=g.id,policy_version_id=policy.id,
