@@ -103,7 +103,10 @@ async def enrich(db,event):
     g.sentiment_label=sentiment['label']
     result['sentiment']=sentiment
     from backend.app.agents.intake_hints import population_advisory
+    from backend.app.agents.local_intelligence import master_priority
     result['population_advisory']=population_advisory(g.description,protected=bool(g.is_sensitive or g.identity_hidden or c.sensitive or c.identity_hiding))
+    base_priority=master_priority(c,g.description)
+    result['population_advisory']['priority_changed']=bool(result['population_advisory'].get('affected_population') and base_priority in ('low','normal','medium') and g.priority=='high')
     stages=result.pop('stages',[])
     for stage in stages:
         db.add(WorkflowStep(workflow_execution_id=workflow.id,step_key=stage['key'],step_type='langgraph',status=stage['status'],attempt_count=1,started_at=datetime.fromisoformat(stage['started_at']),completed_at=datetime.fromisoformat(stage['completed_at'])))
