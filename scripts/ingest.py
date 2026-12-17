@@ -2,6 +2,7 @@
 import asyncio
 import hashlib
 import json
+import os
 from uuid import uuid5, NAMESPACE_URL
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy import select, func, text
@@ -25,6 +26,15 @@ async def ingest(session, datasets, *, versioned=False):
     async with session.begin():
         # Serialize imports and keep replacement eligibility within the same transaction.
         await session.execute(text('SELECT pg_advisory_xact_lock(9050620)'))
+        existing_version=await session.scalar(select(GrievanceCategory.policy_metadata['dataset_version'].astext).where(GrievanceCategory.policy_metadata['dataset_version'].astext.is_not(None)).limit(1))
+        if existing_version:
+            # Never overlay bundled data on a versioned evaluation pack, including through the account seed.
+            if existing_version!=version:
+                raise RuntimeError('Different evaluation pack already imported; use a fresh isolated database')
+            from scripts.verify_import import compare
+            if await compare(session,datasets,versioned=True):
+                raise RuntimeError('Imported evaluation pack does not match its manifest')
+            return
         if versioned:
             from backend.app.core.config import settings
             from scripts.isolated_target import require_isolated_target
@@ -66,7 +76,7 @@ async def main():
     try:
         async with AsyncSessionFactory() as session:
             datasets=load_all_datasets(args.source_dir)
-            await ingest(session,datasets,versioned=bool(args.source_dir or __import__('os').getenv('JANSAHAYAK_EVALUATION_DATA_DIR')))
+            await ingest(session,datasets,versioned=bool(args.source_dir or os.getenv('JANSAHAYAK_EVALUATION_DATA_DIR')))
             from scripts.data_validation.manifest import manifest
             print(json.dumps(manifest(datasets),indent=2))
     finally:
