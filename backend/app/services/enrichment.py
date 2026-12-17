@@ -48,12 +48,15 @@ async def enrich(db,event):
     g,c,d=await context(db,event.aggregate_id)
     if g.status not in ('submitted','enrichment_pending'):
         return
+    extra=g.extra_data if isinstance(g.extra_data,dict) else {}
+    if extra.get('jurisdiction_transferred'):
+        if event.event_type!='jurisdiction.transferred' or (event.payload or {}).get('version')!=g.version:return
     p=await active_policy(db,c.id)
     if g.status=='submitted':
         move(db,g,'enrichment_pending',p)
     now=datetime.now(timezone.utc)
     workflow=WorkflowExecution(id=uuid4(),workflow_type='intake_advisory',subject_type='grievance',
-        subject_id=g.id,status='running',correlation_id=str(event.id),started_at=now)
+        subject_id=g.id,status='running',correlation_id=str(event.id),started_at=now,created_at=now)
     db.add(workflow)
     await db.flush()
     independently_protected=protected_description(g.description)

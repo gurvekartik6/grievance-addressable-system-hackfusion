@@ -450,6 +450,7 @@ export const civicAccessCatalog:Record<string,[string,string,string,string]> = {
   "સામુદાયિક ઘટના ઉપલબ્ધ નથી",
   "సామూహిక ఘటన అందుబాటులో లేదు"
  ],
+ "jurisdiction review requested": ["अधिकार क्षेत्र समीक्षा का अनुरोध","कार्यक्षेत्र पुनरावलोकन विनंती","અધિકારક્ષેત્ર સમીક્ષા વિનંતી","అధికార పరిధి సమీక్ష అభ్యర్థన"],
  "jurisdiction transferred": [
   "अधिकार क्षेत्र हस्तांतरित",
   "कार्यक्षेत्र हस्तांतरित",

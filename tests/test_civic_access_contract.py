@@ -104,3 +104,10 @@ def test_jurisdiction_preserves_reference_deadline_and_requires_second_reviewer(
                     assert route.department_id==d2
         finally:await dispose_database_engine()
     asyncio.run(run())
+
+
+def test_malformed_imported_policy_fails_closed():
+    from backend.app.services.civic_access import category_ordinary
+    for value in ({'record':None},{'record':[]},['unexpected'],{'record':{'sensitive':'FALSE'}}):
+        assert not category_ordinary(SimpleNamespace(sensitive=False,identity_hiding=False,policy_metadata=value))
+    assert category_ordinary(SimpleNamespace(sensitive=False,identity_hiding=False,policy_metadata={}))

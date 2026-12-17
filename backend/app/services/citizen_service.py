@@ -127,7 +127,11 @@ class CitizenService:
             category = await self.db.scalar(select(GrievanceCategory).where(GrievanceCategory.id==category_id).with_for_update(read=True).execution_options(populate_existing=True))
             if category is None or category.responsible_department_id is None:
                 raise HTTPException(422,'Category routing unavailable')
-            if external and (category.sensitive or category.identity_hiding or protected_description(fields['description'])):
+            metadata=category.policy_metadata
+            record=metadata.get('record') if isinstance(metadata,dict) else None
+            imported_protection=bool((metadata is not None and not isinstance(metadata,dict)) or (isinstance(metadata,dict) and 'record' in metadata and (not isinstance(record,dict) or record.get('sensitive')!='FALSE' or record.get('identity_hiding')!='FALSE')))
+            protected=bool(category.sensitive or category.identity_hiding or imported_protection or protected_description(fields['description']))
+            if external and protected:
                 raise HTTPException(409,'Continue securely in the portal')
             department = await self.db.scalar(select(Department).where(Department.id==category.responsible_department_id).with_for_update(read=True).execution_options(populate_existing=True))
             if department is None or not department.is_active:
@@ -140,7 +144,7 @@ class CitizenService:
             from backend.app.agents.local_intelligence import master_priority
             from backend.app.agents.intake_hints import review_priority
             base_priority=master_priority(category,fields['description'])
-            priority=review_priority(base_priority,fields['description'],protected=bool(category.sensitive or category.identity_hiding or protected_description(fields['description'])))
+            priority=review_priority(base_priority,fields['description'],protected=protected)
             from backend.app.agents.locality_catalog import locality_display
             normalized_locality=locality_display(fields['locality_reference'])
             if not normalized_locality or len(normalized_locality)>100:
@@ -148,7 +152,7 @@ class CitizenService:
             g = Grievance(priority=priority,id=uuid4(),public_reference=uuid4().hex,citizen_id=citizen.id,category_id=category.id,
                 title=fields['description'][:240],description=fields['description'],language=row.language,
                 locality_code=normalized_locality,status='submitted',submitted_at=now,due_at=due,
-                is_sensitive=bool(category.sensitive or protected_description(fields['description'])),identity_hidden=bool(category.identity_hiding or protected_description(fields['description'])),version=1)
+                is_sensitive=bool(category.sensitive or imported_protection or protected_description(fields['description'])),identity_hidden=bool(category.identity_hiding or imported_protection or protected_description(fields['description'])),version=1)
             self.db.add(g)
             await self.db.flush()
             self.db.add_all([

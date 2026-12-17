@@ -2,6 +2,7 @@
 from backend.app.services.enrichment import enrich
 from backend.app.services.demo_agents import auto_assign, simulate_delivery
 from backend.app.services.event_notifications import notify
+from backend.app.services.community_incidents import dispatch_update
 from fastapi import HTTPException
 
 async def optional_dispatch(db,event,action,stage):
@@ -71,6 +72,7 @@ HANDLERS = {
     'execution.order_updated': order_progress,
     'grievance.submitted': enrich_and_notify,
     'jurisdiction.transferred': enrich_and_notify,
+    'community.update': dispatch_update,
     'review.decision_recorded': approved_dispatch,
     'communication.simulate': simulate_delivery,
     'execution.assignment_acknowledged': acknowledged_dispatch,

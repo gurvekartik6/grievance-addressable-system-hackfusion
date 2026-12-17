@@ -7,7 +7,7 @@ from datetime import datetime,timezone,timedelta
 from hashlib import sha256
 from uuid import UUID,uuid4
 from fastapi import HTTPException
-from sqlalchemy import select,func,or_,text
+from sqlalchemy import select,func,or_,text,cast,String
 from backend.app.models.registry import (User,Citizen,UserRole,RolePermission,Permission,IdempotencyRecord,
     Grievance,GrievanceCategory,Department,GrievanceDepartment,Assignment,WorkOrder,HumanReview,
     GrievanceRelation,WorkflowExecution,SLARecord,AuditLog,Notification,EvidenceRecord,OutboxEvent,GrievanceStatusHistory)
@@ -15,7 +15,6 @@ from backend.app.services.worker_isolation import case_filter,staff_filter
 from backend.app.services.field_access import field_only,require_assigned
 from backend.app.services.governance import context,active_policy
 from backend.app.services.citizen_service import CitizenService
-from backend.app.schemas.citizen import DraftCreate
 from backend.app.agents.assistance import protected_description,rank_imported_categories
 from backend.app.services.photo_evidence import sanitize_photo
 from backend.app.core.rate_limits import take_quota
@@ -30,10 +29,16 @@ def helper(actor):
     if not actor.user_id or not actor.allows('intelligence:admin') or field_only(actor):fail(403,'Permission denied')
 def reviewer(actor,department):
     if not actor.user_id or field_only(actor) or not actor.allows('review:decide',department):fail(403,'Permission denied')
+def category_ordinary(c):
+    metadata=c.policy_metadata
+    if metadata is not None and not isinstance(metadata,dict):return False
+    if isinstance(metadata,dict) and 'record' in metadata:
+        record=metadata['record']
+        if not isinstance(record,dict) or record.get('sensitive')!='FALSE' or record.get('identity_hiding')!='FALSE':return False
+    return not (c.sensitive or c.identity_hiding)
+
 def ordinary(g,c):
-    record=(c.policy_metadata or {}).get('record') if isinstance(c.policy_metadata,dict) else None
-    if isinstance(record,dict) and (record.get('sensitive')!='FALSE' or record.get('identity_hiding')!='FALSE'):return False
-    return not (g.is_sensitive or g.identity_hidden or c.sensitive or c.identity_hiding or protected_description(g.description))
+    return category_ordinary(c) and not (g.is_sensitive or g.identity_hidden or protected_description(g.description))
 def audit(db,actor,action,kind,uid,before=None,after=None):
     db.add(AuditLog(actor_user_id=actor.user_id,actor_type='user',action=action,subject_type=kind,subject_id=uid,before_snapshot=before or {},after_snapshot=after or {}))
 async def serialize(db,key):
@@ -76,8 +81,8 @@ async def assisted_create(db,actor,code,data):
         if protected_description(data.draft_fields.description):fail(422,'Continue securely in the portal')
         category=await db.scalar(select(GrievanceCategory).where(GrievanceCategory.id==data.draft_fields.category_candidate).with_for_update(read=True)) if data.draft_fields.category_candidate else None
         if not category or category.sensitive or category.identity_hiding or not category.responsible_department_id:fail(422,'Continue securely in the portal')
-        record_policy=(category.policy_metadata or {}).get('record') if isinstance(category.policy_metadata,dict) else None
-        if isinstance(record_policy,dict) and (record_policy.get('sensitive')!='FALSE' or record_policy.get('identity_hiding')!='FALSE'):fail(422,'Continue securely in the portal')
+        if not category_ordinary(category):fail(422,'Continue securely in the portal')
+        if category.sla_days is None:fail(409,'SLA configuration unavailable')
         dept=await db.scalar(select(Department).where(Department.id==category.responsible_department_id).with_for_update(read=True))
         if not dept or not dept.is_active:fail(409,'Department unavailable')
         draft=await CitizenService(db,uid).create_draft(data,transaction=False)
@@ -124,9 +129,9 @@ async def add_evidence(db,gid,actor,data):
         if photo:
             encoded,digest=photo
             q=select(EvidenceRecord).where(EvidenceRecord.subject_type=='grievance',EvidenceRecord.subject_id==gid,EvidenceRecord.evidence_type=='citizen_photo',EvidenceRecord.source_type=='CITIZEN_UPLOAD')
-            existing=await db.scalar(q.where(EvidenceRecord.content_hash==digest).limit(1))
+            existing=await db.scalar(q.with_only_columns(EvidenceRecord.id).where(EvidenceRecord.content_hash==digest).limit(1))
             if not existing:
-                count=await db.scalar(select(func.count()).select_from(q.subquery()))
+                count=await db.scalar(select(func.count()).select_from(q.with_only_columns(EvidenceRecord.id).subquery()))
                 if count>=3:fail(409,'Citizen photo limit reached')
                 db.add(EvidenceRecord(subject_type='grievance',subject_id=gid,evidence_type='citizen_photo',source_type='CITIZEN_UPLOAD',content_hash=digest,summary='Citizen-reported public infrastructure photo; unverified.',provenance={'image_base64':encoded},verification_status='unverified'))
                 changed=True
@@ -145,11 +150,12 @@ async def evidence_view(db,gid,actor,photo_id=None):
             except (ValueError,TypeError):valid=False
             if not valid:fail(404)
             return {'image_base64':encoded}
-        rows=(await db.scalars(q.order_by(EvidenceRecord.created_at,EvidenceRecord.id).limit(3))).all()
+        # Metadata reads must not fetch the potentially large photo JSON bodies.
+        rows=(await db.scalars(q.with_only_columns(EvidenceRecord.id).order_by(EvidenceRecord.created_at,EvidenceRecord.id).limit(3))).all()
         location=(g.location_data or {}).get('citizen_evidence') if isinstance(g.location_data,dict) else None
         if not isinstance(location,dict):location=None
         else:location={k:location[k] for k in ('latitude','longitude','landmark','precision','source') if k in location}
-        return {'location':location,'photos':[{'id':str(x.id),'verification':'unverified'} for x in rows],'can_edit':own and g.status not in ('closed','resolved','disputed','resolution_proposed'),'checklist':{'landmark':bool(location and location.get('landmark')),'approximate_location':bool(location and location.get('latitude') is not None),'photo':bool(rows)}}
+        return {'location':location,'photos':[{'id':str(x),'verification':'unverified'} for x in rows],'can_edit':own and g.status not in ('closed','resolved','disputed','resolution_proposed'),'checklist':{'landmark':bool(location and location.get('landmark')),'approximate_location':bool(location and location.get('latitude') is not None),'photo':bool(rows)}}
 
 async def transferable(db,g,c,d):
     current=await db.scalar(select(GrievanceCategory).where(GrievanceCategory.id==c.id).with_for_update(read=True).execution_options(populate_existing=True))
@@ -166,6 +172,7 @@ async def transferable(db,g,c,d):
 
 async def targets(db,g,c,d):
     rows=(await db.execute(select(GrievanceCategory,Department.name).join(Department,Department.id==GrievanceCategory.responsible_department_id).where(Department.is_active.is_(True),Department.id!=d,GrievanceCategory.sensitive.is_(False),GrievanceCategory.identity_hiding.is_(False),GrievanceCategory.sla_days.is_not(None)).order_by(GrievanceCategory.code).limit(500))).all()
+    rows=[(cat,name) for cat,name in rows if category_ordinary(cat)]
     ranked=rank_imported_categories(g.description,{str(cat.id):cat for cat,_ in rows})
     return [{'id':str(cat.id),'name':cat.name,'department':name,'recommended':str(cat.id) in ranked} for cat,name in rows]
 
@@ -189,13 +196,15 @@ async def request_transfer(db,gid,actor,data):
         existing=await db.scalar(select(IdempotencyRecord).where(IdempotencyRecord.scope==TRANSFER,IdempotencyRecord.resource_id==gid,IdempotencyRecord.status=='pending').with_for_update())
         if existing:
             old=existing.response_snapshot
+            if not isinstance(old,dict):fail()
             if existing.expires_at and existing.expires_at>now() and old.get('version')==g.version:
-                if old.get('target_category')==str(target.id) and old.get('requested_by')==str(actor.user_id):return {'status':'pending','id':str(existing.id)}
+                if old.get('target_category')==str(target.id) and old.get('requested_by')==str(actor.user_id) and old.get('reason')==data.reason:return {'status':'pending','id':str(existing.id)}
                 fail()
             existing.status='expired'
         rid=uuid4()
         db.add(IdempotencyRecord(id=rid,scope=TRANSFER,idempotency_key=str(rid),request_hash=sha256(str(rid).encode()).hexdigest(),resource_type='grievance',resource_id=gid,status='pending',expires_at=now()+timedelta(days=2),response_snapshot={'version':g.version,'source_category':str(c.id),'source_department':str(d),'target_category':str(target.id),'target_department':str(dep.id),'requested_by':str(actor.user_id),'reason':data.reason}))
         audit(db,actor,'jurisdiction.requested','grievance',gid,after={'transfer_id':str(rid),'target_category':str(target.id)})
+        await notify_receiving_reviewers(db,dep.id,actor.user_id)
         return {'status':'pending','id':str(rid)}
 
 def scoped(actor,department):
@@ -204,7 +213,7 @@ def scoped(actor,department):
 
 async def transfer_list(db,actor,offset):
     if not actor.user_id or field_only(actor) or not any(code=='review:decide' for code,_ in actor.grants):fail(403)
-    q=select(IdempotencyRecord,Grievance).join(Grievance,IdempotencyRecord.resource_id==Grievance.id).where(case_filter(),IdempotencyRecord.scope==TRANSFER,IdempotencyRecord.status=='pending',IdempotencyRecord.expires_at>now())
+    q=select(IdempotencyRecord,Grievance).join(Grievance,IdempotencyRecord.resource_id==Grievance.id).where(case_filter(),IdempotencyRecord.scope==TRANSFER,IdempotencyRecord.status=='pending',IdempotencyRecord.expires_at>now(),Grievance.status=='triage',IdempotencyRecord.response_snapshot['version'].astext==cast(Grievance.version,String),IdempotencyRecord.response_snapshot['source_category'].astext==cast(Grievance.category_id,String))
     if not actor.allows('review:decide'):
         scopes=[str(d) for cap,d in actor.grants if cap=='review:decide' and d]
         q=q.where(or_(IdempotencyRecord.response_snapshot['source_department'].astext.in_(scopes),IdempotencyRecord.response_snapshot['target_department'].astext.in_(scopes)))
@@ -215,13 +224,17 @@ async def transfer_list(db,actor,offset):
         if not c or not isinstance(v,dict) or not ordinary(g,c) or str(c.id)!=v.get('source_category') or g.version!=v.get('version') or g.status!='triage':continue
         source=scoped(actor,v.get('source_department'));target=scoped(actor,v.get('target_department'))
         if not (source or target):continue
-        dest=await db.get(GrievanceCategory,UUID(v['target_category']))
-        dep=await db.get(Department,UUID(v['target_department']))
-        if not dest or not dep or not dep.is_active or dest.responsible_department_id!=dep.id or dest.sensitive or dest.identity_hiding:continue
+        if str(c.responsible_department_id)!=v.get('source_department'):continue
+        try:target_id,dept_id=UUID(v['target_category']),UUID(v['target_department'])
+        except (KeyError,ValueError,TypeError,AttributeError):continue
+        dest=await db.get(GrievanceCategory,target_id)
+        dep=await db.get(Department,dept_id)
+        if not dest or not dep or not dep.is_active or dest.responsible_department_id!=dep.id or not category_ordinary(dest):continue
         result.append({'id':str(row.id),'source_category':c.name,'target_category':dest.name,'target_department':dep.name,'reason':v['reason'],'reference':g.public_reference if source else None,'can_decide':target and v['requested_by']!=str(actor.user_id),'can_cancel':source and v['requested_by']==str(actor.user_id),'due_at':g.due_at})
     return result
 
 async def decide_transfer(db,rid,actor,decision):
+    if not actor.user_id or field_only(actor) or not any(code=='review:decide' for code,_ in actor.grants):fail(403)
     await take_quota(str(actor.user_id),'jurisdiction_decide',10)
     async with db.begin():
         row=await db.scalar(select(IdempotencyRecord).where(IdempotencyRecord.scope==TRANSFER,IdempotencyRecord.id==rid))
@@ -254,8 +267,11 @@ async def decide_transfer(db,rid,actor,decision):
         old_category=str(c.id);g.category_id=target.id;route.department_id=dep.id;route.confirmation_status='suggested'
         g.due_at=new_due;sla.target_at=new_due;sla.policy_version_id=policy.id
         if sla.warning_at is not None:sla.warning_at=min(sla.warning_at,new_due)
-        snap=dict(sla.calculation_snapshot) if isinstance(sla.calculation_snapshot,dict) else {};snap.pop('predictive_advisory',None);snap.update({'jurisdiction_transfer':True,'target_sla_days':target.sla_days,'deadline_not_extended':True});sla.calculation_snapshot=snap
-        g.priority=review_priority(master_priority(target,g.description),g.description,protected=False)
+        snap=dict(sla.calculation_snapshot) if isinstance(sla.calculation_snapshot,dict) else {};snap.pop('predictive_advisory',None);snap.pop('predictive_checked_at',None);snap.update({'jurisdiction_transfer':True,'target_sla_days':target.sla_days,'deadline_not_extended':True});sla.calculation_snapshot=snap
+        priority=review_priority(master_priority(target,g.description),g.description,protected=False)
+        levels={'low':0,'normal':1,'medium':2,'high':3,'critical':4}
+        # Routing correction must not silently lower existing urgency.
+        if levels.get(priority,0)>levels.get(g.priority,1):g.priority=priority
         sla.calculation_snapshot={**sla.calculation_snapshot,'base_priority':master_priority(target,g.description),'reported_impact_review_priority':g.priority}
         extra=g.extra_data if isinstance(g.extra_data,dict) else {}
         g.extra_data={**extra,'jurisdiction_transferred':True,'jurisdiction_transfer_at':now().isoformat()};g.status='submitted';g.version+=1
@@ -271,4 +287,15 @@ async def decide_transfer(db,rid,actor,decision):
 async def helpdesk_categories(db,actor,offset):
     helper(actor)
     rows=(await db.execute(select(GrievanceCategory,Department.name).join(Department,Department.id==GrievanceCategory.responsible_department_id).where(Department.is_active.is_(True),GrievanceCategory.sensitive.is_(False),GrievanceCategory.identity_hiding.is_(False),GrievanceCategory.sla_days.is_not(None)).order_by(GrievanceCategory.code,GrievanceCategory.id).offset(offset).limit(100))).all()
-    return [{'id':str(c.id),'name':c.name,'department':d} for c,d in rows]
+    return [{'id':str(c.id),'name':c.name,'department':d} for c,d in rows if category_ordinary(c)]
+
+async def notify_receiving_reviewers(db,department,requester):
+    """Generic in-app notification; never disclose case data before acceptance."""
+    from sqlalchemy.orm import aliased
+    ur=aliased(UserRole);rp=aliased(RolePermission);permission=aliased(Permission)
+    field_role=select(ur.id).join(rp,rp.role_id==ur.role_id).join(permission,permission.id==rp.permission_id).where(ur.user_id==User.id,permission.code=='field:assigned_only').correlate(User).exists()
+    users=(await db.scalars(select(User.id).join(UserRole,UserRole.user_id==User.id).join(RolePermission,RolePermission.role_id==UserRole.role_id).join(Permission,Permission.id==RolePermission.permission_id).where(
+        User.id!=requester,User.is_active.is_(True),User.is_service_account.is_(False),staff_filter(User.id),Permission.code=='review:decide',
+        or_(UserRole.scope_department_id.is_(None),UserRole.scope_department_id==department),~field_role).distinct().order_by(User.id).limit(200))).all()
+    for uid in users:
+        db.add(Notification(recipient_user_id=uid,channel='in_app',template_key='jurisdiction.review_requested',status='pending',payload={}))

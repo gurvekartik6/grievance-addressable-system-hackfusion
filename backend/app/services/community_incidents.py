@@ -1,9 +1,9 @@
 """Explicitly approved public summaries; no personal or case identifiers leave this service."""
 from uuid import UUID,uuid4,uuid5,NAMESPACE_URL
-from datetime import timedelta
+from datetime import datetime,timezone,timedelta
 from sqlalchemy import select,func
 from sqlalchemy.dialects.postgresql import insert
-from backend.app.models.registry import (Grievance,GrievanceCategory,GrievanceRelation,Department,IdempotencyRecord,Notification,User,Citizen)
+from backend.app.models.registry import (Grievance,GrievanceCategory,GrievanceRelation,Department,IdempotencyRecord,Notification,User,Citizen,OutboxEvent,GrievanceDepartment)
 from backend.app.services.incident_coordination import eligible,compatible,OPEN_STATES,MAX_MEMBERS
 from backend.app.services.worker_isolation import case_filter,staff_filter
 from backend.app.services.governance import context
@@ -16,6 +16,7 @@ from backend.app.agents.active_history import history_rows
 PUBLIC='civic:community_incident'
 SUB='civic:community_subscription:'
 MAX_SUBSCRIBERS=200
+UPDATE_EVENTS=frozenset({'execution.order_created','execution.order_updated','execution.started','lifecycle.resolved','lifecycle.closed','lifecycle.reopened','jurisdiction.transferred'})
 
 async def group(db,root,c):
     if not eligible(root,c) or root.status not in OPEN_STATES or not root.citizen_id:return False
@@ -23,10 +24,19 @@ async def group(db,root,c):
         case_filter(),GrievanceRelation.target_grievance_id==root.id,GrievanceRelation.relation_type=='related_incident',
         GrievanceRelation.confirmation_status=='confirmed',Grievance.category_id==root.category_id).limit(MAX_MEMBERS))).all()
     # At least three different citizen records; multiple complaints by one person are insufficient.
-    ids={root.citizen_id,*[g.citizen_id for g in rows if g.citizen_id and compatible(g,root,c)]}
+    ids_by_case={root.id:root.citizen_id,**{g.id:g.citizen_id for g in rows if g.citizen_id and compatible(g,root,c)}}
+    routed=set((await db.scalars(select(GrievanceDepartment.grievance_id).where(GrievanceDepartment.grievance_id.in_(ids_by_case),GrievanceDepartment.department_id==c.responsible_department_id,GrievanceDepartment.involvement_type=='primary'))).all())
+    if root.id not in routed:return False
+    ids={uid for gid,uid in ids_by_case.items() if gid in routed}
     if len(ids)<3:return False
     users=(await db.scalars(select(Citizen.user_id).join(User,User.id==Citizen.user_id).where(Citizen.id.in_(ids),User.is_active.is_(True),User.is_service_account.is_(False),staff_filter(User.id)))).all()
-    return len(set(users))>=3
+    distinct=set(users)
+    if len(distinct)<3:return False
+    count=0
+    for uid in distinct:
+        if await active_citizen(db,uid):count+=1
+        if count>=3:return True
+    return False
 
 async def projection(db,row):
     if row.status!='published' or not row.resource_id or not row.expires_at or row.expires_at<=now():return None
@@ -75,6 +85,7 @@ async def publish(db,gid,actor,enabled):
 
 async def listing(db,actor,offset):
     citizen(actor)
+    if not await active_citizen(db,actor.user_id):fail(403)
     rows=(await db.scalars(select(IdempotencyRecord).where(IdempotencyRecord.scope==PUBLIC,IdempotencyRecord.status=='published',IdempotencyRecord.expires_at>now()).order_by(IdempotencyRecord.created_at.desc(),IdempotencyRecord.id).offset(offset).limit(30))).all()
     result=[]
     for row in rows:
@@ -91,6 +102,7 @@ async def listing(db,actor,offset):
 async def subscribe(db,pid,actor,enabled,affected):
     citizen(actor);await take_quota(str(actor.user_id),'community_subscription',15)
     async with db.begin():
+        if not await active_citizen(db,actor.user_id):fail(403)
         await serialize(db,'community-subscriber:'+str(actor.user_id))
         row=await db.scalar(select(IdempotencyRecord).where(IdempotencyRecord.scope==PUBLIC,IdempotencyRecord.id==pid).with_for_update())
         scope=SUB+str(pid)
@@ -103,13 +115,19 @@ async def subscribe(db,pid,actor,enabled,affected):
             count=await db.scalar(select(func.count()).select_from(IdempotencyRecord).where(IdempotencyRecord.scope==scope,IdempotencyRecord.status=='subscribed'))
             own=await db.scalar(select(func.count()).select_from(IdempotencyRecord).where(IdempotencyRecord.scope.like(SUB+'%'),IdempotencyRecord.resource_id==actor.user_id,IdempotencyRecord.status=='subscribed'))
             if count>=MAX_SUBSCRIBERS or own>=30:fail(409,'Subscription limit reached')
-        if sub:sub.status='subscribed';sub.response_snapshot={'affected':affected}
-        else:db.add(IdempotencyRecord(scope=scope,idempotency_key=str(actor.user_id),resource_type='user',resource_id=actor.user_id,request_hash=sha256(str(pid).encode()).hexdigest(),status='subscribed',response_snapshot={'affected':affected}))
+        previous=sub.response_snapshot if sub and isinstance(sub.response_snapshot,dict) else {}
+        since=previous.get('subscribed_at') if sub and sub.status=='subscribed' else None
+        snapshot={'affected':affected,'subscribed_at':since or now().isoformat()}
+        if sub:sub.status='subscribed';sub.response_snapshot=snapshot
+        else:db.add(IdempotencyRecord(scope=scope,idempotency_key=str(actor.user_id),resource_type='user',resource_id=actor.user_id,request_hash=sha256(str(pid).encode()).hexdigest(),status='subscribed',response_snapshot=snapshot))
         return {'status':'subscribed'}
 
 async def notify_subscribers(db,event):
     # Only real recorded events, no external deliveries. Recheck eligibility before fan-out.
-    if event.event_type not in ('execution.order_created','execution.order_updated','execution.started','lifecycle.resolved','lifecycle.closed','lifecycle.reopened','jurisdiction.transferred'):return
+    if event.event_type not in UPDATE_EVENTS:return
+    # Root before publication, consistent with publish/transfer lock order.
+    root=await db.scalar(select(Grievance.id).where(Grievance.id==event.aggregate_id,case_filter()).with_for_update())
+    if not root:return
     row=await db.scalar(select(IdempotencyRecord).where(IdempotencyRecord.scope==PUBLIC,IdempotencyRecord.resource_id==event.aggregate_id,IdempotencyRecord.status=='published').with_for_update())
     if not row:return
     visible=await projection(db,row)
@@ -120,6 +138,10 @@ async def notify_subscribers(db,event):
     subscribers=(await db.scalars(select(IdempotencyRecord).where(IdempotencyRecord.scope==scope,IdempotencyRecord.status=='subscribed',IdempotencyRecord.created_at<=event.created_at).limit(MAX_SUBSCRIBERS))).all()
     for sub in subscribers:
         if not sub.resource_id or not await active_citizen(db,sub.resource_id):continue
+        data=sub.response_snapshot if isinstance(sub.response_snapshot,dict) else {}
+        try:since=datetime.fromisoformat(data['subscribed_at']) if data.get('subscribed_at') else sub.created_at
+        except (ValueError,TypeError):continue
+        if not since or since.tzinfo is None or not event.created_at or event.created_at<since:continue
         nid=uuid5(NAMESPACE_URL,f'community:{event.id}:{sub.resource_id}')
         await db.execute(insert(Notification).values(id=nid,recipient_user_id=sub.resource_id,channel='in_app',template_key='community.incident_updated' if visible else 'community.incident_unavailable',status='pending',payload={}).on_conflict_do_nothing(index_elements=['id']))
 
@@ -136,3 +158,19 @@ async def publication_status(db,gid,actor):
         total=await db.scalar(query)
         affected=await db.scalar(query.where(IdempotencyRecord.response_snapshot['affected'].astext=='true'))
         return {'status':'published' if visible else 'withdrawn' if row.status=='withdrawn' else 'unavailable','eligible':allowed,'subscribers':int(total or 0),'affected':int(affected or 0)}
+
+async def enqueue_update(db,event):
+    if event.event_type not in UPDATE_EVENTS:return
+    exists=await db.scalar(select(IdempotencyRecord.id).where(IdempotencyRecord.scope==PUBLIC,IdempotencyRecord.resource_id==event.aggregate_id,IdempotencyRecord.status=='published').limit(1))
+    if not exists:return
+    uid=uuid5(NAMESPACE_URL,'community-update:'+str(event.id))
+    await db.execute(insert(OutboxEvent).values(id=uid,aggregate_type='grievance',aggregate_id=event.aggregate_id,event_type='community.update',payload={'source_event_id':str(event.id)},status='pending').on_conflict_do_nothing(index_elements=['id']))
+
+async def dispatch_update(db,event):
+    data=event.payload if isinstance(event.payload,dict) else {}
+    try:source_id=UUID(data['source_event_id'])
+    except (KeyError,ValueError,TypeError,AttributeError):raise ValueError('Invalid community event') from None
+    source=await db.get(OutboxEvent,source_id)
+    if not source or source.aggregate_type!='grievance' or source.aggregate_id!=event.aggregate_id or source.event_type not in UPDATE_EVENTS or source.status!='published':
+        raise ValueError('Invalid community event')
+    await notify_subscribers(db,source)

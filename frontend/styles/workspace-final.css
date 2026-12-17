@@ -107,3 +107,11 @@ html[data-low-data=true] :is(.civic-illustration,.hero-illustration,.public-illu
 .civic-access-panel .civic-access-check{display:flex;align-items:flex-start;gap:.5rem}
 .civic-access-panel .civic-access-check input{width:1rem;flex:none;margin:.25rem 0 0}
 @media(max-width:480px){.civic-access-panel .civic-access-coords{grid-template-columns:minmax(0,1fr)}.civic-access-panel article{padding:.65rem}.civic-access-panel .civic-access-row>button{flex:1 1 100%}}
+
+/* Final source-review: native form controls may have intrinsic widths beyond a narrow panel. */
+.civic-access-panel :is(form,fieldset,label,select,input,textarea,article,code){min-width:0;max-width:100%;box-sizing:border-box}
+.civic-access-panel :is(select,input:not([type=checkbox]),textarea){width:100%}
+.civic-access-panel fieldset{border:0;margin:0;padding:0}
+.civic-access-panel :is(button,a,input,select,textarea):focus-visible{outline:2px solid var(--service-brand);outline-offset:3px}
+.civic-access-panel .civic-access-check{line-height:1.5}
+@media(max-width:480px){.civic-access-panel .civic-access-row>*{flex:1 1 100%}.civic-access-panel code{font-size:.9rem}.civic-access-panel select{width:100%}}

@@ -25,15 +25,20 @@ export default function CitizenConversation({token,lang,categories,profileName,l
  const [advisory,AdvisoryState]=useState<Advisory|null>(null),[assistanceUnavailable,AssistanceUnavailable]=useState(false);
  const {online,lowData}=usePwa();
  const pending=useRef(false),mounted=useRef(true),latestToken=useRef(token);latestToken.current=token;
- const [localOnly,Local]=useState(false),[submissionUnknown,Unknown]=useState(false),[retryAllowed,RetryAllowed]=useState(false);
+ const [localOnly,Local]=useState(false),[submissionUnknown,Unknown]=useState(false),[retryAllowed,RetryAllowed]=useState(false),[recoverAllowed,RecoverAllowed]=useState(false);
  const localRef=useRef(false),savedRef=useRef<Draft|null>(null),creation=useRef<{key:string;body:CreateBody;fields:Fields}|null>(null),patch=useRef<{id:string;version:number;fields:Fields}|null>(null),confirmation=useRef<ConfirmAttempt|null>(null);
  function markLocal(value:boolean){localRef.current=value;if(mounted.current)Local(value)}
  function setSaved(value:Draft|null){savedRef.current=value;if(mounted.current)Saved(value)}
- function setUnknown(value:boolean){Unknown(value);RetryAllowed(false)}
+ function setUnknown(value:boolean){Unknown(value);RetryAllowed(false);RecoverAllowed(false)}
  useEffect(()=>{const lost=()=>markLocal(true);if(!navigator.onLine)lost();window.addEventListener('offline',lost);return()=>window.removeEventListener('offline',lost)},[]);
  useEffect(()=>{if(stage==='done'||(!answer.trim()&&!localOnly&&!submissionUnknown))return;const protect=(event:BeforeUnloadEvent)=>{event.preventDefault();event.returnValue=''};window.addEventListener('beforeunload',protect);return()=>window.removeEventListener('beforeunload',protect)},[answer,stage,localOnly,submissionUnknown]);
  function requireOnline(){if(!mounted.current||!navigator.onLine)throw new Error('Network unavailable. Check your connection and try again.')}
- async function server<T>(path:string,method='GET',body?:unknown,key?:string,timeout?:number){requireOnline();return request<T>(latestToken.current,path,method,body,key,timeout)}
+ const failedToken=useRef(token);
+ async function server<T>(path:string,method='GET',body?:unknown,key?:string,timeout?:number){
+  requireOnline();const used=latestToken.current;failedToken.current=used;
+  try{return await request<T>(used,path,method,body,key,timeout)}
+  catch(e){if(e instanceof ApiError&&e.status===401&&method==='GET'&&mounted.current&&used!==latestToken.current){failedToken.current=latestToken.current;return await request<T>(latestToken.current,path,method,body,key,timeout)}throw e}
+ }
  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false}},[]);
  const answerRef=useRef<HTMLInputElement|HTMLTextAreaElement|null>(null);
  const historyRef=useRef<HTMLDivElement|null>(null);
@@ -50,7 +55,7 @@ export default function CitizenConversation({token,lang,categories,profileName,l
  const suggestion=candidates.find(c=>c.id===fields.category_candidate);
  async function run(fn:()=>Promise<void>){
   if(pending.current)return;pending.current=true;Busy(true);Message('');
-  try{await fn()}catch(e){if(!mounted.current)return;if(e instanceof ApiError&&e.status===401&&latestToken.current===token)logout();if(uncertain(e))markLocal(true);Message(errorMessage(e))}finally{pending.current=false;if(mounted.current)Busy(false)}
+  try{await fn()}catch(e){if(!mounted.current)return;if(e instanceof ApiError&&e.status===401&&latestToken.current===failedToken.current)logout();if(uncertain(e))markLocal(true);Message(errorMessage(e))}finally{pending.current=false;if(mounted.current)Busy(false)}
  }
  // Assistance is read-only. If it is unavailable, manual entry and submission remain possible.
  async function analyze(next:Fields):Promise<Advisory|null>{
@@ -137,6 +142,7 @@ export default function CitizenConversation({token,lang,categories,profileName,l
  }
  async function recover(id:string){
   const draft=await server<Draft>('/citizen/drafts/'+encodeURIComponent(id));
+  if(!mounted.current)return;
   setSaved(draft);creation.current=null;patch.current=null;confirmation.current=null;setUnknown(false);markLocal(false);
   if(finishReceipt(draft))return;
   const next={description:draft.draft_fields.description||'',locality_reference:draft.draft_fields.locality_reference||'',category_candidate:draft.draft_fields.category_candidate||''};
@@ -167,11 +173,16 @@ export default function CitizenConversation({token,lang,categories,profileName,l
  async function checkSubmission(){
   const attempt=confirmation.current;if(!attempt||!navigator.onLine)return;
   await run(async()=>{
+   RetryAllowed(false);RecoverAllowed(false);
    const draft=await server<Draft>('/citizen/drafts/'+encodeURIComponent(attempt.draft.draft_id));
    if(finishReceipt(draft)){setSaved(draft);return}
    if(draft.version===attempt.draft.version&&sameFields(draft.draft_fields,attempt.draft.draft_fields)&&draft.status==='awaiting_citizen_confirmation'){RetryAllowed(true);return}
-   RetryAllowed(false);Message('Review the saved draft before retrying.');
+   RecoverAllowed(['needs_clarification','awaiting_citizen_confirmation'].includes(draft.status));Message('Review the saved draft before retrying.');
   });
+ }
+ async function recoverConflictingDraft(){
+  const attempt=confirmation.current;if(!attempt||!recoverAllowed||!navigator.onLine)return;
+  if(window.confirm(t('Open saved complaint and replace the current form?')))await run(()=>recover(attempt.draft.draft_id));
  }
  async function retrySubmission(){
   const attempt=confirmation.current;if(!attempt||!retryAllowed||!navigator.onLine)return;
@@ -188,7 +199,7 @@ export default function CitizenConversation({token,lang,categories,profileName,l
   <progress aria-label={t('Registration progress')} max={5} value={Math.min(index+1,5)}/>
   <p className="civic-safety-note">{t('Use sample information only. For an emergency, contact local emergency services.')}</p>
   {saved&&stage!=='done'&&!localOnly&&!submissionUnknown&&sameFields(saved.draft_fields,fields)&&<p role="status">{t('Conversation saved')}</p>}
-  {stage!=='done'&&(localOnly||!online||submissionUnknown)&&<section className="pwa-draft-notice" aria-live="polite"><strong>{t(submissionUnknown?'Submission status is uncertain. Check the existing draft before trying again.':!online?'You are offline':'Connection interrupted. Continue preparing your complaint.')}</strong><span>{t('Your answers are kept only in this open tab. Closing, reloading or signing out can lose unsaved answers.')}</span>{!submissionUnknown&&<><span>{t('Local answers are not saved to the server.')}</span><span>{t('No grievance has been submitted yet.')}</span>{!online?<span>{t('Reconnect to review and submit.')}</span>:<button type="button" disabled={busy||!fields.description.trim()} onClick={()=>void syncOnline()}>{t('Save and review online')}</button>}</>}{submissionUnknown&&<><button type="button" disabled={busy||!online} onClick={()=>void checkSubmission()}>{t('Check submission status')}</button>{retryAllowed&&<button type="button" disabled={busy||!online} onClick={()=>void retrySubmission()}>{t('Retry the same confirmed submission')}</button>}</>}</section>}
+  {stage!=='done'&&(localOnly||!online||submissionUnknown)&&<section className="pwa-draft-notice" aria-live="polite"><strong>{t(submissionUnknown?'Submission status is uncertain. Check the existing draft before trying again.':!online?'You are offline':'Connection interrupted. Continue preparing your complaint.')}</strong><span>{t('Your answers are kept only in this open tab. Closing, reloading or signing out can lose unsaved answers.')}</span>{!submissionUnknown&&<><span>{t('Local answers are not saved to the server.')}</span><span>{t('No grievance has been submitted yet.')}</span>{!online?<span>{t('Reconnect to review and submit.')}</span>:<button type="button" disabled={busy||!fields.description.trim()} onClick={()=>void syncOnline()}>{t('Save and review online')}</button>}</>}{submissionUnknown&&<><button type="button" disabled={busy||!online} onClick={()=>void checkSubmission()}>{t('Check submission status')}</button>{retryAllowed&&<button type="button" disabled={busy||!online} onClick={()=>void retrySubmission()}>{t('Retry the same confirmed submission')}</button>}{recoverAllowed&&<button type="button" disabled={busy||!online} onClick={()=>void recoverConflictingDraft()}>{t('Resume draft')}</button>}</>}</section>}
   <div ref={historyRef} className="conversation-messages" role="log" aria-live="polite">
    {index>0&&bubble(questions.issue,fields.description)}
    {index>1&&fields.locality_reference&&bubble(questions.place,fields.locality_reference)}

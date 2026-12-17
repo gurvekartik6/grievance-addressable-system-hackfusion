@@ -156,5 +156,5 @@ def current_intake_query(g):
             if stamp.tzinfo is None:raise ValueError()
         except (KeyError,ValueError,TypeError):
             return query.where(False)
-        query=query.where(WorkflowExecution.created_at>=stamp)
+        query=query.where(WorkflowExecution.started_at>=stamp)
     return query

@@ -23,15 +23,8 @@ async def notify(db,event):
         if not protected_case and (settings.isolated_demo_mode or settings.simulated_channels):
             for channel in ('email','whatsapp','sms'):
                 await enqueue_simulated(db,event,channel,citizen_id=g.citizen_id)
-    from backend.app.services.community_incidents import notify_subscribers
-    try:
-        async with db.begin_nested():
-            await notify_subscribers(db,event)
-            await db.flush()
-    except Exception:
-        # Optional public updates must not prevent the owner's case notification.
-        from backend.app.core.logging import get_logger
-        get_logger(__name__).warning('Community update unavailable')
+    from backend.app.services.community_incidents import enqueue_update
+    await enqueue_update(db,event)
     if not g or not c or not c.responsible_department_id: return
     from backend.app.models.registry import User, UserRole, RolePermission, Permission
     from backend.app.core.auth import Principal

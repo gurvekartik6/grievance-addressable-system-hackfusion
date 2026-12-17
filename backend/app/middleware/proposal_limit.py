@@ -9,8 +9,9 @@ class ProposalLimitMiddleware:
             return await self.app(scope,receive,send)
         path=scope.get('path','')
         photo=path.endswith('/resolution/propose')
+        site=path.endswith('/site-evidence')
         webhook='/webhooks/' in path
-        limit=600000 if photo else 131072 if webhook else 1048576
+        limit=600000 if photo else 220000 if site else 131072 if webhook else 1048576
         async def reject():
             message='Resolution evidence exceeds the upload limit.' if photo else 'Request exceeds the upload limit.'
             await JSONResponse({'code':'REQUEST_TOO_LARGE','message':message,'request_id':scope.get('state',{}).get('request_id'),'details':{}},status_code=413)(scope,receive,send)

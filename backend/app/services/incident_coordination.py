@@ -46,7 +46,7 @@ async def decide_relation(db,gid,rid,actor,decision,expected):
         cases={g.id:g for g in (await db.scalars(select(Grievance).where(case_filter(),Grievance.id.in_(ids)).order_by(Grievance.id).with_for_update())).all()}
         if len(cases)!=2:raise HTTPException(404,'Case unavailable')
         member,root=(cases[x] for x in ids)
-        c=await db.get(GrievanceCategory,root.category_id)
+        c=await db.scalar(select(GrievanceCategory).where(GrievanceCategory.id==root.category_id).with_for_update(read=True).execution_options(populate_existing=True))
         if not c or member.category_id!=c.id or not c.responsible_department_id or not actor.allows('review:decide',c.responsible_department_id):
             raise HTTPException(404,'Case unavailable')
         routes=set((await db.scalars(select(GrievanceDepartment.grievance_id).where(GrievanceDepartment.grievance_id.in_(ids),GrievanceDepartment.department_id==c.responsible_department_id,GrievanceDepartment.involvement_type=='primary'))).all())
