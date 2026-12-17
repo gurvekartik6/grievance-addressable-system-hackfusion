@@ -37,7 +37,7 @@ def matches(password,stored):
     try:
         salt,_=stored.split(':',1)
         return compare_digest(password_hash(password,bytes.fromhex(salt)),stored)
-    except (ValueError,TypeError): return False
+    except (ValueError,TypeError,AttributeError): return False
 
 def credential_key(email): return sha256(email.encode()).hexdigest()
 
@@ -91,7 +91,7 @@ async def authenticate(db,email,password):
         return None
     identity=await db.scalar(select(ExternalIdentity.id).where(ExternalIdentity.user_id==user.id,
         ExternalIdentity.provider==PROVIDER,ExternalIdentity.subject==str(user.id)))
-    return issue(user.id,credential_hash=stored) if identity else None
+    return issue(user.id,credential_hash=stored) if identity and isinstance(stored,str) else None
 
 
 async def renew(db, token):

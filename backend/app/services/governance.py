@@ -71,7 +71,7 @@ async def decide(db, review_id, data, actor):
         return {'decision_id':str(r.id),'status':target,'version':g.version,'audit_correlation_id':correlation}
 
 async def queue(db,actor,review_id=None,offset=0,limit=200):
-    q=select(HumanReview,Grievance,GrievanceCategory).join(Grievance,HumanReview.subject_id==Grievance.id).join(GrievanceCategory,Grievance.category_id==GrievanceCategory.id).where(HumanReview.subject_type=='grievance',HumanReview.review_type=='assignment',HumanReview.status=='pending',Grievance.status=='human_review')
+    q=select(HumanReview,Grievance,GrievanceCategory).join(Grievance,HumanReview.subject_id==Grievance.id).join(GrievanceCategory,Grievance.category_id==GrievanceCategory.id).where(case_filter(),HumanReview.subject_type=='grievance',HumanReview.review_type=='assignment',HumanReview.status=='pending',Grievance.status=='human_review')
     dcol=GrievanceCategory.responsible_department_id
     def scope(cap):
         return True if actor.allows(cap) else dcol.in_([d for code,d in actor.grants if code==cap and d is not None])

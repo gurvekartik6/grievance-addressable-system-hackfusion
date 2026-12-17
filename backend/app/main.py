@@ -39,7 +39,6 @@ async def lifespan(app: FastAPI):
 
     # Reuse the web service for the durable local worker on free-tier hosting.
     import asyncio
-    from contextlib import suppress
     from backend.app.infrastructure.database.session import AsyncSessionFactory
     worker = None
     diagnostic = None
@@ -63,25 +62,18 @@ async def lifespan(app: FastAPI):
     try:
         yield
     finally:
-        if directory_sync is not None:
-            directory_sync.cancel()
-            with suppress(asyncio.CancelledError):
-                await directory_sync
-        if diagnostic is not None:
-            diagnostic.cancel()
-            with suppress(asyncio.CancelledError):
-                await diagnostic
-        if worker is not None:
-            worker.cancel()
-            with suppress(asyncio.CancelledError):
-                await worker
-
-    logger.info("Shutting down application resources")
-
-    await dispose_database_engine()
-
-    logger.info("Application shutdown completed")
-
+        # Each background task is stopped independently, even if another has failed.
+        for task in (directory_sync, diagnostic, worker):
+            if task is None: continue
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
+            except Exception as exc:
+                logger.warning('Background task stopped: %s',type(exc).__name__)
+        await dispose_database_engine()
+        logger.info('Application shutdown completed')
 
 # --------------------------------------------------
 # FastAPI Application

@@ -94,7 +94,7 @@ async def operate(db, gid, data, actor, action):
             if action == "approve":
                 if r.resolved_by_user_id==actor.user_id:
                     raise HTTPException(403,"Independent reviewer required")
-                if r.evidence.get("policy_id")!=str(p.id) or r.evidence.get("policy_version")!=p.version:
+                if (r.evidence or {}).get("policy_id")!=str(p.id) or (r.evidence or {}).get("policy_version")!=p.version:
                     conflict()
                 await acknowledged_assignment(db,gid,d)
                 r.resolved_at=datetime.now(timezone.utc)

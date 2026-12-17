@@ -15,7 +15,7 @@ class ProposalLimitMiddleware:
             chunk=message.get('body',b'')
             size+=len(chunk)
             if size>600000:
-                return await JSONResponse({'code':'REQUEST_TOO_LARGE','message':'Resolution evidence exceeds the upload limit.'},status_code=413)(scope,receive,send)
+                return await JSONResponse({'code':'REQUEST_TOO_LARGE','message':'Resolution evidence exceeds the upload limit.','request_id':scope.get('state',{}).get('request_id'),'details':{}},status_code=413)(scope,receive,send)
             chunks.append(chunk)
             if not message.get('more_body',False):break
         delivered=False

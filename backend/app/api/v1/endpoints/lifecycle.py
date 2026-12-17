@@ -75,7 +75,7 @@ async def citizen_lifecycle(gid:UUID,actor=Depends(principal),db=Depends(get_db_
         question=None
         if g.status=='awaiting_clarification':
             review=await db.scalar(select(HumanReview).where(HumanReview.subject_id==gid,HumanReview.subject_type=='grievance',HumanReview.review_type=='clarification',HumanReview.status=='pending'))
-            if review: question=review.evidence_snapshot.get('question')
+            if review: question=(review.evidence_snapshot or {}).get('question')
         return {'status':g.status,'version':g.version,'resolution':r.resolution_summary if r and g.status in ('resolved','closed','disputed','reopened') else None,'question':question}
 
 @router.get('/officer/grievances/{gid}/lifecycle')
@@ -98,7 +98,11 @@ async def resolution_photo(gid:UUID,photo_id:UUID,response:Response,actor=Depend
         if g.is_sensitive or g.identity_hidden or c.sensitive or c.identity_hiding or protected_description(g.description):
             raise HTTPException(404,'Photo unavailable')
         r=await db.scalar(select(ResolutionRecord).where(ResolutionRecord.grievance_id==gid))
-        ids={value for item in ((r.evidence or {}).get('observations',[]) if r else []) for value in (item.get('photo_pair') or {}).values()}
+        observations=(r.evidence or {}).get('observations',[]) if r else []
+        ids=set()
+        for item in observations if isinstance(observations,list) else []:
+            pair=item.get('photo_pair') if isinstance(item,dict) else None
+            if isinstance(pair,dict):ids.update(v for v in pair.values() if isinstance(v,str))
         if str(photo_id) not in ids:
             raise HTTPException(404,'Photo unavailable')
         photo=await db.scalar(select(EvidenceRecord).where(EvidenceRecord.id==photo_id,EvidenceRecord.subject_id==gid,

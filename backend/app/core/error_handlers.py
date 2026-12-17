@@ -14,9 +14,41 @@ from backend.app.schemas.error import ErrorResponse
 
 logger = get_logger(__name__)
 
-STATUS_MESSAGES = {400:'Invalid request.',401:'Your session expired. Sign in again.',403:'Your account does not have permission for this action.',404:'This record is unavailable.',405:'This action is not supported.',409:'State changed. Reload the record before retrying.',422:'Check the required fields and try again.',429:'Too many requests. Try again shortly.',503:'Service temporarily unavailable. Try again later.'}
+STATUS_MESSAGES = {400:'Invalid request.',401:'Your session expired. Sign in again.',403:'Your account does not have permission for this action.',404:'This record is unavailable.',405:'This action is not supported.',408:'Request timed out. Refresh the record before retrying.',413:'Resolution evidence exceeds the upload limit.',409:'State changed. Reload the record before retrying.',422:'Check the required fields and try again.',429:'Too many requests. Try again shortly.',503:'Service temporarily unavailable. Try again later.'}
 # Only fixed, reviewed business-rule strings reach the public API. Never echo database or provider errors.
 SAFE_RULES = frozenset({
+    "Before and after observations must be paired",
+    "Before and after photos must be paired",
+    "Before and after photos must differ",
+    "Invalid photo evidence",
+    "One photo pair per proposal",
+    "Photos unavailable for protected cases",
+    "Dispute reason required",
+    "Review outcome and reason required",
+    "Text required",
+    "Independent dispute review required before new assignment",
+    "Reopened grievance requires a fresh work cycle",
+    "Current human approval required",
+    "Assignment reason required",
+    "Assignee unavailable",
+    "Dependency cycle",
+    "Pending support request required",
+    "Support request state changed",
+    "Support route already exists",
+    "Event cannot be retried",
+    "Policy unavailable or ambiguous",
+    "Routing unavailable",
+    "Category unavailable",
+    "Open work order required",
+    "Staff email already assigned",
+    "Staff email already approved",
+    "Valid operational email required",
+    "Invalid department scope",
+    "Active department required",
+    "At least one administrator must remain active",
+    "Use a separate account without a citizen profile",
+    "Version conflict",
+    "Invalid dependencies or order limit",
     'Draft state or version conflict','Draft expired','Idempotency conflict','Required grievance fields missing',
     'Complete citizen profile first','Category routing unavailable','Department unavailable','SLA configuration unavailable',
     'Resolution state or version conflict','Independent reviewer required','Independent dispute reviewer required',
@@ -26,7 +58,10 @@ SAFE_RULES = frozenset({
 
 async def http_exception_handler(request: Request, exc: HTTPException) -> JSONResponse:
     status=exc.status_code
-    detail=exc.detail if isinstance(exc.detail,str) and exc.detail in SAFE_RULES and status in (400,403,409,422) else STATUS_MESSAGES.get(status,'Service temporarily unavailable. Try again later.' if status>=500 else 'Request failed.')
+    if status == 401 and exc.detail == 'Invalid credentials':
+        detail = 'Incorrect email or password.'
+    else:
+        detail=exc.detail if isinstance(exc.detail,str) and exc.detail in SAFE_RULES and status in (400,403,409,422) else STATUS_MESSAGES.get(status,'Service temporarily unavailable. Try again later.' if status>=500 else 'Request failed.')
     body=ErrorResponse(code=f'HTTP_{status}',message=detail,request_id=getattr(request.state,'request_id',None)).model_dump()
     # Keep the detail field for existing clients; never return raw exception objects.
     return JSONResponse(status_code=status,content={**body,'detail':detail},headers=exc.headers)
@@ -98,7 +133,7 @@ async def unexpected_exception_handler(
 
     response = ErrorResponse(
         code="INTERNAL_SERVER_ERROR",
-        message="An unexpected error occurred.",
+        message="Service temporarily unavailable. Try again later.",
         request_id=request_id,
     )
 

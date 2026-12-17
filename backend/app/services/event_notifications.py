@@ -2,6 +2,7 @@
 from sqlalchemy import select, or_
 from backend.app.models.registry import Assignment, Grievance, GrievanceCategory, Notification
 from backend.app.services.worker_isolation import staff_filter
+from backend.app.agents.assistance import protected_description
 
 async def notify(db,event):
     from uuid import uuid5, NAMESPACE_URL
@@ -15,7 +16,7 @@ async def notify(db,event):
     from backend.app.services.live_communication import enqueue_live,enqueue_n8n
     from backend.app.core.config import settings
     if g and c and g.citizen_id:
-        protected_case=bool(g.is_sensitive or g.identity_hidden or c.sensitive or c.identity_hiding)
+        protected_case=bool(g.is_sensitive or g.identity_hidden or c.sensitive or c.identity_hiding or protected_description(g.description))
         await in_app(citizen_id=g.citizen_id,template=event.event_type,payload={} if protected_case else {'reference':g.public_reference})
         if not protected_case and settings.live_channels:
             await enqueue_live(db,event,g,c,citizen_id=g.citizen_id)
@@ -45,7 +46,7 @@ async def notify(db,event):
     rows=(await db.execute(select(UserRole.user_id,Permission.code,UserRole.scope_department_id).join(User,User.id==UserRole.user_id).join(RolePermission,RolePermission.role_id==UserRole.role_id).join(Permission,Permission.id==RolePermission.permission_id).where(staff_filter(User.id),User.is_active.is_(True),User.is_service_account.is_(False),Permission.code.in_(capabilities|{'review:sensitive','field:assigned_only'}),or_(UserRole.scope_department_id.is_(None),UserRole.scope_department_id.in_(departments))))).all()
     grants={}
     for uid,code,scope in rows: grants.setdefault(uid,set()).add((code,scope))
-    protected=bool(g.is_sensitive or g.identity_hidden or c.sensitive or c.identity_hiding)
+    protected=bool(g.is_sensitive or g.identity_hidden or c.sensitive or c.identity_hiding or protected_description(g.description))
     assigned=set((await db.scalars(select(Assignment.assignee_user_id).where(Assignment.grievance_id==g.id,Assignment.status=='assigned',Assignment.assignee_user_id.is_not(None)))).all())
     selected=None
     if settings.isolated_demo_mode and event.event_type in ('execution.officer_designated','execution.officer_reassigned','execution.sla_alert','review.decision_recorded','execution.assignment_unavailable'):
