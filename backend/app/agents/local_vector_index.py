@@ -53,3 +53,53 @@ async def indexed_evidence(db,description,category,path,limit=5):
              'historical_status':lookup[r['source_reference']]['status'],
              'basis':'local_pgvector_verified','content_hash':r['content_hash']}
             for r in verified]
+
+
+async def populate_active_batch(factory, path, limit=8):
+    """Incremental offline indexing of hash-verified synthetic imports."""
+    import json
+    from sqlalchemy import text
+    if not 1 <= limit <= 32:
+        raise ValueError("Invalid index batch size")
+    model = await asyncio.to_thread(LocalEmbedder, path)
+    async with factory() as db:
+        pending = (await db.execute(text("""
+            SELECT e.id, e.source_reference, e.content_hash, e.provenance
+            FROM evidence_records e
+            WHERE e.source_type='SYNTHETIC_DEMO' AND e.subject_type='synthetic_history'
+              AND e.provenance->'record'->>'sensitive'='FALSE'
+              AND e.provenance->'record'->>'identity_hiding'='FALSE'
+              AND NOT EXISTS (SELECT 1 FROM synthetic_evidence_embeddings v
+                WHERE v.evidence_id=e.id AND v.model=:model AND v.content_hash=e.content_hash)
+            ORDER BY e.id LIMIT 1000
+        """), {"model": model.embedding_model})).mappings().all()
+    count = 0
+    for item in pending:
+        row = (item["provenance"] or {}).get("record")
+        if not isinstance(row, dict) or row.get("data_origin") != "SYNTHETIC_DEMO":
+            continue
+        if row.get("grievance_id") != item["source_reference"] or row.get("sensitive") != "FALSE" or row.get("identity_hiding") != "FALSE":
+            continue
+        if sha256(json.dumps(row, sort_keys=True).encode()).hexdigest() != item["content_hash"]:
+            continue
+        description = row.get("complaint_text")
+        if not isinstance(description, str) or not description.strip():
+            continue
+        vector = await asyncio.to_thread(model.embed, description)
+        async with factory() as db, db.begin():
+            inserted = await db.scalar(text("""
+                INSERT INTO synthetic_evidence_embeddings(evidence_id,model,content_hash,embedding)
+                SELECT id,:model,content_hash,CAST(:vector AS vector) FROM evidence_records
+                WHERE id=:id AND content_hash=:hash AND source_type='SYNTHETIC_DEMO'
+                  AND subject_type='synthetic_history'
+                  AND provenance->'record'->>'sensitive'='FALSE'
+                  AND provenance->'record'->>'identity_hiding'='FALSE'
+                ON CONFLICT(evidence_id,model) DO UPDATE
+                SET content_hash=excluded.content_hash, embedding=excluded.embedding
+                WHERE synthetic_evidence_embeddings.content_hash<>excluded.content_hash
+                RETURNING evidence_id
+            """), {"id":item["id"],"hash":item["content_hash"],"model":model.embedding_model,"vector":str(vector)})
+        count += int(inserted is not None)
+        if count >= limit:
+            break
+    return count
