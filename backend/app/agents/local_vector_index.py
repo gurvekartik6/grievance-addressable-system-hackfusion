@@ -6,7 +6,7 @@ from pathlib import Path
 from hashlib import sha256
 import asyncio
 import math
-from backend.app.agents.local_intelligence import embedding_model, source
+from backend.app.agents.local_intelligence import embedding_model
 from backend.app.agents.vector_search import search
 
 @lru_cache(maxsize=2)
@@ -44,7 +44,8 @@ async def indexed_evidence(db,description,category,path,limit=5):
     model,vector=await asyncio.to_thread(encode)
     refs=await search(db,vector,category,model,limit=limit)
     from backend.app.agents.orchestration import verify_refs
-    rows=source()['mock_grievance_history.csv']
+    from backend.app.agents.active_history import history_rows
+    rows=await history_rows(db,category)
     verified=verify_refs(refs,rows,category)
     lookup={row['grievance_id']:row for row in rows}
     return [{'source_reference':r['source_reference'],'similarity':round(float(r['similarity']),4),
