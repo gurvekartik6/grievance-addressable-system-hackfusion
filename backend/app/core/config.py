@@ -56,6 +56,8 @@ class Settings(BaseSettings):
     n8n_webhook_url: str = ""
     n8n_webhook_token: str = ""
     local_embedding_model_path: str = ""
+    predictive_sla_enabled: bool = True
+    incident_grouping_enabled: bool = True
     # Explicit operator opt-in, one execution per unique diagnostic ID.
     ai_diagnostic_run_id: str = Field(default='',max_length=80)
 
