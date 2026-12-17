@@ -113,7 +113,9 @@ async def process_live_one(factory):
             event.status='dead_letter';event.last_error='Delivery outcome unknown; reconcile with provider'
             eid,nid,channel,kind,event_id=event.id,n.id,n.channel,n.template_key,payload['event_id']
     try:
-        receipt=await asyncio.to_thread(send,channel,target,kind,nid,event_id)
+        from backend.app.agents.tracing import trace_step
+        with trace_step('provider_dispatch'):
+            receipt=await asyncio.to_thread(send,channel,target,kind,nid,event_id)
         if not isinstance(receipt,str) or not receipt or len(receipt)>180:raise ValueError('Invalid provider receipt')
     except Exception:
         # Unknown is deliberately not labelled delivered or automatically retried.
