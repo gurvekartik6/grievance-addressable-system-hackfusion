@@ -26,6 +26,8 @@ class EvidenceObservation(BaseModel):
     model_config=ConfigDict(extra='forbid')
     order_id:UUID
     observation:str=Field(min_length=1,max_length=1000)
+    before_observation:str|None=Field(default=None,max_length=1000)
+    after_observation:str|None=Field(default=None,max_length=1000)
 
 class ResolutionProposal(ResolutionAction):
     evidence_items:list[EvidenceObservation]=Field(default_factory=list,max_length=20)
