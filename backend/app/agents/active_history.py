@@ -40,6 +40,8 @@ async def history_rows(db, category_id=None):
 
 
 async def historical_duration(db, category_id):
+    if not category_id:
+        return None, 0
     values = []
     for row in await history_rows(db, category_id):
         try:

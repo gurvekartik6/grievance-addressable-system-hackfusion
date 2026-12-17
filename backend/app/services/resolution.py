@@ -78,6 +78,7 @@ async def operate(db, gid, data, actor, action):
                 if not old_ids or any(str(o.id) in old_ids for o in orders):
                     conflict()
                 history=[*previous.get("revisions",[]),{"summary":r.resolution_summary,"proposer":str(r.resolved_by_user_id),"resolved_at":r.resolved_at.isoformat(),"evidence":{k:v for k,v in previous.items() if k!="revisions"}}]
+                r.resolution_code=None
                 r.resolution_summary=data.text.strip()
                 r.resolved_by_user_id=actor.user_id
                 r.resolved_at=datetime.now(timezone.utc)

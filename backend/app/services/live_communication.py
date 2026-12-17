@@ -19,7 +19,8 @@ EVENTS=frozenset({'grievance.submitted','execution.officer_designated','executio
 ASSIGNMENTS=frozenset({'execution.officer_designated','execution.officer_reassigned'})
 
 def eligible(g,c):
-    return bool(g and c and not (g.is_sensitive or g.identity_hidden or c.sensitive or c.identity_hiding))
+    from backend.app.agents.assistance import protected_description
+    return bool(g and c and not (g.is_sensitive or g.identity_hidden or c.sensitive or c.identity_hiding or protected_description(getattr(g,'description',''))))
 
 def destination(uid,channel):
     raw=settings.live_recipient_allowlist.get(str(uid),{}).get(channel,'')

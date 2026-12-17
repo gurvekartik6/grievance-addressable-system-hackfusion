@@ -5,7 +5,8 @@ from sqlalchemy import select,func,text,cast,String
 from sqlalchemy.dialects.postgresql import insert
 from backend.app.core.config import settings
 from backend.app.models.registry import (Grievance,GrievanceCategory,GrievanceRelation,Assignment,User,UserRole,RolePermission,Permission,OfficerProfile,DepartmentMembership,Department,Notification,OutboxEvent,AuditLog,GrievanceDepartment,GrievanceStatusHistory,SLARecord,Citizen)
-from backend.app.agents.local_intelligence import policy_signal,similarity
+from backend.app.agents.local_intelligence import policy_signal
+from backend.app.agents.assistance import protected_description
 from backend.app.agents.active_history import historical_duration
 from backend.app.models.registry import AIActionLog
 from backend.app.agents.incident_matching import locality_key,lexical_scores,semantic_scores
@@ -13,7 +14,7 @@ from backend.app.services.tool_records import record_tool
 from backend.app.services.worker_isolation import case_filter,staff_filter
 
 def protected(g,c):
-    return bool(g.is_sensitive or g.identity_hidden or c.sensitive or c.identity_hiding)
+    return bool(g.is_sensitive or g.identity_hidden or c.sensitive or c.identity_hiding or protected_description(g.description))
 
 async def group(db,g,c):
     started=datetime.now(timezone.utc)
@@ -21,8 +22,6 @@ async def group(db,g,c):
     # Serialize per category, bounded recent candidates. No changes to references/statuses.
     await db.execute(text('SELECT pg_advisory_xact_lock(hashtext(:key))'),{'key':'incident:'+str(c.id)})
     candidates=(await db.scalars(select(Grievance).where(case_filter(),Grievance.id!=g.id,Grievance.category_id==c.id,locality_key(Grievance.locality_code)==locality_key(g.locality_code),Grievance.submitted_at>=g.submitted_at-timedelta(days=3),Grievance.submitted_at<=g.submitted_at,Grievance.is_sensitive.is_(False),Grievance.identity_hidden.is_(False),Grievance.source_grievance_id.is_(None),Grievance.status.not_in(['closed','resolved'])).order_by(Grievance.submitted_at,Grievance.id).limit(50))).all()
-    from backend.app.agents.assistance import protected_description
-    if protected_description(g.description):return
     candidates=[old for old in candidates if not protected_description(old.description)]
     lexical=lexical_scores(g.description,[old.description for old in candidates])
     semantic=[]
@@ -64,10 +63,27 @@ async def enqueue_simulated(db,event,channel,*,user_id=None,citizen_id=None):
 
 async def simulate_delivery(db,event):
     n=await db.scalar(select(Notification).where(Notification.id==event.aggregate_id).with_for_update())
-    if not n or n.status=='simulated_delivered':return
+    if not n or n.status in ('simulated_delivered','cancelled'):return
     if not (settings.isolated_demo_mode or settings.simulated_channels):raise ValueError('Simulation disabled')
     if not (n.payload or {}).get('simulated') or n.channel not in ('email','whatsapp','sms','mock_webhook'): raise ValueError('Unsupported delivery')
     payload=dict(n.payload or {})
+    # Revalidate the source and current privacy policy at delivery time.
+    from uuid import UUID
+    try:
+        source_id=UUID(str(payload['event_id']))
+    except (ValueError,TypeError,KeyError):
+        raise ValueError('Invalid simulated event reference') from None
+    source=await db.get(OutboxEvent,source_id)
+    if not source or source.aggregate_type!='grievance' or source.event_type!=n.template_key:
+        raise ValueError('Invalid simulated event reference')
+    g=await db.scalar(select(Grievance).where(Grievance.id==source.aggregate_id,case_filter()))
+    c=await db.get(GrievanceCategory,g.category_id) if g else None
+    if not g or not c or protected(g,c) or payload.get('reference')!=g.public_reference or (n.citizen_id and (n.citizen_id!=g.citizen_id or n.recipient_user_id)):
+        n.status='cancelled';n.last_error='Delivery no longer authorized';return
+    if n.recipient_user_id:
+        recipient=await db.scalar(select(User).where(User.id==n.recipient_user_id,staff_filter(User.id),User.is_active.is_(True),User.is_service_account.is_(False)))
+        if not recipient:
+            n.status='cancelled';n.last_error='Recipient unavailable';return
     # Retry cycles do not erase cumulative delivery attempts.
     total=int((event.payload or {}).get('prior_attempts',0))+event.attempt_count
     n.status='simulated_delivered';n.attempt_count=total;n.sent_at=datetime.now(timezone.utc);n.provider_reference='simulation:'+str(n.id);n.last_error=None
