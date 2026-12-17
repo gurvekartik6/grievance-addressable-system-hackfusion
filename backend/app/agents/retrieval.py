@@ -1,5 +1,5 @@
 """Offline synthetic-only lexical retrieval; no live citizen data or writes."""
-import re
+import unicodedata
 from dataclasses import dataclass
 from hashlib import sha256
 import json
@@ -12,7 +12,19 @@ class Evidence:
     source: str = 'SYNTHETIC_DEMO'
 
 def tokens(text: str) -> set[str]:
-    return set(re.findall(r'[^\W_]+', text.casefold()))
+    # Retain combining marks in Indic scripts; do not fragment words at vowel signs.
+    words = []
+    current = []
+    for char in unicodedata.normalize("NFKC", text).casefold():
+        kind = unicodedata.category(char)[0]
+        if kind in ("L", "N") or (kind == "M" and current):
+            current.append(char)
+        elif current:
+            words.append("".join(current))
+            current = []
+    if current:
+        words.append("".join(current))
+    return set(words)
 
 def retrieve(query: str, rows: list[dict[str, str]], category: str, limit: int = 5) -> list[Evidence]:
     if not 1 <= limit <= 10:
