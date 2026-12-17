@@ -4,14 +4,15 @@ Only operator-approved account bindings; no synthetic addresses or complaint con
 import asyncio
 import json
 import re
-from datetime import datetime,timezone
+from datetime import datetime,timezone,timedelta
 from urllib.parse import urlsplit
 from urllib.request import Request,build_opener,HTTPRedirectHandler
+from urllib.error import HTTPError
 from uuid import uuid5,NAMESPACE_URL,UUID
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from backend.app.core.config import settings
-from backend.app.models.registry import Grievance,GrievanceCategory,Notification,OutboxEvent,User,Citizen,AIActionLog
+from backend.app.models.registry import Grievance,GrievanceCategory,Notification,OutboxEvent,User,Citizen,AIActionLog,Assignment,UserRole,RolePermission,Permission
 
 EVENT='communication.live'
 EVENTS=frozenset({'grievance.submitted','execution.officer_designated','execution.officer_reassigned','execution.sla_alert','lifecycle.resolved','lifecycle.reopened','lifecycle.clarification_requested','lifecycle.closed'})
@@ -80,6 +81,33 @@ def send(channel,target,event,nid,event_id):
         return result['dispatch_id']
     raise ValueError('Unsupported provider')
 
+async def staff_delivery_allowed(db, uid, g, c, event_type):
+    """Recheck current scoped grants immediately before claiming a send."""
+    if not c.responsible_department_id:
+        return False
+    if event_type in ASSIGNMENTS:
+        capabilities=('execution:write',)
+    elif event_type=='execution.sla_alert':
+        capabilities=('review:decide','execution:write','intelligence:admin')
+    elif event_type=='lifecycle.reopened':
+        capabilities=('review:decide',)
+    else:
+        return False
+    from backend.app.core.auth import Principal
+    rows=(await db.execute(select(Permission.code,UserRole.scope_department_id)
+        .select_from(UserRole).join(RolePermission,RolePermission.role_id==UserRole.role_id)
+        .join(Permission,Permission.id==RolePermission.permission_id)
+        .where(UserRole.user_id==uid))).all()
+    actor=Principal(frozenset(tuple(row) for row in rows),uid)
+    if not any(actor.allows(cap,c.responsible_department_id) for cap in capabilities):
+        return False
+    if any(code=='field:assigned_only' for code,_ in rows):
+        return bool(await db.scalar(select(Assignment.id).where(
+            Assignment.grievance_id==g.id,Assignment.department_id==c.responsible_department_id,
+            Assignment.assignee_user_id==uid,Assignment.status=='assigned').limit(1)))
+    return True
+
+
 async def process_live_one(factory):
     if not settings.live_channels:return False
     async with factory() as db:
@@ -104,8 +132,9 @@ async def process_live_one(factory):
             uid=n.recipient_user_id or (citizen.user_id if citizen else None)
             user=await db.get(User,uid) if uid else None
             target=destination(uid,n.channel) if user and user.is_active and not user.is_service_account else None
-            if n.citizen_id and (not g or g.citizen_id!=n.citizen_id):target=None
-            allowed=eligible(g,c) and n.template_key in EVENTS and payload.get('simulated') is False and ((n.channel=='n8n' and n.template_key in ASSIGNMENTS and n8n_ready()) or bool(target))
+            if n.citizen_id and (not g or g.citizen_id!=n.citizen_id or n.recipient_user_id is not None):target=None
+            if n.recipient_user_id and (not g or not c or not await staff_delivery_allowed(db,uid,g,c,n.template_key)):target=None
+            allowed=eligible(g,c) and n.template_key in EVENTS and payload.get('simulated') is False and ((n.channel=='n8n' and n.template_key in ASSIGNMENTS and n.citizen_id is None and n.recipient_user_id is None and n8n_ready()) or bool(target))
             if not allowed:
                 n.status='failed';n.last_error='Delivery not authorized or configured';event.status='dead_letter';event.last_error=n.last_error;return True
             # Commit uncertain state BEFORE network I/O. A crash cannot cause automatic duplicate sends.
@@ -117,6 +146,23 @@ async def process_live_one(factory):
         with trace_step('provider_dispatch'):
             receipt=await asyncio.to_thread(send,channel,target,kind,nid,event_id)
         if not isinstance(receipt,str) or not receipt or len(receipt)>180:raise ValueError('Invalid provider receipt')
+    except HTTPError as exc:
+        # Only explicit rate-limit rejection from the named messaging providers is retried.
+        # Transport failures and ambiguous workflow responses remain unknown.
+        if channel in ('email','whatsapp') and exc.code==429:
+            try: delay=max(5,min(900,int(exc.headers.get('Retry-After','30'))))
+            except (ValueError,TypeError,AttributeError): delay=30
+            async with factory() as db, db.begin():
+                e=await db.scalar(select(OutboxEvent).where(OutboxEvent.id==eid).with_for_update())
+                n=await db.get(Notification,nid)
+                if e and n and n.status=='delivery_unknown' and e.status=='dead_letter':
+                    if e.attempt_count<5:
+                        e.status='pending';n.status='pending'
+                        e.available_at=datetime.now(timezone.utc)+timedelta(seconds=delay)
+                    else:
+                        n.status='failed'
+                    e.last_error=n.last_error='Provider rate limit'
+        return True
     except Exception:
         # Unknown is deliberately not labelled delivered or automatically retried.
         return True
