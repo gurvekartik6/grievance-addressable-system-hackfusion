@@ -7,7 +7,9 @@ import '../styles/control-density.css';
 import '../styles/workspace-final.css';
 import {SessionProvider} from './session';
 import {ToastProvider} from './toast';
-export const metadata = { title: 'JanSahayak AI', description: 'Public grievance services' };
+import {PwaProvider} from './pwa-provider';
+export const metadata = { title: 'JanSahayak AI', description: 'Public grievance services', manifest:'/manifest.webmanifest', icons:{icon:'/pwa/icon-192.png',apple:'/pwa/icon-192.png'}, appleWebApp:{capable:true,title:'JanSahayak AI',statusBarStyle:'default' as const} };
+export const viewport={themeColor:'#075c59'};
 export default function Layout({children}: {children: ReactNode}) {
-  return <html lang="en"><body><ToastProvider><SessionProvider>{children}</SessionProvider></ToastProvider></body></html>;
+  return <html lang="en"><body><PwaProvider><ToastProvider><SessionProvider>{children}</SessionProvider></ToastProvider></PwaProvider></body></html>;
 }

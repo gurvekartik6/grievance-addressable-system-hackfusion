@@ -58,15 +58,31 @@ class CitizenService:
         rows = (await self.db.scalars(q)).all()
         return [dict(self.draft_view(row), created_at=row.created_at.isoformat()) for row in rows]
 
-    async def create_draft(self, data, *, transaction=True):
+    async def create_draft(self, data, *, transaction=True, key=None):
         fields = data.draft_fields.model_dump(mode='json')
         async with (self.db.begin() if transaction else nullcontext()):
+            record_id = None
+            if key is not None:
+                scope = f'citizen:{self.user_id}:draft_create'
+                digest = hashlib.sha256(json.dumps(data.model_dump(mode='json'),sort_keys=True).encode()).hexdigest()
+                stmt = insert(IdempotencyRecord).values(scope=scope,idempotency_key=key,request_hash=digest,status='in_progress').on_conflict_do_nothing(index_elements=['scope','idempotency_key']).returning(IdempotencyRecord.id)
+                record_id = await self.db.scalar(stmt)
+                if record_id is None:
+                    old = await self.db.scalar(select(IdempotencyRecord).where(IdempotencyRecord.scope==scope,IdempotencyRecord.idempotency_key==key))
+                    if old is None or old.request_hash!=digest or old.status!='completed' or old.resource_type!='grievance_draft' or old.resource_id is None:
+                        raise HTTPException(409,'Idempotency conflict')
+                    # Never persist a second copy of complaint content in idempotency metadata.
+                    return await self.recover_draft(old.resource_id)
             row = GrievanceDraft(citizen_user_id=self.user_id, language=data.language,
                 draft_payload={'schema_version':1,'fields':fields,'input_mode':data.input_mode,'transcript':data.transcript}, version=1,
                 draft_status='needs_clarification' if missing_fields(fields) else 'awaiting_citizen_confirmation',
                 expires_at=datetime.now(timezone.utc)+timedelta(days=7))
             self.db.add(row)
             await self.db.flush()
+            if record_id is not None:
+                record = await self.db.get(IdempotencyRecord,record_id)
+                record.status='completed';record.resource_type='grievance_draft';record.resource_id=row.id
+                record.response_snapshot={'draft_id':str(row.id)}
             return self.draft_view(row)
 
     @staticmethod

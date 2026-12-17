@@ -79,3 +79,16 @@ html[data-service-theme=dark] .devops-status.good{color:#8fdfb8}html[data-servic
 .devops-centre a:focus-visible,.devops-centre summary:focus-visible,.devops-centre button:focus-visible{outline:2px solid var(--service-accent);outline-offset:3px}
 @media(max-width:480px){.devops-hero,.devops-panel,.devops-kpis article{padding:.75rem}.devops-hero>button{width:100%}.devops-kpis{gap:.5rem}.devops-line{align-items:flex-start}}
 @media(max-width:380px){.civic-workspace .service-navigation .service-nav-items{grid-template-columns:minmax(0,1fr)}}
+
+/* Offline-first citizen experience. No cached private content or external fonts. */
+.pwa-conversation-container[hidden]{display:none!important}
+.pwa-notice,.pwa-draft-notice{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem 1rem;padding:.7rem 1rem;border:1px solid var(--service-line);background:var(--service-soft);color:var(--service-ink);border-radius:8px;overflow-wrap:anywhere}
+.pwa-notice{margin:.5rem auto;width:min(calc(100% - 1rem),1240px);box-sizing:border-box}
+.pwa-notice a,.pwa-guide-link a{color:var(--service-brand);text-decoration:underline}
+.pwa-guide-link{margin:.35rem auto;width:min(calc(100% - 1rem),1240px);font-size:.85rem;text-align:end}
+.pwa-install-help{flex-basis:100%;max-width:40ch;font-size:.85rem;color:var(--service-ink);overflow-wrap:anywhere}
+.pwa-draft-notice{margin-block:.6rem;align-items:flex-start;flex-direction:column}
+.pwa-draft-notice button{max-width:100%;white-space:normal}
+html[data-low-data=true] :is(.civic-service,.civic-workspace) *{animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}
+html[data-low-data=true] :is(.civic-illustration,.hero-illustration,.public-illustration){display:none}
+@media(max-width:480px){.pwa-notice,.pwa-draft-notice{padding:.65rem;gap:.4rem}.pwa-notice>*{max-width:100%}.pwa-draft-notice button{width:100%}.pwa-guide-link{text-align:start}}

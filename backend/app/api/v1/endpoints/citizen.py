@@ -28,8 +28,9 @@ async def list_drafts(response: Response,offset: int=Query(0,ge=0),limit: int=Qu
     return await s.drafts(offset,limit)
 
 @router.post('/citizen/drafts', status_code=201)
-async def create(data: DraftCreate,s=Depends(service)):
-    return await s.create_draft(data)
+async def create(data: DraftCreate,key: str|None=Header(default=None,alias='Idempotency-Key',min_length=1,max_length=200),s=Depends(service)):
+    if key is not None and not key.strip(): raise HTTPException(422,'Empty idempotency key')
+    return await s.create_draft(data,key=key) if key is not None else await s.create_draft(data)
 
 @router.get('/citizen/drafts/{draft_id}')
 async def get_draft(draft_id: UUID,response: Response,s=Depends(service)):

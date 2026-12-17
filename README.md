@@ -110,3 +110,6 @@ The administrator workspace includes a metadata-only infrastructure monitoring c
 All four dependency files were committed at `d7da049`. Release CI and Render require the committed target constraints; frontend CI uses npm ci. Windows and other Python targets retain explicit local manifest-only fallback. Actual installs and release acceptance remain M43.
 
 The default Docker image, Render and acceptance CI enforce the committed Linux x86-64 Python 3.12 constraints. The local Compose command also disables raw access logging. Other Python targets use an explicitly separate development environment.
+
+## Offline-first citizen portal
+Installable PWA, offline public guidance in five languages, low data mode and in-memory citizen conversation preparation during connection loss. Private API calls and authentication remain network-only. Reconnection requires explicit online save/review and confirmation. See [PWA privacy and acceptance](docs/M42_3_PWA.md).

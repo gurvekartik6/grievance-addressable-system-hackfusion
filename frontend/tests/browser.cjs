@@ -95,7 +95,8 @@ const assert = require('node:assert/strict');
   const state='s'.repeat(43), verifier='v'.repeat(43);
   const token='e30.'+Buffer.from(JSON.stringify({exp:Math.floor(Date.now()/1000)+120})).toString('base64url')+'.synthetic';
   await page.route('https://identity.example.test/oauth/token',route=>route.fulfill({json:{access_token:token,token_type:'Bearer'}}));
-  let lifecycleStatus='resolved', lifecycleVersion=5, draftAttempts=0, notificationLoads=0;
+  let lifecycleStatus='resolved', lifecycleVersion=5, draftAttempts=0, notificationLoads=0,chatWrites=0,chatConfirms=0;
+  let chatDraft=null;
   let releaseIntake;
   const intakeGate=new Promise(resolve=>{releaseIntake=resolve});
   const syntheticCase=()=>({grievance_id:'synthetic-case',tracking_reference:'TEST-1',status:lifecycleStatus,description:'Synthetic issue',submitted_at:'2026-01-01T00:00:00Z',version:lifecycleVersion});
@@ -108,7 +109,9 @@ const assert = require('node:assert/strict');
    if(path.endsWith('/agent-progress'))return route.fulfill({json:{reference:'TEST-1',status:lifecycleStatus,version:lifecycleVersion,protected:false,sla:'within_sla',workflow_execution:{status:'completed',steps:[{key:'classification',status:'completed',attempts:1,started_at:null,completed_at:null}]}}});
    if(path.endsWith('/citizen/profile'))return route.fulfill({json:route.request().postDataJSON()});
    if(path.endsWith('/categories')) return route.fulfill({json:[{id:'synthetic-category',code:'TEST',name:'Synthetic category'}]});
-   if(path.endsWith('/citizen/drafts')&&route.request().method()==='POST'){if(route.request().postDataJSON().draft_fields.description==='Sample issue')return route.fulfill({json:{draft_id:'chat-draft',version:1,status:'needs_clarification',draft_fields:route.request().postDataJSON().draft_fields,missing_fields:['locality_reference','category_candidate']}});draftAttempts++;if(draftAttempts===1)return route.fulfill({status:409,headers:{'X-Request-ID':'12345678-1234-1234-1234-123456789abc'},json:{detail:'Case state or version conflict'}});return route.fulfill({json:{draft_id:'demo-draft',version:1,status:'awaiting_confirmation',draft_fields:route.request().postDataJSON().draft_fields,missing_fields:[]}});}
+   if(path.endsWith('/chat-draft')&&route.request().method()==='PATCH'){chatWrites++;const body=route.request().postDataJSON();assert.equal(body.expected_draft_version,chatDraft.version);chatDraft={...chatDraft,version:chatDraft.version+1,status:'awaiting_citizen_confirmation',draft_fields:body.draft_fields,missing_fields:[]};return route.fulfill({json:chatDraft})}
+   if(path.endsWith('/chat-draft/confirm')){chatConfirms++;assert.equal(route.request().postDataJSON().citizen_confirmed,true);assert.ok(route.request().headers()['idempotency-key']);return route.fulfill({json:{grievance_id:'pwa-grievance',tracking_reference:'PWA-TEST-1',status:'submitted'}})}
+   if(path.endsWith('/citizen/drafts')&&route.request().method()==='POST'){if(route.request().postDataJSON().draft_fields.description==='Sample issue'){chatWrites++;assert.ok(route.request().headers()['idempotency-key']);chatDraft={draft_id:'chat-draft',version:1,status:'needs_clarification',draft_fields:route.request().postDataJSON().draft_fields,missing_fields:['locality_reference','category_candidate']};return route.fulfill({json:chatDraft})}draftAttempts++;if(draftAttempts===1)return route.fulfill({status:409,headers:{'X-Request-ID':'12345678-1234-1234-1234-123456789abc'},json:{detail:'Case state or version conflict'}});return route.fulfill({json:{draft_id:'demo-draft',version:1,status:'awaiting_confirmation',draft_fields:route.request().postDataJSON().draft_fields,missing_fields:[]}});}
    if(path.endsWith('/demo-draft/confirm')){assert.equal(route.request().postDataJSON().citizen_confirmed,true);assert.ok(route.request().headers()['idempotency-key']);return route.fulfill({json:{tracking_reference:'TEST-NEW',status:'submitted'}})}
    if(path.endsWith('/citizen/grievances')) return route.fulfill({json:[syntheticCase()]});
    if(path.endsWith('/TEST-1/timeline'))return route.fulfill({json:[{status:'submitted',at:'2026-01-01T00:00:00Z'},{status:'resolved',at:'2026-01-02T00:00:00Z'}]});
@@ -139,6 +142,33 @@ const assert = require('node:assert/strict');
   await page.getByText('Where did this happen? Enter your village, ward or locality.',{exact:true}).waitFor();
   await page.getByText('Conversation saved',{exact:true}).waitFor();
   await assertResponsive(page,'Citizen conversation');
+  // A connection interruption in the active authenticated tab must not submit or upload answers.
+  await page.context().setOffline(true);
+  await page.locator('.pwa-draft-notice').getByText('You are offline',{exact:true}).waitFor();
+  await page.getByLabel('Your answer').fill('Offline test locality');
+  await page.getByRole('button',{name:'Send answer',exact:true}).click();
+  await page.getByText('What name should we use for this complaint?',{exact:true}).waitFor();
+  await page.getByLabel('Your answer').fill('Sample citizen');
+  await page.getByRole('button',{name:'Send answer',exact:true}).click();
+  await page.getByLabel('Choose a category yourself').selectOption('synthetic-category');
+  await page.getByRole('heading',{name:'Review your complaint',exact:true}).waitFor();
+  assert.equal(chatWrites,1);assert.equal(chatConfirms,0);
+  assert.equal(await page.getByRole('button',{name:'Yes, submit my complaint'}).isDisabled(),true);
+  await page.getByRole('navigation',{name:'Workspace menu'}).getByRole('button',{name:'User guide',exact:true}).click();
+  await page.getByRole('navigation',{name:'Workspace menu'}).getByRole('button',{name:'Chat',exact:true}).click();
+  await page.getByRole('heading',{name:'Review your complaint',exact:true}).waitFor();
+  assert.ok((await page.locator('.intake-review').innerText()).includes('Offline test locality'));
+  assert.equal(await page.evaluate(()=>[...Object.values(localStorage),...Object.values(sessionStorage)].some(v=>String(v).includes('Offline test locality'))),false);
+  await page.context().setOffline(false);
+  const saveOnline=page.getByRole('button',{name:'Save and review online',exact:true});
+  await saveOnline.waitFor();
+  assert.equal(chatWrites,1);assert.equal(chatConfirms,0);
+  await saveOnline.click();
+  await page.getByText('Online draft saved. Review your answers before submitting.',{exact:true}).waitFor();
+  assert.equal(chatWrites,2);assert.equal(chatConfirms,0);
+  await page.getByRole('button',{name:'Yes, submit my complaint'}).click();
+  await page.getByText('PWA-TEST-1',{exact:true}).waitFor();
+  assert.equal(chatConfirms,1);
   await page.setViewportSize({width:320,height:844});
   await page.getByRole('navigation',{name:'Workspace menu'}).getByRole('button',{name:'User guide',exact:true}).click();
   await page.locator('.user-guide').waitFor();

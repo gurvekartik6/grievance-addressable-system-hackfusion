@@ -78,7 +78,7 @@ jobs:
           node-version: '22'
       - name: Install dependencies from committed lockfile
         run: npm ci
-      - run: node --experimental-strip-types --test tests/i18n.test.cjs tests/pkce.test.cjs tests/api.test.cjs
+      - run: node --experimental-strip-types --test tests/i18n.test.cjs tests/pkce.test.cjs tests/api.test.cjs tests/pwa.test.cjs
       - run: npx tsc --noEmit
       - run: npm run audit:i18n -- --strict
       - run: npm run build
@@ -96,6 +96,7 @@ jobs:
             tail -n 80 /tmp/jansahayak-web.log
             exit 1
           fi
+          node tests/pwa-browser.cjs
           node tests/browser.cjs
       - run: npm audit --omit=dev --audit-level=high --json
       - name: Retain resolved dependency lockfile for review
