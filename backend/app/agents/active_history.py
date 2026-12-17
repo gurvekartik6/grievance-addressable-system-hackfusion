@@ -28,7 +28,9 @@ async def history_rows(db, category_id=None):
     records=(await db.scalars(query.order_by(EvidenceRecord.id).limit(5000))).all()
     rows = []
     for evidence in records:
-        row = (evidence.provenance or {}).get("record")
+        if not isinstance(evidence.provenance, dict):
+            continue
+        row = evidence.provenance.get("record")
         if not isinstance(row, dict):
             continue
         if row.get("data_origin") != "SYNTHETIC_DEMO" or row.get("grievance_id") != evidence.source_reference:

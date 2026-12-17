@@ -20,8 +20,9 @@ export async function beginLogin(portal:Portal='citizen',signup=false,renewal=fa
 export async function finishLogin():Promise<{token:string;portal:Portal}|null>{
  const query=new URLSearchParams(location.search);
  if(!query.has('code')&&!query.has('error')&&!query.has('state'))return null;
- const raw=sessionStorage.getItem(storage);sessionStorage.removeItem(storage);
+ // Remove the authorization code from the address bar even if browser storage is blocked.
  history.replaceState(null,'',location.pathname);
+ const raw=sessionStorage.getItem(storage);sessionStorage.removeItem(storage);
  if(!raw||!loginEnabled||query.has('error'))throw new Error('Login failed');
  const saved=JSON.parse(raw);
  validateCallback(query,saved,location.origin+'/',issuer);
@@ -31,9 +32,11 @@ export async function finishLogin():Promise<{token:string;portal:Portal}|null>{
 }
 
 export function providerLogout(){
- sessionStorage.removeItem(storage);
+ try{sessionStorage.removeItem(storage)}catch{}
  if(!loginEnabled)return;
- const url=trustedEndpoint(new URL('/v2/logout',issuer!).toString());
- url.search=new URLSearchParams({client_id:client!,returnTo:location.origin+'/'}).toString();
- location.assign(url.toString());
+ try{
+  const url=trustedEndpoint(new URL('/v2/logout',issuer!).toString());
+  url.search=new URLSearchParams({client_id:client!,returnTo:location.origin+'/'}).toString();
+  location.assign(url.toString());
+ }catch{location.assign('/')}
 }

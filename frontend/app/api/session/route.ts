@@ -30,7 +30,8 @@ function attributes(req:NextRequest,age:number){
 export async function GET(req:NextRequest){
  if(!allowed(req))return reply({error:'Forbidden'},403);
  const token=req.cookies.get(cookie)?.value;
- if(!remaining(token)){const res=reply({token:null});res.cookies.set(cookie,'',attributes(req,0));return res}
+ // GET never mutates a cookie: a delayed read must not erase a newer sign-in.
+ if(!remaining(token))return reply({token:null});
  // The existing client API uses a memory-only bearer token. Its signature,
  // issuer, expiry and permissions are revalidated by FastAPI before use.
  return reply({token});

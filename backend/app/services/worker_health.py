@@ -55,4 +55,5 @@ async def provider_observation(db):
     if at.tzinfo is None: return None
     at=at.astimezone(timezone.utc)
     from backend.app.agents.gemini import PROVIDER_ERROR_CODES
-    return {'at':at,'healthy':data.get('healthy') is True,'error_code':data.get('error_code') if data.get('error_code') in PROVIDER_ERROR_CODES else None}
+    code=data.get('error_code')
+    return {'at':at,'healthy':data.get('healthy') is True,'error_code':code if isinstance(code,str) and code in PROVIDER_ERROR_CODES else None}

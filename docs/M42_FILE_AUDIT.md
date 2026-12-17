@@ -1,0 +1,413 @@
+# M42 — Repository-wide source sweep
+
+Baseline: f1bf192e6af77b76b42e4c29f3cb1c7ed294c51a. 388 tracked files in 444 tree entries. All 387 UTF-8 text files were retrieved and scanned in bounded batches. One binary dataset guide PDF could not be read as UTF-8; it was inventoried, not interpreted. It is not executable source. The source sweep included application code, CSS, deployment and monitoring files, migrations, operational scripts, regression-test source, lockfiles, data text and historical documentation. This is **file coverage of a static pattern sweep**, not proof that each line was independently reviewed for semantic correctness. Flagged code paths were selectively read in context. No application, acceptance, security scan, migration, or provider tests were executed. No files deleted.
+
+## Corrections in this increment
+
+- Loading screen tolerates denied browser storage and validates locale.
+- OAuth callback removes sensitive code from the URL even when storage is blocked; provider logout tolerates storage errors.
+- Session GET does not clear cookies during a potentially stale read; logout DELETE retries once. A complete network failure can still prevent server-side cookie clearing.
+- Cross-department support requests ignore obsolete results, refresh after conflicts, distinguish a committed mutation from a failed follow-up refresh, and suppress stale logout.
+- Citizen progress clears the previous case before requesting a different one.
+- Quota window is computed after lock acquisition, malformed quota state fails closed.
+- Active category suggestions use deterministic ordering and unique database keys, retain explicit valid selection outside the 500-candidate cap, and disclose truncation in API metadata. Larger-catalog ranking is still bounded.
+- Synthetic provenance and provider error-code parsing tolerate unexpected JSON shapes.
+- Docker requires the committed production constraints; Compose disables raw access logs.
+- README and current dependency documentation no longer describe the lockfiles as missing.
+
+## Residual boundaries
+
+A static sweep cannot prove all authorization paths, lock ordering, UI appearance, absence of dead code, accessibility, provider availability, installation compatibility or performance. Historical milestone documents are retained as history. Existing tests are preserved, including isolated database guards. No deletion is justified merely by an apparently unused filename. Review and fix any issues revealed in M43. Do not infer that all runtime tests pass.
+
+## Baseline file ledger
+
+| File | Source sweep |
+| --- | --- |
+| `.dockerignore` | Retrieved and pattern-scanned |
+| `.env.example` | Retrieved and pattern-scanned |
+| `.github/workflows/dependency-lock.yml` | Retrieved and pattern-scanned |
+| `.github/workflows/foundation.yml` | Retrieved and pattern-scanned |
+| `.github/workflows/production-smoke.yml` | Retrieved and pattern-scanned |
+| `.github/workflows/security-scan.yml` | Retrieved and pattern-scanned |
+| `.gitignore` | Retrieved and pattern-scanned |
+| `alembic.ini` | Retrieved and pattern-scanned |
+| `backend/app/__init__.py` | Retrieved and pattern-scanned |
+| `backend/app/agents/__init__.py` | Retrieved and pattern-scanned |
+| `backend/app/agents/active_history.py` | Retrieved, scanned, context reviewed and edited |
+| `backend/app/agents/adaptive_intake.py` | Retrieved and pattern-scanned |
+| `backend/app/agents/assistance.py` | Retrieved and pattern-scanned |
+| `backend/app/agents/checkpoints.py` | Retrieved and pattern-scanned |
+| `backend/app/agents/civic.py` | Retrieved and pattern-scanned |
+| `backend/app/agents/durable_intake.py` | Retrieved and pattern-scanned |
+| `backend/app/agents/gemini.py` | Retrieved and pattern-scanned |
+| `backend/app/agents/hybrid_retrieval.py` | Retrieved and pattern-scanned |
+| `backend/app/agents/incident_matching.py` | Retrieved and pattern-scanned |
+| `backend/app/agents/intake_hints.py` | Retrieved and pattern-scanned |
+| `backend/app/agents/intelligence.py` | Retrieved and pattern-scanned |
+| `backend/app/agents/local_intelligence.py` | Retrieved and pattern-scanned |
+| `backend/app/agents/local_vector_index.py` | Retrieved and pattern-scanned |
+| `backend/app/agents/locality_catalog.py` | Retrieved and pattern-scanned |
+| `backend/app/agents/orchestration.py` | Retrieved and pattern-scanned |
+| `backend/app/agents/pipeline.py` | Retrieved and pattern-scanned |
+| `backend/app/agents/predictive_risk.py` | Retrieved and pattern-scanned |
+| `backend/app/agents/retrieval.py` | Retrieved and pattern-scanned |
+| `backend/app/agents/tracing.py` | Retrieved and pattern-scanned |
+| `backend/app/agents/vector_search.py` | Retrieved and pattern-scanned |
+| `backend/app/agents/workflow.py` | Retrieved and pattern-scanned |
+| `backend/app/api/__init__.py` | Retrieved and pattern-scanned |
+| `backend/app/api/v1/__init__.py` | Retrieved and pattern-scanned |
+| `backend/app/api/v1/endpoints/__init__.py` | Retrieved and pattern-scanned |
+| `backend/app/api/v1/endpoints/assistance.py` | Retrieved, scanned, context reviewed and edited |
+| `backend/app/api/v1/endpoints/categories.py` | Retrieved and pattern-scanned |
+| `backend/app/api/v1/endpoints/citizen.py` | Retrieved and pattern-scanned |
+| `backend/app/api/v1/endpoints/civic.py` | Retrieved and pattern-scanned |
+| `backend/app/api/v1/endpoints/communication.py` | Retrieved and pattern-scanned |
+| `backend/app/api/v1/endpoints/demo.py` | Retrieved and pattern-scanned |
+| `backend/app/api/v1/endpoints/departments.py` | Retrieved and pattern-scanned |
+| `backend/app/api/v1/endpoints/devops.py` | Retrieved and pattern-scanned |
+| `backend/app/api/v1/endpoints/enrollment.py` | Retrieved and pattern-scanned |
+| `backend/app/api/v1/endpoints/execution.py` | Retrieved and pattern-scanned |
+| `backend/app/api/v1/endpoints/health.py` | Retrieved and pattern-scanned |
+| `backend/app/api/v1/endpoints/intelligence.py` | Retrieved and pattern-scanned |
+| `backend/app/api/v1/endpoints/lifecycle.py` | Retrieved and pattern-scanned |
+| `backend/app/api/v1/endpoints/operations.py` | Retrieved and pattern-scanned |
+| `backend/app/api/v1/endpoints/reviews.py` | Retrieved and pattern-scanned |
+| `backend/app/api/v1/endpoints/staff_email.py` | Retrieved and pattern-scanned |
+| `backend/app/api/v1/endpoints/workspace.py` | Retrieved and pattern-scanned |
+| `backend/app/api/v1/endpoints/workspaces/__init__.py` | Retrieved and pattern-scanned |
+| `backend/app/api/v1/endpoints/workspaces/account.py` | Retrieved and pattern-scanned |
+| `backend/app/api/v1/endpoints/workspaces/common.py` | Retrieved and pattern-scanned |
+| `backend/app/api/v1/endpoints/workspaces/department.py` | Retrieved and pattern-scanned |
+| `backend/app/api/v1/endpoints/workspaces/staff.py` | Retrieved and pattern-scanned |
+| `backend/app/api/v1/router.py` | Retrieved and pattern-scanned |
+| `backend/app/core/__init__.py` | Retrieved and pattern-scanned |
+| `backend/app/core/auth.py` | Retrieved and pattern-scanned |
+| `backend/app/core/config.py` | Retrieved and pattern-scanned |
+| `backend/app/core/devops_metrics.py` | Retrieved and pattern-scanned |
+| `backend/app/core/devops_tracing.py` | Retrieved and pattern-scanned |
+| `backend/app/core/error_handlers.py` | Retrieved and pattern-scanned |
+| `backend/app/core/exceptions.py` | Retrieved and pattern-scanned |
+| `backend/app/core/logging.py` | Retrieved and pattern-scanned |
+| `backend/app/core/oidc.py` | Retrieved and pattern-scanned |
+| `backend/app/core/rate_limits.py` | Retrieved, scanned, context reviewed and edited |
+| `backend/app/domain/__init__.py` | Retrieved and pattern-scanned |
+| `backend/app/domain/grievance.py` | Retrieved and pattern-scanned |
+| `backend/app/domain/policy.py` | Retrieved and pattern-scanned |
+| `backend/app/infrastructure/__init__.py` | Retrieved and pattern-scanned |
+| `backend/app/infrastructure/database/__init__.py` | Retrieved and pattern-scanned |
+| `backend/app/infrastructure/database/base.py` | Retrieved and pattern-scanned |
+| `backend/app/infrastructure/database/engine.py` | Retrieved and pattern-scanned |
+| `backend/app/infrastructure/database/session.py` | Retrieved and pattern-scanned |
+| `backend/app/main.py` | Retrieved and pattern-scanned |
+| `backend/app/middleware/__init__.py` | Retrieved and pattern-scanned |
+| `backend/app/middleware/devops_metrics.py` | Retrieved and pattern-scanned |
+| `backend/app/middleware/proposal_limit.py` | Retrieved and pattern-scanned |
+| `backend/app/middleware/request_context.py` | Retrieved and pattern-scanned |
+| `backend/app/models/__init__.py` | Retrieved and pattern-scanned |
+| `backend/app/models/base.py` | Retrieved and pattern-scanned |
+| `backend/app/models/registry.py` | Retrieved and pattern-scanned |
+| `backend/app/repositories/__init__.py` | Retrieved and pattern-scanned |
+| `backend/app/repositories/department_repository.py` | Retrieved and pattern-scanned |
+| `backend/app/schemas/__init__.py` | Retrieved and pattern-scanned |
+| `backend/app/schemas/citizen.py` | Retrieved and pattern-scanned |
+| `backend/app/schemas/department.py` | Retrieved and pattern-scanned |
+| `backend/app/schemas/error.py` | Retrieved and pattern-scanned |
+| `backend/app/schemas/simulation.py` | Retrieved and pattern-scanned |
+| `backend/app/services/__init__.py` | Retrieved and pattern-scanned |
+| `backend/app/services/agent_tools.py` | Retrieved and pattern-scanned |
+| `backend/app/services/channel_consent.py` | Retrieved and pattern-scanned |
+| `backend/app/services/citizen_service.py` | Retrieved and pattern-scanned |
+| `backend/app/services/communication_inbox.py` | Retrieved and pattern-scanned |
+| `backend/app/services/demo_account_specs.py` | Retrieved and pattern-scanned |
+| `backend/app/services/demo_agents.py` | Retrieved and pattern-scanned |
+| `backend/app/services/demo_identity.py` | Retrieved and pattern-scanned |
+| `backend/app/services/department_service.py` | Retrieved and pattern-scanned |
+| `backend/app/services/devops_github.py` | Retrieved and pattern-scanned |
+| `backend/app/services/devops_probe.py` | Retrieved and pattern-scanned |
+| `backend/app/services/enrichment.py` | Retrieved and pattern-scanned |
+| `backend/app/services/event_notifications.py` | Retrieved and pattern-scanned |
+| `backend/app/services/execution_events.py` | Retrieved and pattern-scanned |
+| `backend/app/services/execution.py` | Retrieved and pattern-scanned |
+| `backend/app/services/external_intake.py` | Retrieved and pattern-scanned |
+| `backend/app/services/field_access.py` | Retrieved and pattern-scanned |
+| `backend/app/services/governance.py` | Retrieved and pattern-scanned |
+| `backend/app/services/incident_coordination.py` | Retrieved and pattern-scanned |
+| `backend/app/services/lifecycle.py` | Retrieved and pattern-scanned |
+| `backend/app/services/live_communication.py` | Retrieved and pattern-scanned |
+| `backend/app/services/message_templates.py` | Retrieved and pattern-scanned |
+| `backend/app/services/mock_n8n.py` | Retrieved and pattern-scanned |
+| `backend/app/services/n8n_completion.py` | Retrieved and pattern-scanned |
+| `backend/app/services/outbox.py` | Retrieved and pattern-scanned |
+| `backend/app/services/photo_evidence.py` | Retrieved and pattern-scanned |
+| `backend/app/services/predictive_context.py` | Retrieved and pattern-scanned |
+| `backend/app/services/provider_callbacks.py` | Retrieved and pattern-scanned |
+| `backend/app/services/provider_diagnostic.py` | Retrieved and pattern-scanned |
+| `backend/app/services/resend_inbound.py` | Retrieved and pattern-scanned |
+| `backend/app/services/resolution.py` | Retrieved and pattern-scanned |
+| `backend/app/services/routine_dispatch.py` | Retrieved and pattern-scanned |
+| `backend/app/services/routine_resolution.py` | Retrieved and pattern-scanned |
+| `backend/app/services/sla_monitor.py` | Retrieved and pattern-scanned |
+| `backend/app/services/staff_email.py` | Retrieved and pattern-scanned |
+| `backend/app/services/tool_records.py` | Retrieved and pattern-scanned |
+| `backend/app/services/worker_health.py` | Retrieved, scanned, context reviewed and edited |
+| `backend/app/services/worker_isolation.py` | Retrieved and pattern-scanned |
+| `backend/app/services/workflow_resume.py` | Retrieved and pattern-scanned |
+| `compose.yaml` | Retrieved, scanned, context reviewed and edited |
+| `data/import_batches/manifest.json` | Retrieved and pattern-scanned |
+| `data/source/department_directory.csv` | Retrieved and pattern-scanned |
+| `data/source/grievance_category_master.csv` | Retrieved and pattern-scanned |
+| `data/source/HackFusion_Dataset_Guide.pdf` | Binary inventoried; content not inspected |
+| `data/source/mock_grievance_history.csv` | Retrieved and pattern-scanned |
+| `data/source/README_dataset_notes.txt` | Retrieved and pattern-scanned |
+| `Dockerfile` | Retrieved, scanned, context reviewed and edited |
+| `docs/01_pfs.md` | Retrieved and pattern-scanned |
+| `docs/02_Workflow.md` | Retrieved and pattern-scanned |
+| `docs/03_database.md` | Retrieved and pattern-scanned |
+| `docs/04_api.md` | Retrieved and pattern-scanned |
+| `docs/05_agent_architecture.md` | Retrieved and pattern-scanned |
+| `docs/06_rag_knowledge.md` | Retrieved and pattern-scanned |
+| `docs/07_security.md` | Retrieved and pattern-scanned |
+| `docs/08_frontend.md` | Retrieved and pattern-scanned |
+| `docs/08_release_runbook.md` | Retrieved and pattern-scanned |
+| `docs/09_backend.md` | Retrieved and pattern-scanned |
+| `docs/10_devops.md` | Retrieved and pattern-scanned |
+| `docs/11_testing.md` | Retrieved and pattern-scanned |
+| `docs/12_implementation.md` | Retrieved and pattern-scanned |
+| `docs/13_evaluation.md` | Retrieved and pattern-scanned |
+| `docs/14_master_architecture.md` | Retrieved and pattern-scanned |
+| `docs/CONTROL_DENSITY.md` | Retrieved and pattern-scanned |
+| `docs/deployment_dependency_audit.md` | Retrieved, scanned, context reviewed and edited |
+| `docs/FRONTEND_F01_F06.md` | Retrieved and pattern-scanned |
+| `docs/FRONTEND_RESPONSIVE_AUDIT.md` | Retrieved and pattern-scanned |
+| `docs/FRONTEND_SERVICE_REDESIGN.md` | Retrieved and pattern-scanned |
+| `docs/ISOLATED_AGENTIC_DEMO.md` | Retrieved and pattern-scanned |
+| `docs/isolated-neon-testing.md` | Retrieved and pattern-scanned |
+| `docs/LIVE_COMMUNICATION.md` | Retrieved and pattern-scanned |
+| `docs/M01_foundation_report.md` | Retrieved and pattern-scanned |
+| `docs/M02_report.md` | Retrieved and pattern-scanned |
+| `docs/M03_report.md` | Retrieved and pattern-scanned |
+| `docs/M04_report.md` | Retrieved and pattern-scanned |
+| `docs/M04.1_report.md` | Retrieved and pattern-scanned |
+| `docs/M04.2_report.md` | Retrieved and pattern-scanned |
+| `docs/M04.3_report.md` | Retrieved and pattern-scanned |
+| `docs/M04.4_report.md` | Retrieved and pattern-scanned |
+| `docs/M05_report.md` | Retrieved and pattern-scanned |
+| `docs/M05.1_report.md` | Retrieved and pattern-scanned |
+| `docs/M05.2_report.md` | Retrieved and pattern-scanned |
+| `docs/M06_report.md` | Retrieved and pattern-scanned |
+| `docs/M07_report.md` | Retrieved and pattern-scanned |
+| `docs/M08_report.md` | Retrieved and pattern-scanned |
+| `docs/M08.1_report.md` | Retrieved and pattern-scanned |
+| `docs/M09_report.md` | Retrieved and pattern-scanned |
+| `docs/M09.1_report.md` | Retrieved and pattern-scanned |
+| `docs/M09.2_report.md` | Retrieved and pattern-scanned |
+| `docs/M09.2.1_report.md` | Retrieved and pattern-scanned |
+| `docs/M09.3_report.md` | Retrieved and pattern-scanned |
+| `docs/M09.4_report.md` | Retrieved and pattern-scanned |
+| `docs/M14_release_acceptance.md` | Retrieved and pattern-scanned |
+| `docs/M17_email_access.md` | Retrieved and pattern-scanned |
+| `docs/M18_RELEASE_STATUS.md` | Retrieved and pattern-scanned |
+| `docs/M19_M28_MASTER_SCOPE.md` | Retrieved and pattern-scanned |
+| `docs/M38_M41_RELEASE_CHECKLIST.md` | Retrieved and pattern-scanned |
+| `docs/M42_1_DEVOPS.md` | Retrieved and pattern-scanned |
+| `docs/M42_FINAL_SOURCE_REVIEW.md` | Retrieved and pattern-scanned |
+| `docs/M42_STABILIZATION.md` | Retrieved and pattern-scanned |
+| `docs/ROLE_CONTROLLER_RELEASE.md` | Retrieved and pattern-scanned |
+| `frontend/.env.example` | Retrieved and pattern-scanned |
+| `frontend/.npmrc` | Retrieved and pattern-scanned |
+| `frontend/app/about/page.tsx` | Retrieved and pattern-scanned |
+| `frontend/app/admin-workspace.tsx` | Retrieved and pattern-scanned |
+| `frontend/app/admin/page.tsx` | Retrieved and pattern-scanned |
+| `frontend/app/agent-experience.tsx` | Retrieved, scanned, context reviewed and edited |
+| `frontend/app/agent-intelligence.tsx` | Retrieved and pattern-scanned |
+| `frontend/app/api/session/route.ts` | Retrieved, scanned, context reviewed and edited |
+| `frontend/app/auth-shell.tsx` | Retrieved and pattern-scanned |
+| `frontend/app/capability-evidence.tsx` | Retrieved and pattern-scanned |
+| `frontend/app/case-presentation.tsx` | Retrieved and pattern-scanned |
+| `frontend/app/channel-consent.tsx` | Retrieved and pattern-scanned |
+| `frontend/app/citizen-conversation.tsx` | Retrieved and pattern-scanned |
+| `frontend/app/citizen-workspace.tsx` | Retrieved and pattern-scanned |
+| `frontend/app/citizen/page.tsx` | Retrieved and pattern-scanned |
+| `frontend/app/civic-illustration.tsx` | Retrieved and pattern-scanned |
+| `frontend/app/civic-visuals.tsx` | Retrieved and pattern-scanned |
+| `frontend/app/communication-centre.tsx` | Retrieved and pattern-scanned |
+| `frontend/app/communication-simulator.tsx` | Retrieved and pattern-scanned |
+| `frontend/app/contact/page.tsx` | Retrieved and pattern-scanned |
+| `frontend/app/demo-login.tsx` | Retrieved and pattern-scanned |
+| `frontend/app/department-workspace.tsx` | Retrieved and pattern-scanned |
+| `frontend/app/department/page.tsx` | Retrieved and pattern-scanned |
+| `frontend/app/devops-centre.tsx` | Retrieved and pattern-scanned |
+| `frontend/app/error.tsx` | Retrieved and pattern-scanned |
+| `frontend/app/evidence-comparison.tsx` | Retrieved and pattern-scanned |
+| `frontend/app/external-intake.tsx` | Retrieved and pattern-scanned |
+| `frontend/app/faq/page.tsx` | Retrieved and pattern-scanned |
+| `frontend/app/features/page.tsx` | Retrieved and pattern-scanned |
+| `frontend/app/feedback.tsx` | Retrieved and pattern-scanned |
+| `frontend/app/gemini-demo.tsx` | Retrieved and pattern-scanned |
+| `frontend/app/global-error.tsx` | Retrieved and pattern-scanned |
+| `frontend/app/hotspot-map.tsx` | Retrieved and pattern-scanned |
+| `frontend/app/how-it-works/page.tsx` | Retrieved and pattern-scanned |
+| `frontend/app/incident-view.tsx` | Retrieved and pattern-scanned |
+| `frontend/app/integration-evidence.tsx` | Retrieved and pattern-scanned |
+| `frontend/app/layout.tsx` | Retrieved and pattern-scanned |
+| `frontend/app/loading.tsx` | Retrieved, scanned, context reviewed and edited |
+| `frontend/app/not-found.tsx` | Retrieved and pattern-scanned |
+| `frontend/app/officer/page.tsx` | Retrieved and pattern-scanned |
+| `frontend/app/operations-failures.tsx` | Retrieved and pattern-scanned |
+| `frontend/app/operations.tsx` | Retrieved and pattern-scanned |
+| `frontend/app/page.tsx` | Retrieved and pattern-scanned |
+| `frontend/app/preferences.tsx` | Retrieved and pattern-scanned |
+| `frontend/app/privacy/page.tsx` | Retrieved and pattern-scanned |
+| `frontend/app/public-site.tsx` | Retrieved and pattern-scanned |
+| `frontend/app/reviewer-workspace.tsx` | Retrieved and pattern-scanned |
+| `frontend/app/role-summary.tsx` | Retrieved and pattern-scanned |
+| `frontend/app/service-ui.tsx` | Retrieved and pattern-scanned |
+| `frontend/app/session.tsx` | Retrieved and pattern-scanned |
+| `frontend/app/staff-email.tsx` | Retrieved and pattern-scanned |
+| `frontend/app/staff-invitations.tsx` | Retrieved and pattern-scanned |
+| `frontend/app/staff-management.tsx` | Retrieved and pattern-scanned |
+| `frontend/app/staff-queue.tsx` | Retrieved and pattern-scanned |
+| `frontend/app/support-requests.tsx` | Retrieved, scanned, context reviewed and edited |
+| `frontend/app/toast.tsx` | Retrieved and pattern-scanned |
+| `frontend/app/track/page.tsx` | Retrieved and pattern-scanned |
+| `frontend/app/user-guide.tsx` | Retrieved and pattern-scanned |
+| `frontend/app/voice-input.tsx` | Retrieved and pattern-scanned |
+| `frontend/app/workspace-heading.tsx` | Retrieved and pattern-scanned |
+| `frontend/app/workspace-navigation.tsx` | Retrieved and pattern-scanned |
+| `frontend/app/workspace-shared.tsx` | Retrieved and pattern-scanned |
+| `frontend/app/workspace.tsx` | Retrieved and pattern-scanned |
+| `frontend/app/workspaces/page.tsx` | Retrieved and pattern-scanned |
+| `frontend/lib/api.ts` | Retrieved and pattern-scanned |
+| `frontend/lib/guide.ts` | Retrieved and pattern-scanned |
+| `frontend/lib/i18n.ts` | Retrieved and pattern-scanned |
+| `frontend/lib/locales/devops.ts` | Retrieved and pattern-scanned |
+| `frontend/lib/locales/gujarati-telugu.ts` | Retrieved and pattern-scanned |
+| `frontend/lib/locales/hindi-marathi.ts` | Retrieved and pattern-scanned |
+| `frontend/lib/login.ts` | Retrieved, scanned, context reviewed and edited |
+| `frontend/lib/pkce.ts` | Retrieved and pattern-scanned |
+| `frontend/lib/session-cookie.ts` | Retrieved, scanned, context reviewed and edited |
+| `frontend/next.config.mjs` | Retrieved and pattern-scanned |
+| `frontend/package-lock.json` | Retrieved and pattern-scanned |
+| `frontend/package.json` | Retrieved and pattern-scanned |
+| `frontend/scripts/check-syntax.cjs` | Retrieved and pattern-scanned |
+| `frontend/styles/control-density.css` | Retrieved and pattern-scanned |
+| `frontend/styles/experience.css` | Retrieved and pattern-scanned |
+| `frontend/styles/responsive.css` | Retrieved and pattern-scanned |
+| `frontend/styles/service-design.css` | Retrieved and pattern-scanned |
+| `frontend/styles/style.css` | Retrieved and pattern-scanned |
+| `frontend/styles/workspace-final.css` | Retrieved and pattern-scanned |
+| `frontend/tests/api.test.cjs` | Retrieved and pattern-scanned |
+| `frontend/tests/browser.cjs` | Retrieved and pattern-scanned |
+| `frontend/tests/i18n.cjs` | Retrieved and pattern-scanned |
+| `frontend/tests/i18n.test.cjs` | Retrieved and pattern-scanned |
+| `frontend/tests/pkce.test.cjs` | Retrieved and pattern-scanned |
+| `frontend/tests/production-authenticated.cjs` | Retrieved and pattern-scanned |
+| `frontend/tsconfig.json` | Retrieved and pattern-scanned |
+| `locks/development.txt` | Retrieved and pattern-scanned |
+| `locks/production.txt` | Retrieved and pattern-scanned |
+| `locks/README.md` | Retrieved and pattern-scanned |
+| `locks/semantic.txt` | Retrieved and pattern-scanned |
+| `migrations/env.py` | Retrieved and pattern-scanned |
+| `migrations/README` | Retrieved and pattern-scanned |
+| `migrations/script.py.mako` | Retrieved and pattern-scanned |
+| `migrations/versions/02_m02_vector.py` | Retrieved and pattern-scanned |
+| `migrations/versions/03_m03_drafts.py` | Retrieved and pattern-scanned |
+| `migrations/versions/04_m051_embeddings.py` | Retrieved and pattern-scanned |
+| `migrations/versions/60cd122bfe46_initial_complete_domain_schema.py` | Retrieved and pattern-scanned |
+| `monitoring/alerts.yml` | Retrieved and pattern-scanned |
+| `monitoring/compose.monitoring.yaml` | Retrieved and pattern-scanned |
+| `monitoring/grafana/dashboards/jansahayak.json` | Retrieved and pattern-scanned |
+| `monitoring/grafana/provisioning/dashboards/default.yml` | Retrieved and pattern-scanned |
+| `monitoring/grafana/provisioning/datasources/prometheus.yml` | Retrieved and pattern-scanned |
+| `monitoring/prometheus.yml` | Retrieved and pattern-scanned |
+| `pyproject.toml` | Retrieved and pattern-scanned |
+| `README.md` | Retrieved, scanned, context reviewed and edited |
+| `render.yaml` | Retrieved and pattern-scanned |
+| `requirements.txt` | Retrieved and pattern-scanned |
+| `scripts/check_connections.py` | Retrieved and pattern-scanned |
+| `scripts/data_validation/__init__.py` | Retrieved and pattern-scanned |
+| `scripts/data_validation/loader.py` | Retrieved and pattern-scanned |
+| `scripts/data_validation/manifest.py` | Retrieved and pattern-scanned |
+| `scripts/data_validation/schema.py` | Retrieved and pattern-scanned |
+| `scripts/data_validation/test_loader.py` | Retrieved and pattern-scanned |
+| `scripts/data_validation/validate.py` | Retrieved and pattern-scanned |
+| `scripts/dataset_readiness.py` | Retrieved and pattern-scanned |
+| `scripts/encrypted_backup.py` | Retrieved and pattern-scanned |
+| `scripts/execution_worker.py` | Retrieved and pattern-scanned |
+| `scripts/export_batches.py` | Retrieved and pattern-scanned |
+| `scripts/export_ingest_sql.py` | Retrieved and pattern-scanned |
+| `scripts/import_records.py` | Retrieved and pattern-scanned |
+| `scripts/ingest.py` | Retrieved and pattern-scanned |
+| `scripts/install_dependencies.py` | Retrieved and pattern-scanned |
+| `scripts/isolated_target.py` | Retrieved and pattern-scanned |
+| `scripts/populate_embeddings.py` | Retrieved and pattern-scanned |
+| `scripts/production_smoke.py` | Retrieved and pattern-scanned |
+| `scripts/reset_demo_staff_passwords.py` | Retrieved and pattern-scanned |
+| `scripts/resolve_dependencies.py` | Retrieved and pattern-scanned |
+| `scripts/run_synthetic_ai.py` | Retrieved and pattern-scanned |
+| `scripts/seed_isolated_demo.py` | Retrieved and pattern-scanned |
+| `scripts/setup_checkpoints.py` | Retrieved and pattern-scanned |
+| `scripts/verify_import.py` | Retrieved and pattern-scanned |
+| `tests/conftest.py` | Retrieved and pattern-scanned |
+| `tests/data_validation/__init__.py` | Retrieved and pattern-scanned |
+| `tests/test_adaptive_intake.py` | Retrieved and pattern-scanned |
+| `tests/test_demo_session_binding.py` | Retrieved and pattern-scanned |
+| `tests/test_enrichment_workflow.py` | Retrieved and pattern-scanned |
+| `tests/test_error_contract.py` | Retrieved and pattern-scanned |
+| `tests/test_external_intake_contract.py` | Retrieved and pattern-scanned |
+| `tests/test_field_access.py` | Retrieved and pattern-scanned |
+| `tests/test_final_recovery.py` | Retrieved and pattern-scanned |
+| `tests/test_foundation.py` | Retrieved and pattern-scanned |
+| `tests/test_gemini_workspace.py` | Retrieved and pattern-scanned |
+| `tests/test_isolated_redesign.py` | Retrieved and pattern-scanned |
+| `tests/test_live_communication.py` | Retrieved and pattern-scanned |
+| `tests/test_m02.py` | Retrieved and pattern-scanned |
+| `tests/test_m03.py` | Retrieved and pattern-scanned |
+| `tests/test_m04.py` | Retrieved and pattern-scanned |
+| `tests/test_m042.py` | Retrieved and pattern-scanned |
+| `tests/test_m043.py` | Retrieved and pattern-scanned |
+| `tests/test_m044_live.py` | Retrieved and pattern-scanned |
+| `tests/test_m05.py` | Retrieved and pattern-scanned |
+| `tests/test_m051.py` | Retrieved and pattern-scanned |
+| `tests/test_m052.py` | Retrieved and pattern-scanned |
+| `tests/test_m06.py` | Retrieved and pattern-scanned |
+| `tests/test_m07.py` | Retrieved and pattern-scanned |
+| `tests/test_m081.py` | Retrieved and pattern-scanned |
+| `tests/test_m09.py` | Retrieved and pattern-scanned |
+| `tests/test_m092.py` | Retrieved and pattern-scanned |
+| `tests/test_m0921.py` | Retrieved and pattern-scanned |
+| `tests/test_m093.py` | Retrieved and pattern-scanned |
+| `tests/test_m094.py` | Retrieved and pattern-scanned |
+| `tests/test_m095_manifest.py` | Retrieved and pattern-scanned |
+| `tests/test_m097_authorized_resume.py` | Retrieved and pattern-scanned |
+| `tests/test_m097_hybrid.py` | Retrieved and pattern-scanned |
+| `tests/test_m097_postgres_resume.py` | Retrieved and pattern-scanned |
+| `tests/test_m097_reference_graph.py` | Retrieved and pattern-scanned |
+| `tests/test_m101_civic.py` | Retrieved and pattern-scanned |
+| `tests/test_m101_coordination.py` | Retrieved and pattern-scanned |
+| `tests/test_m101_postgres_lifecycle.py` | Retrieved and pattern-scanned |
+| `tests/test_m101_recovery.py` | Retrieved and pattern-scanned |
+| `tests/test_m101_resolution.py` | Retrieved and pattern-scanned |
+| `tests/test_m13_assistance.py` | Retrieved and pattern-scanned |
+| `tests/test_m15_diagnostics.py` | Retrieved and pattern-scanned |
+| `tests/test_m17_staff_email.py` | Retrieved and pattern-scanned |
+| `tests/test_m18_release.py` | Retrieved and pattern-scanned |
+| `tests/test_m20_foundation.py` | Retrieved and pattern-scanned |
+| `tests/test_m23_local_intelligence.py` | Retrieved and pattern-scanned |
+| `tests/test_m24_communication.py` | Retrieved and pattern-scanned |
+| `tests/test_m25_decision_receipt.py` | Retrieved and pattern-scanned |
+| `tests/test_m25_observability.py` | Retrieved and pattern-scanned |
+| `tests/test_m29_routine_policy.py` | Retrieved and pattern-scanned |
+| `tests/test_m36_dataset_intelligence.py` | Retrieved and pattern-scanned |
+| `tests/test_m37_incident_policy.py` | Retrieved and pattern-scanned |
+| `tests/test_m37_predictive_risk.py` | Retrieved and pattern-scanned |
+| `tests/test_m38_consent_callbacks.py` | Retrieved and pattern-scanned |
+| `tests/test_m38_integrations.py` | Retrieved and pattern-scanned |
+| `tests/test_m42_1_devops.py` | Retrieved and pattern-scanned |
+| `tests/test_m42_stabilization.py` | Retrieved and pattern-scanned |
+| `tests/test_postgres_integration.py` | Retrieved and pattern-scanned |
+| `tests/test_routine_dispatch_protection.py` | Retrieved and pattern-scanned |
+| `tests/test_staff_enrollment.py` | Retrieved and pattern-scanned |
+| `tests/test_trace_provider_metadata.py` | Retrieved and pattern-scanned |
+| `tests/test_z_release_acceptance.py` | Retrieved and pattern-scanned |
+| `verify_schema.py` | Retrieved and pattern-scanned |

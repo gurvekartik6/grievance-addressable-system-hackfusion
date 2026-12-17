@@ -14,4 +14,4 @@ export async function restoreSession():Promise<string|null>{
  }
  throw new Error('Session unavailable');
 }
-export function clearSession(){return serializeWrite(async()=>{const r=await exchange('DELETE',undefined,true);if(!r.ok)throw new Error('Session unavailable')})}
+export function clearSession(){return serializeWrite(async()=>{for(let attempt=0;attempt<2;attempt++){try{const r=await exchange('DELETE',undefined,true);if(r.ok)return}catch{} }throw new Error('Session unavailable')})}

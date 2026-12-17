@@ -12,15 +12,21 @@ async def take_quota(subject,scope,limit,window_seconds=60):
         return
     if AsyncSessionFactory is None:
         raise HTTPException(503,'Quota service unavailable')
-    now=datetime.now(timezone.utc)
-    window=int(now.timestamp())//window_seconds
     key=sha256(f'{scope}:{subject}'.encode()).hexdigest()
     bucket='rate_limit:'+scope
     async with AsyncSessionFactory() as db:
         async with db.begin():
             await db.execute(text('SELECT pg_advisory_xact_lock(hashtext(:bucket),hashtext(:key))'),{'bucket':bucket,'key':key})
             row=await db.scalar(select(IdempotencyRecord).where(IdempotencyRecord.scope==bucket,IdempotencyRecord.idempotency_key==key).with_for_update())
-            count=0 if not row or (row.response_snapshot or {}).get('window')!=window else int(row.response_snapshot.get('count',0))
+            # Compute the window after acquiring the lock, not before waiting for it.
+            now=datetime.now(timezone.utc)
+            window=int(now.timestamp())//window_seconds
+            stored=row.response_snapshot if row else None
+            if row and (not isinstance(stored,dict) or type(stored.get('window')) is not int or type(stored.get('count')) is not int or stored['count']<0):
+                raise HTTPException(503,'Quota service unavailable')
+            if stored and stored['window']>window:
+                raise HTTPException(503,'Quota service unavailable')
+            count=stored['count'] if stored and stored['window']==window else 0
             if count>=limit:
                 raise HTTPException(429,'Request quota exceeded',headers={'Retry-After':str(max(1,(window+1)*window_seconds-int(now.timestamp())))})
             data={'window':window,'count':count+1}

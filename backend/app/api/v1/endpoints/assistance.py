@@ -20,8 +20,15 @@ class Intake(BaseModel):
 async def intake(data:Intake,response:Response,actor=Depends(principal),db=Depends(get_db_session)):
     if not actor.user_id or not actor.allows('citizen:self'): raise HTTPException(403,'Citizen permission required')
     response.headers['Cache-Control']='no-store'
-    rows=(await db.execute(select(GrievanceCategory,Department.name).join(Department,Department.id==GrievanceCategory.responsible_department_id).where(Department.is_active.is_(True),GrievanceCategory.sla_days.is_not(None)).limit(500))).all()
-    by_code={c.source_category_id or c.code:(c,name) for c,name in rows}
+    catalog=select(GrievanceCategory,Department.name).join(Department,Department.id==GrievanceCategory.responsible_department_id).where(Department.is_active.is_(True),GrievanceCategory.sla_days.is_not(None))
+    rows=list((await db.execute(catalog.order_by(GrievanceCategory.code,GrievanceCategory.id).limit(501))).all())
+    truncated=len(rows)>500
+    rows=rows[:500]
+    # An explicitly chosen valid category must remain selectable beyond the advisory cap.
+    if data.category_candidate and not any(c.id==data.category_candidate for c,_ in rows):
+        chosen=(await db.execute(catalog.where(GrievanceCategory.id==data.category_candidate))).first()
+        if chosen:rows.append(chosen)
+    by_code={str(c.id):(c,name) for c,name in rows}
     candidates=[{'id':str(by_code[code][0].id),'name':by_code[code][0].name,'department':by_code[code][1],'sla_days':by_code[code][0].sla_days,'protected':bool(by_code[code][0].sensitive or by_code[code][0].identity_hiding)} for code in rank_imported_categories(data.description,{code:item[0] for code,item in by_code.items()})]
     valid=any(c.id==data.category_candidate for c,_ in rows)
     from backend.app.agents.local_intelligence import urgency,master_priority
@@ -50,7 +57,7 @@ async def intake(data:Intake,response:Response,actor=Depends(principal),db=Depen
             'urgency':urgency(data.description),'protected':protected,**extracted,
             'missing_details':[k for k,v in [('description',data.description),('locality',locality),('category',valid)] if not v],
         },
-        'mode':'local_adaptive_assistance','candidates':candidates,
+        'mode':'local_adaptive_assistance','candidates':candidates,'catalog_truncated':truncated,
         'next_prompt':next_citizen_step(data.description,locality,valid),
         'external_processing':False,'submission_authorized':False,
     }
