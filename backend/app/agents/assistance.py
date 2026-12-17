@@ -76,3 +76,43 @@ def plan_steps(status,designated,acknowledged,total,completed,support_blocked):
     if not total: return ['Prepare an inspection work order']
     if completed<total: return ['Review work order dependencies','Complete outstanding work orders']
     return ['Prepare resolution evidence','Submit resolution for independent review']
+
+
+# Language aliases describe service concepts, not authorization or category IDs.
+# Match them to the active master by the canonical service label, so changing an
+# identifier cannot silently change the policy applied to a complaint.
+SERVICE_LABELS=(
+ 'Potholes / damaged roads','Footpath / sidewalk damage','Pipeline leakage',
+ 'Irregular water supply','Water quality concern','Missed waste collection',
+ 'Open dumping / litter','Blocked drainage','Streetlight not working',
+ 'Exposed wire / electrical hazard','Public health centre facility issue',
+ 'Unsafe public sanitation condition','Delayed certificate / record service',
+ 'Land record correction request','Gram panchayat service issue',
+ 'Public park / public space maintenance','Women safety / harassment concern',
+ 'Child safety / protection concern','Welfare scheme application delay',
+ 'Government school infrastructure issue','Bus stop / public transport facility issue',
+ 'Agricultural extension service request','Irrigation support / canal maintenance',
+ 'Veterinary service access issue','Ration shop service grievance',
+ 'Threat / immediate public safety concern','Localised flooding / storm damage',
+ 'Complaint routed to wrong department','Repeated unresolved civic issue',
+ 'Confidential medical-service access concern',
+)
+
+def normalize_label(value):
+    return ' '.join(unicodedata.normalize('NFKC',value or '').casefold().split())
+
+LABEL_ALIASES={normalize_label(label):TERMS[f'C{i:03}'] for i,label in enumerate(SERVICE_LABELS,1)}
+
+def imported_terms(category):
+    record=(getattr(category,'policy_metadata',None) or {}).get('record') or {}
+    label=normalize_label(record.get('subcategory') or getattr(category,'name',''))
+    return tuple(dict.fromkeys([label,*[part.strip() for part in label.split('/') if len(part.strip())>=5],*LABEL_ALIASES.get(label,())]))
+
+def rank_imported_categories(description,categories):
+    value=normalize_label(description)
+    matches=[]
+    for code,category in categories.items():
+        score=sum(len(term) for term in imported_terms(category) if term and term in value)
+        if score:
+            matches.append((bool(category.sensitive or category.identity_hiding),score,code))
+    return [code for _,__,code in sorted(matches,key=lambda x:(-int(x[0]),-x[1],x[2]))[:3]]
