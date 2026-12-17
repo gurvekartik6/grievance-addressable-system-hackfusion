@@ -2,6 +2,7 @@
 import asyncio
 import hashlib
 import json
+import os
 from sqlalchemy import select
 from scripts.ingest import stable_id
 from scripts.data_validation.loader import load_all_datasets
@@ -33,6 +34,11 @@ async def compare(session, datasets, *, versioned=False):
     return issues
 
 async def main():
+    import argparse
+    from pathlib import Path
+    parser=argparse.ArgumentParser()
+    parser.add_argument('--source-dir',type=Path)
+    args=parser.parse_args()
     from backend.app.core.config import settings
     from scripts.isolated_target import require_isolated_target
     from backend.app.infrastructure.database.session import AsyncSessionFactory
@@ -40,8 +46,9 @@ async def main():
     require_isolated_target(settings.database_url)
     try:
         async with AsyncSessionFactory() as session:
-            issues = await compare(session, load_all_datasets())
-        print('\n'.join(issues) if issues else 'All 850 source records match')
+            datasets=load_all_datasets(args.source_dir)
+            issues = await compare(session, datasets, versioned=bool(args.source_dir or os.getenv('JANSAHAYAK_EVALUATION_DATA_DIR')))
+        print('\n'.join(issues) if issues else f'All {sum(len(rows) for rows in datasets.values())} source records match')
         if issues: raise SystemExit(1)
     finally:
         await dispose_database_engine()
