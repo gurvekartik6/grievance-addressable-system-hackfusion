@@ -45,7 +45,15 @@ async def seed(db,output):
                 cats=(await db.scalars(select(GrievanceCategory).where(GrievanceCategory.source_category_id.is_not(None)))).all()
                 for cat in cats:
                     if not await db.scalar(select(PolicyVersion.id).where(PolicyVersion.policy_key==f'category:{cat.id}').limit(1)):
-                        db.add(PolicyVersion(policy_key=f'category:{cat.id}',version=1,status='active',rules={'schema_version':1,'require_human_review':True},effective_from=datetime.now(timezone.utc)))
+                        record=(cat.policy_metadata or {}).get('record') or {}
+                        routine=(cat.auto_resolution_allowed and not cat.sensitive and not cat.identity_hiding
+                                 and record.get('sensitive')=='FALSE' and record.get('identity_hiding')=='FALSE'
+                                 and record.get('auto_resolution_allowed')=='TRUE'
+                                 and str(record.get('default_priority','')).upper()=='LOW')
+                        rules=({'schema_version':2,'require_human_review':False,
+                                'routine_tool':'isolated_mock_fulfillment','minimum_confidence':0.85}
+                               if routine else {'schema_version':1,'require_human_review':True})
+                        db.add(PolicyVersion(policy_key=f'category:{cat.id}',version=1,status='active',rules=rules,effective_from=datetime.now(timezone.utc)))
                 count=0
                 for email,portal,code,kind,name in account_specs():
                     if await db.scalar(select(User.id).where(User.email==email)): raise ValueError('Demo account already exists; refusing to overwrite')
