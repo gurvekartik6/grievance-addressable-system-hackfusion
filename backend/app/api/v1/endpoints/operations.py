@@ -94,3 +94,27 @@ async def failures(actor=Depends(principal),db=Depends(get_db_session),limit:int
     # No subject IDs, payloads, checkpoint data or raw exception details.
     return {'events':[{'type':e.event_type,'status':e.status,'attempts':e.attempt_count,'created_at':e.created_at,'overdue':e.available_at<=now} for e in events],
         'workflows':[{'type':w.workflow_type,'status':w.status,'error_code':w.last_error_code,'created_at':w.created_at} for w in workflows]}
+
+
+@router.get('/admin/integrations')
+async def integrations(actor=Depends(principal),db=Depends(get_db_session)):
+    """Metadata-only provider evidence; live notification rows backed by a live outbox event."""
+    authorize(actor)
+    from backend.app.core.config import settings
+    from backend.app.models.registry import Notification
+    from backend.app.services.live_communication import EVENT, configured_channels
+    now=datetime.now(timezone.utc)
+    channels=configured_channels()
+    states=('pending','provider_accepted','delivery_unknown','failed')
+    since=now-timedelta(days=30)
+    rows=(await db.execute(select(Notification.channel,Notification.status,func.count())
+        .where(Notification.channel.in_(tuple(channels)),Notification.status.in_(states),
+            Notification.created_at>=since,Notification.created_at<=now,
+            select(OutboxEvent.id).where(OutboxEvent.aggregate_id==Notification.id,
+                OutboxEvent.aggregate_type=='notification',OutboxEvent.event_type==EVENT).exists())
+        .group_by(Notification.channel,Notification.status))).all()
+    counts={(channel,status):int(count) for channel,status,count in rows}
+    return {'live_enabled':settings.live_channels,'period_start':since,'period_end':now,
+        'channels':[{'channel':channel,'configured':configured,
+            'counts':{state:counts.get((channel,state),0) for state in states}}
+            for channel,configured in channels.items()]}

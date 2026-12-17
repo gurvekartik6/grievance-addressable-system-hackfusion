@@ -5,7 +5,8 @@ import asyncio
 import json
 import re
 from datetime import datetime,timezone,timedelta
-from urllib.parse import urlsplit
+from base64 import b64encode
+from urllib.parse import urlsplit, urlencode
 from urllib.request import Request,build_opener,HTTPRedirectHandler
 from urllib.error import HTTPError
 from uuid import uuid5,NAMESPACE_URL,UUID
@@ -28,6 +29,8 @@ def destination(uid,channel):
         if not re.fullmatch(r'[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+',raw):return None
         if raw.lower().endswith(('.invalid','.example','.test','.localhost','@example.com','@example.org','@example.net')):return None
         return raw if settings.resend_api_key and settings.resend_from_email else None
+    if channel=='sms':
+        return raw if sms_ready() and re.fullmatch(r'\+[1-9]\d{7,14}',raw) else None
     if channel=='whatsapp':
         if not re.fullmatch(r'\+[1-9]\d{7,14}',raw):return None
         if not all((settings.whatsapp_access_token,settings.whatsapp_phone_number_id,settings.whatsapp_graph_version,settings.whatsapp_template_name)):return None
@@ -35,9 +38,29 @@ def destination(uid,channel):
         return raw[1:]
     return None
 
+def sms_ready():
+    return bool(re.fullmatch(r'AC[0-9a-fA-F]{32}',settings.twilio_account_sid)
+        and re.fullmatch(r'SK[0-9a-fA-F]{32}',settings.twilio_api_key_sid)
+        and re.fullmatch(r'MG[0-9a-fA-F]{32}',settings.twilio_messaging_service_sid)
+        and settings.twilio_api_key_secret)
+
 def n8n_ready():
-    url=urlsplit(settings.n8n_webhook_url)
-    return bool(url.scheme=='https' and url.hostname and not url.username and not url.password and settings.n8n_webhook_token)
+    try:
+        url=urlsplit(settings.n8n_webhook_url)
+        return bool(url.scheme=='https' and url.hostname and not url.username and not url.password
+                    and not url.fragment and url.port in (None,443) and settings.n8n_webhook_token)
+    except ValueError:
+        return False
+
+def configured_channels():
+    """Configuration presence only; never evidence of a successful delivery."""
+    return {
+        'email':bool(settings.resend_api_key and settings.resend_from_email),
+        'whatsapp':bool(settings.whatsapp_access_token and re.fullmatch(r'\d+',settings.whatsapp_phone_number_id)
+            and re.fullmatch(r'v\d+\.\d+',settings.whatsapp_graph_version) and settings.whatsapp_template_name),
+        'sms':sms_ready(),
+        'n8n':n8n_ready(),
+    }
 
 async def enqueue_live(db,event,g,c,*,citizen_id=None,user_id=None):
     if not settings.live_channels or not eligible(g,c) or event.event_type not in EVENTS:return
@@ -45,7 +68,7 @@ async def enqueue_live(db,event,g,c,*,citizen_id=None,user_id=None):
     uid=user_id or (citizen.user_id if citizen else None)
     user=await db.get(User,uid) if uid else None
     if not user or not user.is_active or user.is_service_account:return
-    for channel in ('email','whatsapp'):
+    for channel in ('email','whatsapp','sms'):
         if destination(uid,channel):
             await enqueue(db,event,g,channel,citizen_id=citizen_id,user_id=user_id)
 
@@ -63,7 +86,10 @@ class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs):return None
 
 def post_json(url,headers,body):
-    req=Request(url,data=json.dumps(body).encode(),headers={'Content-Type':'application/json',**headers},method='POST')
+    return post_body(url,headers,json.dumps(body).encode(),'application/json')
+
+def post_body(url,headers,body,content_type):
+    req=Request(url,data=body,headers={'Content-Type':content_type,**headers},method='POST')
     with build_opener(NoRedirect()).open(req,timeout=10) as response:
         raw=response.read(65537)
         if len(raw)>65536:raise ValueError('Oversized provider response')
@@ -76,6 +102,18 @@ def send(channel,target,event,nid,event_id):
     if channel=='whatsapp':
         result=post_json('https://graph.facebook.com/'+settings.whatsapp_graph_version+'/'+settings.whatsapp_phone_number_id+'/messages',{'Authorization':'Bearer '+settings.whatsapp_access_token},{'messaging_product':'whatsapp','to':target,'type':'template','template':{'name':settings.whatsapp_template_name,'language':{'code':settings.whatsapp_template_language}}})
         return result['messages'][0]['id']
+    if channel=='sms':
+        if not sms_ready() or not isinstance(target,str) or not re.fullmatch(r'\+[1-9]\d{7,14}',target):
+            raise ValueError('SMS is not configured or authorized')
+        auth=b64encode((settings.twilio_api_key_sid+':'+settings.twilio_api_key_secret).encode()).decode()
+        url='https://api.twilio.com/2010-04-01/Accounts/'+settings.twilio_account_sid+'/Messages.json'
+        body=urlencode({'To':target,'MessagingServiceSid':settings.twilio_messaging_service_sid,
+            'Body':'An update is available in your JanSahayak AI account. Sign in to view it.'}).encode()
+        result=post_body(url,{'Authorization':'Basic '+auth},body,'application/x-www-form-urlencoded')
+        sid=result.get('sid')
+        if not isinstance(sid,str) or not re.fullmatch(r'SM[0-9a-fA-F]{32}',sid) or result.get('status') not in ('accepted','queued','sending','sent','delivered'):
+            raise ValueError('Unverified SMS acknowledgement')
+        return sid
     if channel=='n8n':
         result=post_json(settings.n8n_webhook_url,{'Authorization':'Bearer '+settings.n8n_webhook_token,'Idempotency-Key':str(nid)},{'event_id':event_id,'dispatch_id':str(nid),'event_type':event})
         if result.get('accepted') is not True or result.get('dispatch_id')!=str(nid):raise ValueError('Unverified workflow acknowledgement')
@@ -150,7 +188,7 @@ async def process_live_one(factory):
     except HTTPError as exc:
         # Only explicit rate-limit rejection from the named messaging providers is retried.
         # Transport failures and ambiguous workflow responses remain unknown.
-        if channel in ('email','whatsapp') and exc.code==429:
+        if channel in ('email','whatsapp','sms') and exc.code==429:
             try: delay=max(5,min(900,int(exc.headers.get('Retry-After','30'))))
             except (ValueError,TypeError,AttributeError): delay=30
             async with factory() as db, db.begin():
