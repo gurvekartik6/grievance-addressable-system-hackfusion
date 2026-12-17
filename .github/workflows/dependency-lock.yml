@@ -1,29 +1,75 @@
-name: Resolve frontend dependency lock
-# Dependency preparation only; no application builds or tests.
+name: Resolve release dependencies
+# Dependency resolution only. No application builds, tests, audits or deployment commands.
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'frontend/package.json'
+      - 'frontend/.npmrc'
+      - 'pyproject.toml'
+      - '.github/workflows/dependency-lock.yml'
 permissions:
   contents: read
 concurrency:
-  group: dependency-lock-${{ github.ref }}
+  group: dependency-lock-main
   cancel-in-progress: true
 jobs:
   resolve:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    defaults:
-      run:
-        working-directory: frontend
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Resolve npm lockfile without lifecycle scripts
-        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
-      - name: Retain lockfile for an explicit main-branch commit
-        uses: actions/upload-artifact@v4
+      - uses: actions/setup-python@v5
         with:
-          name: frontend-dependency-lock
-          path: frontend/package-lock.json
+          python-version: '3.12'
+      - name: Resolve npm dependencies without lifecycle scripts
+        working-directory: frontend
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+      - name: Resolve Python constraints for Linux Python 3.12
+        run: |
+          python -m pip install uv==0.7.13
+          uv pip compile pyproject.toml --python-version 3.12 --extra ai -o locks/production.txt
+          uv pip compile pyproject.toml --python-version 3.12 --extra ai --extra dev -o locks/development.txt
+          uv pip compile pyproject.toml --python-version 3.12 --extra ai --extra dev --extra semantic -o locks/semantic.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: resolved-release-locks
+          path: |
+            frontend/package-lock.json
+            locks/production.txt
+            locks/development.txt
+            locks/semantic.txt
           if-no-files-found: error
+  commit-locks:
+    needs: resolve
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: resolved-release-locks
+          path: .
+      - name: Commit only resolved dependency files to unchanged main
+        env:
+          SOURCE_SHA: ${{ github.sha }}
+        run: |
+          set -eu
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$SOURCE_SHA"
+          git add -- frontend/package-lock.json locks/production.txt locks/development.txt locks/semantic.txt
+          if git diff --cached --quiet; then exit 0; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m "Lock resolved frontend and backend dependencies"
+          git push origin HEAD:main

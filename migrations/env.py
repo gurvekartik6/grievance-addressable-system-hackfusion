@@ -8,13 +8,7 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from backend.app.core.config import settings
-from backend.app.infrastructure.database.base import Base
-import backend.app.models  # noqa: F401
-
-from backend.app.models.base import Base
-
-
-
+from backend.app.models import Base
 
 # --------------------------------------------------
 # Alembic Configuration
@@ -27,7 +21,6 @@ if config.config_file_name is not None:
 
 
 # Import model metadata for migration autogeneration.
-# target_metadata = Base.metadata
 target_metadata = Base.metadata
 
 

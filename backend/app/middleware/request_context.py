@@ -38,9 +38,12 @@ class RequestContextMiddleware:
             if message["type"] == "http.response.start":
                 started=True
                 headers = list(message.get("headers", []))
-                headers.append(
-                    (b"x-request-id", request_id.encode("ascii"))
-                )
+                headers = [(k, v) for k, v in headers if k.lower() != b'x-request-id']
+                headers.append((b'x-request-id', request_id.encode('ascii')))
+                # Sensitive authenticated projections and errors must not be cached.
+                if any(k.lower() == b'authorization' for k, _ in scope.get('headers', [])):
+                    headers = [(k, v) for k, v in headers if k.lower() != b'cache-control']
+                    headers.append((b'cache-control', b'no-store, private'))
                 message["headers"] = headers
 
             await send(message)

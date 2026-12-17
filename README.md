@@ -26,12 +26,12 @@ The application uses PostgreSQL/pgvector, FastAPI, Next.js/React, LangGraph and 
 
 ## Development setup
 
-Use Python 3.11+ and Node.js 22. Install backend dependencies from the repository root:
+Use Python 3.12 and Node.js 22 for the reference deployment (Python 3.11+ remains supported by the manifest). Install backend dependencies from the repository root:
 
 ```sh
 python -m venv .venv
 # Activate the virtual environment for your operating system.
-python -m pip install -e ".[dev,ai]"
+python scripts/install_dependencies.py --profile development --editable
 ```
 
 Copy `.env.example` to `.env` and configure a separate, authorized testing database. Do not commit credentials. Use [the isolated Neon runbook](docs/isolated-neon-testing.md) for remote demo setup, database migration and account provisioning. Existing provisioned accounts must not be reseeded.
@@ -44,7 +44,7 @@ In a separate terminal:
 
 ```sh
 cd frontend
-npm install
+npm ci # when the generated package-lock.json is present; otherwise npm install
 npm run dev -- --hostname 127.0.0.1
 ```
 
@@ -68,7 +68,7 @@ The output directory for batches must not already exist. Offline export is not a
 Use an independently authorized fresh isolated database and the existing isolated configuration.
 The optional semantic dependency is separate from the hosted baseline:
 ```sh
-python -m pip install -e ".[dev,ai,semantic]"
+python scripts/install_dependencies.py --profile semantic --editable
 ```
 Install a vetted local multilingual sentence-transformer model with 768-dimensional output (for example paraphrase-multilingual-mpnet-base-v2) in an operator-controlled directory, and set LOCAL_EMBEDDING_MODEL_PATH to that directory. No live complaint text is sent to an external embedding provider. Keep model artifacts immutable and restart the service when changing them.
 
@@ -102,4 +102,4 @@ The predictive worker uses verified historical duration, elapsed case and stage 
 
 The full six-job GitHub Actions workflow remains available for manual dispatch and pull requests. Ordinary development pushes do not trigger it. All checks must pass on the intended release commit before the project is treated as verified.
 
-M42 stabilization fixes are documented in [M42 stabilization](docs/M42_STABILIZATION.md). The manual dependency-lock workflow resolves the current frontend manifest without running tests; commit its registry-generated lockfile before release. Full acceptance, live provider verification, reproducible frontend dependency locking and installed dependency vulnerability checks are still pending. Never run acceptance tests or seed mock identities on production.
+M42 stabilization fixes are documented in [M42 stabilization](docs/M42_STABILIZATION.md). The dependency-only workflow resolves npm and Python constraints on main and commits only those files if the branch head is unchanged. See [dependency constraints](locks/README.md). The source-only stabilization pass does not establish that resolution succeeded. Full acceptance, live provider verification, installed dependency vulnerability checks and completion of any outstanding source-review findings remain pending. Never run acceptance tests or seed mock identities on production.

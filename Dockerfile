@@ -1,9 +1,10 @@
 FROM python:3.12-slim
 WORKDIR /app
 COPY pyproject.toml ./
+COPY locks locks
 COPY backend backend
 COPY scripts scripts
-RUN pip install --no-cache-dir ".[ai]" && useradd --create-home appuser
+RUN python scripts/install_dependencies.py --profile production && useradd --create-home appuser
 COPY alembic.ini ./
 COPY migrations migrations
 COPY data data

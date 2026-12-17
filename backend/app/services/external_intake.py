@@ -156,7 +156,9 @@ async def step(db,actor,user,row,command,value,event_key):
             if draft.expires_at and draft.expires_at<=datetime.now(timezone.utc):return 'portal'
             view=await service.recover_draft(draft_id)
             return next_prompt(view)
-        view=await service.create_draft(DraftCreate(language=user.preferred_language if user.preferred_language in ('en','hi','mr','gu','te') else 'en',
+        profile=await service.profile()
+        language=profile.preferred_language if profile else user.preferred_language
+        view=await service.create_draft(DraftCreate(language=language if language in ('en','hi','mr','gu','te') else 'en',
             input_mode='text',draft_fields=DraftFields()),transaction=False)
         row.response_snapshot={**data,'draft_id':view['draft_id']};return 'start'
     if command=='STATUS':
@@ -239,7 +241,8 @@ async def receive(db,channel,sender,body,event_key):
         code='invalid'
     # Re-read after a savepoint rollback, avoiding expired ORM attributes.
     user=await db.get(User,uid)
-    lang=user.preferred_language
+    profile=await CitizenService(db,uid).profile()
+    lang=profile.preferred_language if profile else user.preferred_language
     await queue_reply(db,uid,channel,code,lang,event_key,digest(token))
     rid=uuid5(NAMESPACE_URL,f'jansahayak:external-turn:{event_key}')
     db.add(AgentRun(id=rid,agent_name='external_intake',agent_version='1',model_provider='local',
