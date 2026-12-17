@@ -4,6 +4,7 @@ import '../styles/responsive.css';
 import '../styles/service-design.css';
 import '../styles/experience.css';
 import '../styles/control-density.css';
+import '../styles/workspace-final.css';
 import {SessionProvider} from './session';
 import {ToastProvider} from './toast';
 export const metadata = { title: 'JanSahayak AI', description: 'Public grievance services' };

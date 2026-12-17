@@ -1,0 +1,25 @@
+/* Task-first role workspaces; scoped to prevent public-page cascade regressions. */
+.civic-workspace .service-navigation .workspace-advanced {border-top:1px solid var(--service-line);padding-top:10px}
+.civic-workspace .workspace-advanced summary,.civic-workspace .workspace-detail summary {cursor:pointer;font-weight:600;color:var(--service-ink);padding:9px 4px;line-height:1.45;overflow-wrap:anywhere}
+.civic-workspace .workspace-advanced .service-nav-items {margin-top:7px}
+.civic-workspace .workspace-detail {border:1px solid var(--service-line);border-radius:9px;padding:8px 12px;margin:12px 0;background:var(--service-surface)}
+.civic-workspace .workspace-detail[open] {padding-bottom:12px}
+.civic-workspace .service-task-heading h2 {font-size:1.22rem;line-height:1.35;margin:2px 0;color:var(--service-ink);font-weight:650}
+.civic-workspace .dashboard-content,.civic-workspace .dashboard-content>fieldset {min-width:0;max-width:100%;overflow-wrap:anywhere}
+.civic-workspace .dashboard-content :is(input,select,textarea,table,svg,img) {max-width:100%}
+.civic-workspace .dashboard-content :is(.actions,.queue-filters,.service-case-list article) {gap:10px;min-width:0}
+.civic-workspace .dashboard-content .queue-result-count {margin:10px 0;color:var(--service-muted)}
+.civic-workspace .dashboard-content .work-order-list article {padding:12px;border:1px solid var(--service-line);border-radius:8px;margin:8px 0;background:var(--service-bg)}
+.civic-workspace .service-selected {padding:10px 12px;background:var(--service-soft);border-radius:8px;overflow-wrap:anywhere}
+.civic-workspace .dashboard-content :is(button,summary,a,input,textarea,select):focus-visible {outline:2px solid var(--service-accent);outline-offset:2px}
+.civic-workspace .dashboard-content button {white-space:normal;overflow-wrap:anywhere}
+.civic-workspace .dashboard-content .table-scroll {overflow-x:auto;max-width:100%}
+@media(max-width:760px){
+ .civic-workspace .service-navigation .service-nav-items {grid-template-columns:repeat(2,minmax(0,1fr))}
+ .civic-workspace .service-navigation .service-nav-group {margin-bottom:10px}
+ .civic-workspace .dashboard-content .queue-filters {display:grid;grid-template-columns:minmax(0,1fr)}
+ .civic-workspace .dashboard-content .queue-filters>* {min-width:0}
+ .civic-workspace .dashboard-content .work-order-list {padding:10px}
+ .civic-workspace .civic-header-tools {flex-wrap:wrap;min-width:0}
+}
+@media(max-width:380px){.civic-workspace .service-navigation button {font-size:.83rem}.civic-workspace .service-task-heading h2 {font-size:1.08rem}}
