@@ -90,12 +90,21 @@ async def process_live_one(factory):
             if not n:
                 event.status='dead_letter';event.last_error='Notification missing';return True
             payload=n.payload or {}
-            g=await db.get(Grievance,UUID(payload['grievance_id']))
+            try:
+                grievance_id=UUID(str(payload['grievance_id']))
+                source_event_id=UUID(str(payload['event_id']))
+            except (ValueError,TypeError,KeyError):
+                n.status='failed';n.last_error='Invalid delivery metadata';event.status='dead_letter';event.last_error=n.last_error;return True
+            source_event=await db.get(OutboxEvent,source_event_id)
+            if not source_event or source_event.aggregate_id!=grievance_id or source_event.event_type!=n.template_key:
+                n.status='failed';n.last_error='Delivery event mismatch';event.status='dead_letter';event.last_error=n.last_error;return True
+            g=await db.get(Grievance,grievance_id)
             c=await db.get(GrievanceCategory,g.category_id) if g else None
             citizen=await db.get(Citizen,n.citizen_id) if n.citizen_id else None
             uid=n.recipient_user_id or (citizen.user_id if citizen else None)
             user=await db.get(User,uid) if uid else None
             target=destination(uid,n.channel) if user and user.is_active and not user.is_service_account else None
+            if n.citizen_id and (not g or g.citizen_id!=n.citizen_id):target=None
             allowed=eligible(g,c) and n.template_key in EVENTS and payload.get('simulated') is False and ((n.channel=='n8n' and n.template_key in ASSIGNMENTS and n8n_ready()) or bool(target))
             if not allowed:
                 n.status='failed';n.last_error='Delivery not authorized or configured';event.status='dead_letter';event.last_error=n.last_error;return True
