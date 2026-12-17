@@ -105,7 +105,7 @@ async def integrations(actor=Depends(principal),db=Depends(get_db_session)):
     from backend.app.services.live_communication import EVENT, configured_channels
     now=datetime.now(timezone.utc)
     channels=configured_channels()
-    states=('pending','provider_accepted','delivery_unknown','failed','delivered')
+    states=('pending','provider_accepted','delivery_unknown','failed','delivered','workflow_completed','workflow_failed')
     since=now-timedelta(days=30)
     rows=(await db.execute(select(Notification.channel,Notification.status,func.count())
         .where(Notification.channel.in_(tuple(channels)),Notification.status.in_(states),

@@ -76,8 +76,8 @@ class CitizenService:
         if row.expires_at and row.expires_at <= datetime.now(timezone.utc):
             raise HTTPException(409, 'Draft expired')
 
-    async def update_draft(self, draft_id, data):
-        async with self.db.begin():
+    async def update_draft(self, draft_id, data, *, transaction=True):
+        async with (self.db.begin() if transaction else nullcontext()):
             row = await self.owned_draft(draft_id, True)
             self.check_editable(row, data.expected_draft_version)
             fields = {**row.draft_payload['fields'], **data.draft_fields.model_dump(mode='json', exclude_unset=True)}

@@ -57,6 +57,10 @@ class Settings(BaseSettings):
     twilio_api_key_sid: str = ""
     twilio_api_key_secret: str = ""
     twilio_messaging_service_sid: str = ""
+    external_intake_enabled: bool = False
+    resend_receiving_address: str = ""
+    production_auto_assignment: bool = False
+    production_auto_inspection: bool = False
     communication_binding_secret: str = ""
     resend_webhook_secret: str = ""
     whatsapp_app_secret: str = ""
@@ -67,6 +71,7 @@ class Settings(BaseSettings):
     twilio_webhook_url: str = ""
     n8n_webhook_url: str = ""
     n8n_webhook_token: str = ""
+    n8n_callback_secret: str = ""
     local_embedding_model_path: str = ""
     predictive_sla_enabled: bool = True
     incident_grouping_enabled: bool = True

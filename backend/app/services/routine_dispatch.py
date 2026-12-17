@@ -14,7 +14,7 @@ from backend.app.services.demo_identity import PROVIDER
 
 async def dispatch(db,event):
     started=datetime.now(timezone.utc)
-    if not settings.isolated_demo_mode:
+    if not (settings.isolated_demo_mode or (settings.environment=='production' and settings.production_auto_inspection)):
         return
     from backend.app.services.governance import context
     from backend.app.services.execution import approved, acknowledged_assignment, cycle_order_filter
@@ -25,19 +25,19 @@ async def dispatch(db,event):
         return
     owner=await db.get(Citizen,g.citizen_id) if g.citizen_id else None
     user=await db.get(User,owner.user_id) if owner and owner.user_id else None
-    if not user or not user.is_active or user.is_service_account or user.email!='citizen@jansahayak.example':
-        return
-    if not await db.scalar(select(ExternalIdentity.id).where(ExternalIdentity.user_id==user.id,
-            ExternalIdentity.provider==PROVIDER,ExternalIdentity.subject==str(user.id))):
-        return
+    if not user or not user.is_active or user.is_service_account:return
+    if settings.isolated_demo_mode:
+        if user.email!='citizen@jansahayak.example':return
+        if not await db.scalar(select(ExternalIdentity.id).where(ExternalIdentity.user_id==user.id,
+                ExternalIdentity.provider==PROVIDER,ExternalIdentity.subject==str(user.id))):return
     p=await approved(db,g,c,d)
     signal=policy_signal(g.description,c,(c.policy_metadata or {}).get('record'))
     # Human-approved assignment authorizes an inspection, not automatic closure.
     if signal.get('protected') or signal.get('urgent') is not False or signal.get('confidence_heuristic',0)<0.85 or g.priority not in ('low','normal','medium') or not g.description.strip() or not (g.locality_code or '').strip():
         return
     department=await db.get(Department,d)
-    if not department or not department.is_active or department.is_real_contact:
-        return
+    if not department or not department.is_active:return
+    if settings.isolated_demo_mode == bool(department.is_real_contact):return
     assignment=await acknowledged_assignment(db,g.id,d)
     if str(assignment.id)!=(event.payload or {}).get('assignment_id'):
         return
@@ -50,7 +50,7 @@ async def dispatch(db,event):
     oid=uuid5(NAMESPACE_URL,f'jansahayak:inspection:{assignment.id}:{p.id}')
     db.add(WorkOrder(id=oid,grievance_id=g.id,department_id=d,assignment_id=assignment.id,
         work_order_number=str(oid),title='Inspect and verify reported issue',
-        instructions='Review the approved synthetic grievance, inspect the reported conditions and record evidence. Do not mark completed without actual demonstration evidence.',
+        instructions=('Review the approved synthetic grievance and record demonstration evidence.' if settings.isolated_demo_mode else 'Review the approved grievance, inspect the reported conditions and record evidence. Do not mark completed without actual evidence.'),
         due_at=g.due_at))
     g.version+=1
     await record_tool(db,grievance_id=g.id,event_id=event.id,tool='dispatch_inspection',policy_id=p.id,confidence=signal['confidence_heuristic'],started_at=started)

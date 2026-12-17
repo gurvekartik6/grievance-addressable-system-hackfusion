@@ -6,6 +6,7 @@ import {Feedback} from './feedback';
 import {ServiceCard,Skeleton} from './service-ui';
 import CommunicationCentre,{type Notice} from './communication-centre';
 import ChannelConsent from './channel-consent';
+import ExternalIntake from './external-intake';
 import WorkspaceNavigation,{WorkspaceOverview} from './workspace-navigation';
 import WorkspaceHeading from './workspace-heading';
 import UserGuide from './user-guide';
@@ -54,6 +55,7 @@ export function WorkspaceFrame({controller:c,props,route,menus,role,summary,chil
  {['tracking','reviews','execution'].includes(c.view)&&<label>{tr(lang,'Search loaded records')}<input type="search" value={c.search} onChange={e=>c.Search(e.target.value)}/></label>}
  {c.show('notifications')&&<CommunicationCentre lang={lang} rows={notes} loaded={loaded} busy={c.busy} onRefresh={()=>void c.run(async()=>{Notes(await c.api<Notice[]>('/workspace/notifications'));Loaded(true)},true)} onRead={id=>void c.run(async()=>{await c.api('/workspace/notifications/'+encodeURIComponent(id)+'/read','POST');Notes(old=>old.map(n=>n.id===id?{...n,status:'read'}:n))})}/>}
  {c.show('notifications')&&process.env.NEXT_PUBLIC_ISOLATED_DEMO!=='true'&&<ChannelConsent key={props.token} token={props.token} lang={lang} logout={props.logout}/>}
+ {route===0&&c.show('notifications')&&process.env.NEXT_PUBLIC_ISOLATED_DEMO!=='true'&&<ExternalIntake key={props.token} token={props.token} lang={lang} logout={props.logout}/>}
  {route===0&&c.show('notifications')&&process.env.NEXT_PUBLIC_ISOLATED_DEMO==='true'&&<CommunicationSimulator token={props.token} lang={lang}/>}
  {children}</fieldset></div></div>
 }

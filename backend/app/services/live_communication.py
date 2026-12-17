@@ -96,11 +96,14 @@ def post_body(url,headers,body,content_type):
         if len(raw)>65536:raise ValueError('Oversized provider response')
         return json.loads(raw)
 
-def send(channel,target,event,nid,event_id):
+def send(channel,target,event,nid,event_id,reply=None):
     if channel=='email':
-        result=post_json('https://api.resend.com/emails',{'Authorization':'Bearer '+settings.resend_api_key,'Idempotency-Key':str(nid)},{'from':settings.resend_from_email,'to':[target],'subject':'JanSahayak AI update','text':'An update is available in your account. Sign in to the website to view it.'})
+        result=post_json('https://api.resend.com/emails',{'Authorization':'Bearer '+settings.resend_api_key,'Idempotency-Key':str(nid)},{'from':settings.resend_from_email,'to':[target],'subject':'JanSahayak AI update','text':reply or 'An update is available in your account. Sign in to the website to view it.'})
         return result['id']
     if channel=='whatsapp':
+        if reply:
+            result=post_json('https://graph.facebook.com/'+settings.whatsapp_graph_version+'/'+settings.whatsapp_phone_number_id+'/messages',{'Authorization':'Bearer '+settings.whatsapp_access_token},{'messaging_product':'whatsapp','to':target,'type':'text','text':{'body':reply}})
+            return result['messages'][0]['id']
         result=post_json('https://graph.facebook.com/'+settings.whatsapp_graph_version+'/'+settings.whatsapp_phone_number_id+'/messages',{'Authorization':'Bearer '+settings.whatsapp_access_token},{'messaging_product':'whatsapp','to':target,'type':'template','template':{'name':settings.whatsapp_template_name,'language':{'code':settings.whatsapp_template_language}}})
         return result['messages'][0]['id']
     if channel=='sms':
@@ -110,7 +113,7 @@ def send(channel,target,event,nid,event_id):
         url='https://api.twilio.com/2010-04-01/Accounts/'+settings.twilio_account_sid+'/Messages.json'
         from backend.app.services.channel_consent import verification_ready
         body=urlencode({'To':target,'MessagingServiceSid':settings.twilio_messaging_service_sid,
-            'Body':'An update is available in your JanSahayak AI account. Sign in to view it.',
+            'Body':reply or 'An update is available in your JanSahayak AI account. Sign in to view it.',
             **({'StatusCallback':settings.twilio_webhook_url} if verification_ready('sms') else {})}).encode()
         result=post_body(url,{'Authorization':'Basic '+auth},body,'application/x-www-form-urlencoded')
         sid=result.get('sid')
@@ -160,26 +163,33 @@ async def process_live_one(factory):
             if not n:
                 event.status='dead_letter';event.last_error='Notification missing';return True
             payload=n.payload or {}
-            try:
-                grievance_id=UUID(str(payload['grievance_id']))
-                source_event_id=UUID(str(payload['event_id']))
-            except (ValueError,TypeError,KeyError):
-                n.status='failed';n.last_error='Invalid delivery metadata';event.status='dead_letter';event.last_error=n.last_error;return True
-            source_event=await db.get(OutboxEvent,source_event_id)
-            if not source_event or source_event.aggregate_id!=grievance_id or source_event.event_type!=n.template_key:
-                n.status='failed';n.last_error='Delivery event mismatch';event.status='dead_letter';event.last_error=n.last_error;return True
-            g=await db.get(Grievance,grievance_id)
-            c=await db.get(GrievanceCategory,g.category_id) if g else None
-            citizen=await db.get(Citizen,n.citizen_id) if n.citizen_id else None
-            uid=n.recipient_user_id or (citizen.user_id if citizen else None)
-            user=await db.get(User,uid) if uid else None
-            target=destination(uid,n.channel) if user and user.is_active and not user.is_service_account else None
-            if target:
-                from backend.app.services.channel_consent import allowed
-                if not await allowed(db,uid,n.channel,claim=True):target=None
-            if n.citizen_id and (not g or g.citizen_id!=n.citizen_id or n.recipient_user_id is not None):target=None
-            if n.recipient_user_id and (not g or not c or not await staff_delivery_allowed(db,uid,g,c,n.template_key)):target=None
-            allowed=eligible(g,c) and n.template_key in EVENTS and payload.get('simulated') is False and ((n.channel=='n8n' and n.template_key in ASSIGNMENTS and n.citizen_id is None and n.recipient_user_id is None and n8n_ready()) or bool(target))
+            reply=None
+            if payload.get('external_reply') is True:
+                from backend.app.services.external_intake import reply_allowed,prompt
+                target=await reply_allowed(db,n)
+                allowed=bool(target and payload.get('simulated') is False)
+                if allowed:reply=prompt(payload['prompt'],payload.get('language','en'))
+            else:
+                try:
+                    grievance_id=UUID(str(payload['grievance_id']))
+                    source_event_id=UUID(str(payload['event_id']))
+                except (ValueError,TypeError,KeyError):
+                    n.status='failed';n.last_error='Invalid delivery metadata';event.status='dead_letter';event.last_error=n.last_error;return True
+                source_event=await db.get(OutboxEvent,source_event_id)
+                if not source_event or source_event.aggregate_id!=grievance_id or source_event.event_type!=n.template_key:
+                    n.status='failed';n.last_error='Delivery event mismatch';event.status='dead_letter';event.last_error=n.last_error;return True
+                g=await db.get(Grievance,grievance_id)
+                c=await db.get(GrievanceCategory,g.category_id) if g else None
+                citizen=await db.get(Citizen,n.citizen_id) if n.citizen_id else None
+                uid=n.recipient_user_id or (citizen.user_id if citizen else None)
+                user=await db.get(User,uid) if uid else None
+                target=destination(uid,n.channel) if user and user.is_active and not user.is_service_account else None
+                if target:
+                    from backend.app.services.channel_consent import allowed
+                    if not await allowed(db,uid,n.channel,claim=True):target=None
+                if n.citizen_id and (not g or g.citizen_id!=n.citizen_id or n.recipient_user_id is not None):target=None
+                if n.recipient_user_id and (not g or not c or not await staff_delivery_allowed(db,uid,g,c,n.template_key)):target=None
+                allowed=eligible(g,c) and n.template_key in EVENTS and payload.get('simulated') is False and ((n.channel=='n8n' and n.template_key in ASSIGNMENTS and n.citizen_id is None and n.recipient_user_id is None and n8n_ready()) or bool(target))
             if not allowed:
                 n.status='failed';n.last_error='Delivery not authorized or configured';event.status='dead_letter';event.last_error=n.last_error;return True
             # Commit uncertain state BEFORE network I/O. A crash cannot cause automatic duplicate sends.
@@ -189,7 +199,7 @@ async def process_live_one(factory):
     try:
         from backend.app.agents.tracing import trace_step
         with trace_step('provider_dispatch'):
-            receipt=await asyncio.to_thread(send,channel,target,kind,nid,event_id)
+            receipt=await asyncio.to_thread(send,channel,target,kind,nid,event_id,reply) if reply else await asyncio.to_thread(send,channel,target,kind,nid,event_id)
         if not isinstance(receipt,str) or not receipt or len(receipt)>180:raise ValueError('Invalid provider receipt')
     except HTTPError as exc:
         # Only explicit rate-limit rejection from the named messaging providers is retried.
@@ -213,8 +223,10 @@ async def process_live_one(factory):
         return True
     async with factory() as db:
         async with db.begin():
-            e=await db.get(OutboxEvent,eid);n=await db.get(Notification,nid)
+            e=await db.scalar(select(OutboxEvent).where(OutboxEvent.id==eid).with_for_update())
+            n=await db.scalar(select(Notification).where(Notification.id==nid).with_for_update())
             if not e or not n:return True
+            if n.status in ('workflow_completed','workflow_failed'):return True
             now=datetime.now(timezone.utc)
             n.status='provider_accepted';n.provider_reference=receipt;n.sent_at=now;n.last_error=None
             if channel in ('email','sms','whatsapp'):

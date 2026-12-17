@@ -113,7 +113,10 @@ async def inbound_once(db,channel,message_id,sender=None,body=None):
         request_hash=key,status='completed',response_snapshot={},
         expires_at=datetime.now(timezone.utc)+timedelta(days=30)).on_conflict_do_nothing(
             index_elements=['scope','idempotency_key']).returning(IdempotencyRecord.id))
-    if claimed and channel in ('sms','whatsapp'):await inbound_phone(db,channel,sender,body)
+    if claimed:
+        if channel in ('sms','whatsapp'):await inbound_phone(db,channel,sender,body)
+        from backend.app.services.external_intake import receive
+        await receive(db,channel,sender,body,key)
 
 async def resend_event(db,event):
     if not isinstance(event,dict):return
@@ -122,9 +125,10 @@ async def resend_event(db,event):
     kind=event.get('type')
     state={'email.delivered':'delivered','email.bounced':'failed','email.failed':'failed','email.suppressed':'failed'}.get(kind)
     if state:await observe(db,'email',data.get('email_id'),state)
-    if kind=='email.received':await inbound_once(db,'email',data.get('email_id'))
-    # A signed email.received event does NOT authenticate its From header.
-    # No account action, body download or model invocation is permitted from email.
+    if kind=='email.received':
+        # Provider fetch is performed before the transaction; sender header alone never authenticates.
+        incoming=event.get('_verified_intake') or {}
+        await inbound_once(db,'email',data.get('email_id'),incoming.get('sender'),incoming.get('text'))
 
 async def meta_event(db,event):
     if event.get('object')!='whatsapp_business_account':return

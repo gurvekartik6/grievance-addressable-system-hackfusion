@@ -102,12 +102,12 @@ async def no_officer(db,g,p):
 async def auto_assign(db,event):
     started=datetime.now(timezone.utc)
     # Human approval remains mandatory under the deployed category policy.
-    # Automatic dispatch/designation only on the isolated database.
-    if not settings.isolated_demo_mode:return
+    # Production automation is opt-in and restricted to active real departments.
+    if not (settings.isolated_demo_mode or (settings.environment=='production' and settings.production_auto_assignment)):return
     from backend.app.services.execution import approved
     from backend.app.services.governance import context
     g,c,d=await context(db,event.aggregate_id)
-    if g.status!='assignment_pending' or protected(g,c) or g.priority not in ('low','normal','medium'):return
+    if g.source_grievance_id is not None or g.status!='assignment_pending' or protected(g,c) or g.priority not in ('low','normal','medium'):return
     if event.event_type=='review.decision_recorded' and (event.payload or {}).get('version')!=g.version:return
     master=(c.policy_metadata or {}).get('record')
     signal=policy_signal(g.description,c,master)
@@ -117,6 +117,7 @@ async def auto_assign(db,event):
     p=await approved(db,g,c,d)
     dep=await db.get(Department,d)
     if not dep or not dep.is_active:return
+    if not settings.isolated_demo_mode and not dep.is_real_contact:return
     await db.execute(text('SELECT pg_advisory_xact_lock(hashtext(:key))'),{'key':'autoassign:'+str(d)})
     grant=select(UserRole.user_id).join(RolePermission,RolePermission.role_id==UserRole.role_id).join(Permission,Permission.id==RolePermission.permission_id).where(Permission.code=='execution:write',UserRole.scope_department_id==d)
     officers=(await db.execute(select(User,OfficerProfile).join(OfficerProfile,OfficerProfile.user_id==User.id).join(DepartmentMembership,DepartmentMembership.user_id==User.id).where(staff_filter(User.id),User.id.in_(grant),User.is_active.is_(True),User.is_service_account.is_(False),OfficerProfile.is_available.is_(True),DepartmentMembership.department_id==d,DepartmentMembership.membership_role=='officer').order_by(User.id))).all()
@@ -185,7 +186,7 @@ async def predictive_monitor(db):
 
 async def retry_unavailable_assignment(db):
     """Bounded, durable retry of an already escalated case; never bypass approval."""
-    if not settings.isolated_demo_mode:return False
+    if not (settings.isolated_demo_mode or (settings.environment=='production' and settings.production_auto_assignment)):return False
     from fastapi import HTTPException
     now=datetime.now(timezone.utc)
     async with db.begin():

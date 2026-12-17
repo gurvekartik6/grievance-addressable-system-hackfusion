@@ -50,6 +50,10 @@ async def consent_change(data:ConsentChange,response:Response,actor=Depends(prin
 @router.post('/webhooks/resend')
 async def resend_webhook(request:Request,db=Depends(get_db_session)):
     event=provider_callbacks.verify_resend(await provider_callbacks.bounded_body(request),request.headers)
+    from backend.app.services.resend_inbound import prepare
+    # Strip any provider payload field reserved for internal enrichment.
+    if isinstance(event,dict):event.pop('_verified_intake',None)
+    await prepare(event)
     async with db.begin():
         await provider_callbacks.resend_event(db,event)
     return {'received':True}
@@ -79,3 +83,31 @@ async def twilio_webhook(request:Request,db=Depends(get_db_session)):
     async with db.begin():
         inbound=await provider_callbacks.twilio_event(db,event)
     return Response('<Response/>',media_type='application/xml') if inbound else Response(status_code=204)
+
+
+@router.get('/citizen/external-intake')
+async def external_status(response:Response,actor=Depends(principal),db=Depends(get_db_session)):
+    from backend.app.services.external_intake import status
+    response.headers['Cache-Control']='no-store'
+    return await status(db,actor)
+
+class ExternalSession(BaseModel):
+    model_config=ConfigDict(extra='forbid')
+    channel:Literal['email','sms','whatsapp']
+
+@router.post('/citizen/external-intake/session')
+async def external_session(data:ExternalSession,response:Response,actor=Depends(principal),db=Depends(get_db_session)):
+    from backend.app.services.external_intake import issue
+    from backend.app.core.rate_limits import take_quota
+    response.headers['Cache-Control']='no-store'
+    await take_quota(str(actor.user_id),'external_session',5)
+    return await issue(db,actor,data.channel)
+
+
+@router.post('/webhooks/n8n')
+async def n8n_webhook(request:Request,db=Depends(get_db_session)):
+    from backend.app.services.n8n_completion import verify,observe
+    dispatch_id,event_id,status=verify(await provider_callbacks.bounded_body(request),request.headers)
+    async with db.begin():
+        await observe(db,dispatch_id,event_id,status)
+    return {'received':True}

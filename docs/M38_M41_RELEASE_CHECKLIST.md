@@ -19,3 +19,10 @@
 - Full production acceptance remains unverified. Do not assert successful live deliveries or release readiness.
 
 Phone verification requires configured signed webhook credentials and public service numbers; the UI displays the destination. Signed inbound email metadata is recorded without storing messages. No full external-channel grievance intake or arbitrary tool execution is implemented.
+
+## External intake and execution extension
+- Portal-issued time-limited capability, signed inbound email/SMS/WhatsApp, durable draft conversation, explicit version confirmation for non-protected grievances, localized fixed replies and privacy-safe clarification.
+- Opt-in production officer assignment and inspection order dispatch reuse human approval, current eligibility and acknowledgement gates. No physical work completion inferred.
+- Deferred: live provider setup and acceptance; n8n completion callback contract implemented; configure actual workflow and secret during provisioning.
+
+- Signed n8n completion and failure callbacks correlate to a claimed dispatch and are exposed separately from message delivery. They never mutate a case or work order.
