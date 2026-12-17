@@ -3,12 +3,21 @@ import hashlib
 import json
 from datetime import datetime
 from statistics import median
-from sqlalchemy import select
-from backend.app.models.registry import EvidenceRecord
+from sqlalchemy import select, func
+from backend.app.models.registry import EvidenceRecord, GrievanceCategory
 
 
 async def history_rows(db, category_id=None):
+    # The current master also governs historical retrieval, even if old evidence flags differ.
+    active_category=select(GrievanceCategory.id).where(
+        GrievanceCategory.source_category_id==EvidenceRecord.provenance['record']['category_id'].astext,
+        GrievanceCategory.sensitive.is_(False),GrievanceCategory.identity_hiding.is_(False),
+        GrievanceCategory.policy_metadata['record']['sensitive'].astext=='FALSE',
+        GrievanceCategory.policy_metadata['record']['identity_hiding'].astext=='FALSE',
+        func.coalesce(GrievanceCategory.policy_metadata['dataset_version'].astext,'')==func.coalesce(EvidenceRecord.provenance['dataset_version'].astext,''),
+    ).exists()
     query = select(EvidenceRecord).where(
+        active_category,
         EvidenceRecord.subject_type == "synthetic_history",
         EvidenceRecord.source_type == "SYNTHETIC_DEMO",
         EvidenceRecord.provenance["record"]["sensitive"].astext == "FALSE",

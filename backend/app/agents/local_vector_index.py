@@ -69,6 +69,10 @@ async def populate_active_batch(factory, path, limit=8):
             WHERE e.source_type='SYNTHETIC_DEMO' AND e.subject_type='synthetic_history'
               AND e.provenance->'record'->>'sensitive'='FALSE'
               AND e.provenance->'record'->>'identity_hiding'='FALSE'
+              AND EXISTS (SELECT 1 FROM grievance_categories c WHERE c.source_category_id=e.provenance->'record'->>'category_id'
+                AND NOT c.sensitive AND NOT c.identity_hiding
+                AND c.policy_metadata->'record'->>'sensitive'='FALSE' AND c.policy_metadata->'record'->>'identity_hiding'='FALSE'
+                AND coalesce(c.policy_metadata->>'dataset_version','')=coalesce(e.provenance->>'dataset_version',''))
               AND NOT EXISTS (SELECT 1 FROM synthetic_evidence_embeddings v
                 WHERE v.evidence_id=e.id AND v.model=:model AND v.content_hash=e.content_hash)
             ORDER BY e.id LIMIT 1000
@@ -89,11 +93,15 @@ async def populate_active_batch(factory, path, limit=8):
         async with factory() as db, db.begin():
             inserted = await db.scalar(text("""
                 INSERT INTO synthetic_evidence_embeddings(evidence_id,model,content_hash,embedding)
-                SELECT id,:model,content_hash,CAST(:vector AS vector) FROM evidence_records
-                WHERE id=:id AND content_hash=:hash AND source_type='SYNTHETIC_DEMO'
+                SELECT e.id,:model,e.content_hash,CAST(:vector AS vector) FROM evidence_records e
+                WHERE e.id=:id AND e.content_hash=:hash AND source_type='SYNTHETIC_DEMO'
                   AND subject_type='synthetic_history'
                   AND provenance->'record'->>'sensitive'='FALSE'
                   AND provenance->'record'->>'identity_hiding'='FALSE'
+                AND EXISTS (SELECT 1 FROM grievance_categories c WHERE c.source_category_id=e.provenance->'record'->>'category_id'
+                    AND NOT c.sensitive AND NOT c.identity_hiding
+                    AND c.policy_metadata->'record'->>'sensitive'='FALSE' AND c.policy_metadata->'record'->>'identity_hiding'='FALSE'
+                    AND coalesce(c.policy_metadata->>'dataset_version','')=coalesce(e.provenance->>'dataset_version',''))
                 ON CONFLICT(evidence_id,model) DO UPDATE
                 SET content_hash=excluded.content_hash, embedding=excluded.embedding
                 WHERE synthetic_evidence_embeddings.content_hash<>excluded.content_hash

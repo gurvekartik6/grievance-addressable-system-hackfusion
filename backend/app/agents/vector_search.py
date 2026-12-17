@@ -11,5 +11,10 @@ async def search(session, vector, category_id, model, limit=5):
       AND e.provenance->'record'->>'category_id'=:category
       AND e.provenance->'record'->>'sensitive'='FALSE'
       AND e.provenance->'record'->>'identity_hiding'='FALSE'
+      AND EXISTS (SELECT 1 FROM grievance_categories c WHERE c.source_category_id=:category
+          AND NOT c.sensitive AND NOT c.identity_hiding
+          AND c.policy_metadata->'record'->>'sensitive'='FALSE'
+          AND c.policy_metadata->'record'->>'identity_hiding'='FALSE'
+          AND coalesce(c.policy_metadata->>'dataset_version','')=coalesce(e.provenance->>'dataset_version',''))
       ORDER BY v.embedding <=> CAST(:vector AS vector), e.id LIMIT :limit"""), {'vector':str(vector),'model':model,'category':category_id,'limit':limit})
     return [dict(r) for r in result.mappings()]
