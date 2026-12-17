@@ -7,8 +7,12 @@ export class ApiError extends Error {
   this.name='ApiError';this.status=status;this.requestId=requestId;this.retryAfter=retryAfter;
  }
 }
+export class ClientInputError extends Error {
+ constructor(message:string){super(message);this.name='ClientInputError'}
+}
 export function errorMessage(error:unknown):string{
  if(error instanceof ApiError)return error.message+(error.requestId?' | '+error.requestId:'');
+ if(error instanceof ClientInputError&&error.message==='Enter your name before saving the complaint.')return error.message;
  if(error instanceof Error&&['Request timed out. Refresh the record before retrying.','Network unavailable. Check your connection and try again.','Invalid service response. Try again later.'].includes(error.message))return error.message;
  return 'Request failed.';
 }

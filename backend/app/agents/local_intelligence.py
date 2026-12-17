@@ -5,7 +5,10 @@ from backend.app.agents.assistance import protected_description,normalize_label,
 from backend.app.agents.retrieval import tokens
 
 def policy_signal(description,category,source_row):
-    record=(getattr(category,'policy_metadata',None) or {}).get('record') or source_row or {}
+    metadata=getattr(category,'policy_metadata',None)
+    record=metadata.get('record') if isinstance(metadata,dict) else None
+    if not isinstance(record,dict) or not record:
+        record=source_row if isinstance(source_row,dict) else {}
     critical=str(record.get('default_priority','')).lower()=='critical'
     urgent=urgency(description)=='urgent_review'
     protected=bool(category.sensitive or category.identity_hiding or protected_description(description) or not record or str(record.get('sensitive','')).upper()!='FALSE' or str(record.get('identity_hiding','')).upper()!='FALSE')
@@ -19,14 +22,15 @@ def policy_signal(description,category,source_row):
 
 def master_priority(category,description):
     if category.sensitive or category.identity_hiding or protected_description(description): return 'critical'
-    metadata=getattr(category,'policy_metadata',None) or {}
-    record=metadata.get('record') or {}
+    metadata=getattr(category,'policy_metadata',None)
+    record=metadata.get('record') if isinstance(metadata,dict) else None
+    if not isinstance(record,dict):return 'normal'
     value=str(record.get('default_priority','normal')).lower()
     return value if value in ('low','medium','high','critical','normal') else 'normal'
 
 def urgency(description):
     from unicodedata import normalize
-    value=normalize('NFKC',description).casefold()
+    value=normalize('NFKC',description or '').casefold()
     terms=('urgent','immediately','emergency','तातडी','तात्काळ','तुरंत','आपातकाल','तत्काल')
     return 'urgent_review' if protected_description(description) or any(t in value for t in terms) else 'routine_review'
 
