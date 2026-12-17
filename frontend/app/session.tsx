@@ -7,7 +7,7 @@ import {saveSession,restoreSession,clearSession} from '../lib/session-cookie';
 
 function claims(token:string):{exp?:number;iss?:string;sub?:string;session_end?:number}{try{const part=token.split('.')[1];return JSON.parse(atob(part.replace(/-/g,'+').replace(/_/g,'/')))}catch{return {}}}
 
-const Session=createContext<{loginError:string;checking:boolean;session:string;setSession:(s:string)=>void;access:Record<string,boolean>;setAccess:(a:Record<string,boolean>)=>void;endSession:()=>Promise<void>}|null>(null);
+const Session=createContext<{loginError:string;checking:boolean;session:string;sessionEpoch:number;setSession:(s:string)=>void;access:Record<string,boolean>;setAccess:(a:Record<string,boolean>)=>void;endSession:()=>Promise<void>}|null>(null);
 export function SessionProvider({children}:{children:ReactNode}){
  const [loginError,LoginError]=useState(''),[checking,Checking]=useState(true);
  const [session,SetSession]=useState(''),[access,setAccess]=useState<Record<string,boolean>>({});
@@ -36,6 +36,6 @@ export function SessionProvider({children}:{children:ReactNode}){
   }
   const current=await request<Record<string,boolean>>(token,'/workspace/access');
   if(active&&sessionGeneration===generation.current){if(token!==session){await saveSession(token);if(!active||sessionGeneration!==generation.current)return;SetSession(token)}setAccess(current);LoginError('')}}catch(e){if(active&&sessionGeneration===generation.current&&e instanceof ApiError&&(e.status===401||e.status===403)){void endSession();LoginError('Sign-in could not be completed. Please sign in again.')}}finally{busy=false}};const timer=setInterval(refresh,60000);window.addEventListener('focus',refresh);return()=>{active=false;clearInterval(timer);window.removeEventListener('focus',refresh)}},[session,endSession]);
- return <Session.Provider value={{loginError,checking,session,setSession,access,setAccess,endSession}}>{children}</Session.Provider>;
+ return <Session.Provider value={{loginError,checking,session,sessionEpoch:generation.current,setSession,access,setAccess,endSession}}>{children}</Session.Provider>;
 }
 export function useSession(){const state=useContext(Session);if(!state)throw new Error('Session provider missing');return state;}

@@ -7,6 +7,7 @@ from backend.app.models.registry import (Assignment, WorkOrder, WorkOrderDepende
 from backend.app.services.governance import context, active_policy, snapshot_matches, transition
 from backend.app.domain.policy import evaluate
 from backend.app.services.field_access import require_assigned, require_supervisor
+from backend.app.services.worker_isolation import case_filter,staff_filter
 
 
 def deny(message='Execution conflict'):
@@ -144,7 +145,7 @@ async def update_order(db,gid,oid,data,actor):
 async def monitor_one(db):
     now=datetime.now(timezone.utc)
     async with db.begin():
-        row=(await db.execute(select(Grievance,SLARecord).join(SLARecord,SLARecord.grievance_id==Grievance.id).where(Grievance.status.in_(['submitted','enrichment_pending','enrichment_delayed','triage','awaiting_clarification','human_review','assignment_pending','assigned','in_progress','awaiting_dependency','resolution_proposed','disputed','reopened']), SLARecord.target_at<=now+timedelta(hours=24), SLARecord.status.not_in(['breached']), ((SLARecord.target_at<=now)|(SLARecord.status!='warning'))).order_by(SLARecord.target_at).limit(1).with_for_update(skip_locked=True,of=Grievance))).first()
+        row=(await db.execute(select(Grievance,SLARecord).join(SLARecord,SLARecord.grievance_id==Grievance.id).where(case_filter(),Grievance.status.in_(['submitted','enrichment_pending','enrichment_delayed','triage','awaiting_clarification','human_review','assignment_pending','assigned','in_progress','awaiting_dependency','resolution_proposed','disputed','reopened']), SLARecord.target_at<=now+timedelta(hours=24), SLARecord.status.not_in(['breached']), ((SLARecord.target_at<=now)|(SLARecord.status!='warning'))).order_by(SLARecord.target_at).limit(1).with_for_update(skip_locked=True,of=Grievance))).first()
         if not row: return False
         g,s=row; breached=s.target_at<=now; s.status='breached' if breached else 'warning'
         if breached:
@@ -193,7 +194,7 @@ async def notify(db,event):
         from uuid import UUID
         target=event.payload.get('department_id')
         if target: departments.add(UUID(target))
-    rows=(await db.execute(select(UserRole.user_id,Permission.code,UserRole.scope_department_id).join(User,User.id==UserRole.user_id).join(RolePermission,RolePermission.role_id==UserRole.role_id).join(Permission,Permission.id==RolePermission.permission_id).where(User.is_active.is_(True),User.is_service_account.is_(False),Permission.code.in_(capabilities|{'review:sensitive','field:assigned_only'}),or_(UserRole.scope_department_id.is_(None),UserRole.scope_department_id.in_(departments))))).all()
+    rows=(await db.execute(select(UserRole.user_id,Permission.code,UserRole.scope_department_id).join(User,User.id==UserRole.user_id).join(RolePermission,RolePermission.role_id==UserRole.role_id).join(Permission,Permission.id==RolePermission.permission_id).where(staff_filter(User.id),User.is_active.is_(True),User.is_service_account.is_(False),Permission.code.in_(capabilities|{'review:sensitive','field:assigned_only'}),or_(UserRole.scope_department_id.is_(None),UserRole.scope_department_id.in_(departments))))).all()
     grants={}
     for uid,code,scope in rows: grants.setdefault(uid,set()).add((code,scope))
     protected=bool(g.is_sensitive or g.identity_hidden or c.sensitive or c.identity_hiding)

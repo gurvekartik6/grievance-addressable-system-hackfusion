@@ -10,6 +10,7 @@ from backend.app.agents.active_history import historical_duration
 from backend.app.models.registry import AIActionLog
 from backend.app.agents.incident_matching import locality_key,lexical_scores,semantic_scores
 from backend.app.services.tool_records import record_tool
+from backend.app.services.worker_isolation import case_filter,staff_filter
 
 def protected(g,c):
     return bool(g.is_sensitive or g.identity_hidden or c.sensitive or c.identity_hiding)
@@ -19,7 +20,7 @@ async def group(db,g,c):
     if protected(g,c) or not g.locality_code or not g.locality_code.strip(): return
     # Serialize per category, bounded recent candidates. No changes to references/statuses.
     await db.execute(text('SELECT pg_advisory_xact_lock(hashtext(:key))'),{'key':'incident:'+str(c.id)})
-    candidates=(await db.scalars(select(Grievance).where(Grievance.id!=g.id,Grievance.category_id==c.id,locality_key(Grievance.locality_code)==locality_key(g.locality_code),Grievance.submitted_at>=g.submitted_at-timedelta(days=3),Grievance.submitted_at<=g.submitted_at,Grievance.is_sensitive.is_(False),Grievance.identity_hidden.is_(False),Grievance.source_grievance_id.is_(None),Grievance.status.not_in(['closed','resolved'])).order_by(Grievance.submitted_at,Grievance.id).limit(50))).all()
+    candidates=(await db.scalars(select(Grievance).where(case_filter(),Grievance.id!=g.id,Grievance.category_id==c.id,locality_key(Grievance.locality_code)==locality_key(g.locality_code),Grievance.submitted_at>=g.submitted_at-timedelta(days=3),Grievance.submitted_at<=g.submitted_at,Grievance.is_sensitive.is_(False),Grievance.identity_hidden.is_(False),Grievance.source_grievance_id.is_(None),Grievance.status.not_in(['closed','resolved'])).order_by(Grievance.submitted_at,Grievance.id).limit(50))).all()
     from backend.app.agents.assistance import protected_description
     if protected_description(g.description):return
     candidates=[old for old in candidates if not protected_description(old.description)]
@@ -38,7 +39,7 @@ async def group(db,g,c):
             score=semantic[i];basis='local_semantic_normalized_locality_72h'
         root=await db.scalar(select(GrievanceRelation.target_grievance_id).where(GrievanceRelation.source_grievance_id==old.id,GrievanceRelation.relation_type=='related_incident').limit(1)) or old.id
         if root==g.id:continue
-        root_case=await db.get(Grievance,root)
+        root_case=await db.scalar(select(Grievance).where(Grievance.id==root,case_filter()))
         if not root_case or protected(root_case,c) or protected_description(root_case.description) or root_case.category_id!=c.id or root_case.status in ('closed','resolved'):continue
         same_locality=await db.scalar(select(locality_key(Grievance.locality_code)==locality_key(g.locality_code)).where(Grievance.id==root))
         if not same_locality:continue
@@ -101,7 +102,7 @@ async def auto_assign(db,event):
     if not dep or not dep.is_active:return
     await db.execute(text('SELECT pg_advisory_xact_lock(hashtext(:key))'),{'key':'autoassign:'+str(d)})
     grant=select(UserRole.user_id).join(RolePermission,RolePermission.role_id==UserRole.role_id).join(Permission,Permission.id==RolePermission.permission_id).where(Permission.code=='execution:write',UserRole.scope_department_id==d)
-    officers=(await db.execute(select(User,OfficerProfile).join(OfficerProfile,OfficerProfile.user_id==User.id).join(DepartmentMembership,DepartmentMembership.user_id==User.id).where(User.id.in_(grant),User.is_active.is_(True),User.is_service_account.is_(False),OfficerProfile.is_available.is_(True),DepartmentMembership.department_id==d,DepartmentMembership.membership_role=='officer').order_by(User.id))).all()
+    officers=(await db.execute(select(User,OfficerProfile).join(OfficerProfile,OfficerProfile.user_id==User.id).join(DepartmentMembership,DepartmentMembership.user_id==User.id).where(staff_filter(User.id),User.id.in_(grant),User.is_active.is_(True),User.is_service_account.is_(False),OfficerProfile.is_available.is_(True),DepartmentMembership.department_id==d,DepartmentMembership.membership_role=='officer').order_by(User.id))).all()
     workloads=dict((await db.execute(select(Assignment.assignee_user_id,func.count()).where(Assignment.assignee_user_id.in_([u.id for u,_ in officers]),Assignment.status=='assigned').group_by(Assignment.assignee_user_id))).all()) if officers else {}
     choices=[]
     for user,profile in officers:
@@ -115,7 +116,7 @@ async def auto_assign(db,event):
     for _,__,candidate,profile in sorted(choices,key=lambda row:(row[2].id!=preferred,row[0],row[1])):
         user=await db.scalar(select(User).where(User.id==candidate.id).with_for_update())
         if not user or not user.is_active or user.is_service_account:continue
-        if not await db.scalar(select(User.id).where(User.id==user.id,User.id.in_(grant))):continue
+        if not await db.scalar(select(User.id).where(staff_filter(User.id),User.id==user.id,User.id.in_(grant))):continue
         if not await db.scalar(select(DepartmentMembership.id).where(DepartmentMembership.user_id==user.id,DepartmentMembership.department_id==d,DepartmentMembership.membership_role=='officer').limit(1)):continue
         count=await db.scalar(select(func.count()).select_from(Assignment).where(Assignment.assignee_user_id==user.id,Assignment.status=='assigned'))
         current_profile=await db.scalar(select(OfficerProfile).where(OfficerProfile.user_id==user.id).with_for_update())
@@ -134,7 +135,7 @@ async def predictive_monitor(db):
     if not settings.predictive_sla_enabled:return False
     now=datetime.now(timezone.utc)
     async with db.begin():
-        rows=(await db.execute(select(Grievance,SLARecord,GrievanceCategory).join(SLARecord,SLARecord.grievance_id==Grievance.id).join(GrievanceCategory,GrievanceCategory.id==Grievance.category_id).where(Grievance.status.in_(['submitted','enrichment_pending','triage','human_review','assignment_pending','assigned','in_progress','awaiting_dependency']),SLARecord.status=='on_track',SLARecord.target_at>now+timedelta(hours=24),Grievance.is_sensitive.is_(False),Grievance.identity_hidden.is_(False),GrievanceCategory.sensitive.is_(False),GrievanceCategory.identity_hiding.is_(False)).where(func.coalesce(SLARecord.calculation_snapshot['predictive_checked_at'].astext,'')<(now-timedelta(minutes=5)).isoformat()).order_by(func.coalesce(SLARecord.calculation_snapshot['predictive_checked_at'].astext,''),SLARecord.target_at).limit(50).with_for_update(skip_locked=True,of=Grievance))).all()
+        rows=(await db.execute(select(Grievance,SLARecord,GrievanceCategory).join(SLARecord,SLARecord.grievance_id==Grievance.id).join(GrievanceCategory,GrievanceCategory.id==Grievance.category_id).where(case_filter(),Grievance.status.in_(['submitted','enrichment_pending','triage','human_review','assignment_pending','assigned','in_progress','awaiting_dependency']),SLARecord.status=='on_track',SLARecord.target_at>now+timedelta(hours=24),Grievance.is_sensitive.is_(False),Grievance.identity_hidden.is_(False),GrievanceCategory.sensitive.is_(False),GrievanceCategory.identity_hiding.is_(False)).where(func.coalesce(SLARecord.calculation_snapshot['predictive_checked_at'].astext,'')<(now-timedelta(minutes=5)).isoformat()).order_by(func.coalesce(SLARecord.calculation_snapshot['predictive_checked_at'].astext,''),SLARecord.target_at).limit(50).with_for_update(skip_locked=True,of=Grievance))).all()
         duration_cache={}
         for g,s,c in rows:
             s.calculation_snapshot={**(s.calculation_snapshot or {}),'predictive_checked_at':now.isoformat()}
@@ -156,7 +157,7 @@ async def retry_unavailable_assignment(db):
     from fastapi import HTTPException
     now=datetime.now(timezone.utc)
     async with db.begin():
-        event=await db.scalar(select(OutboxEvent).join(Grievance,Grievance.id==OutboxEvent.aggregate_id).where(OutboxEvent.event_type=='execution.assignment_unavailable',OutboxEvent.status=='published',Grievance.status=='assignment_pending',OutboxEvent.payload['version'].astext==cast(Grievance.version,String),OutboxEvent.published_at<=now-timedelta(minutes=1),func.coalesce(OutboxEvent.payload['retry_checked_at'].astext,'')<(now-timedelta(minutes=1)).isoformat()).order_by(func.coalesce(OutboxEvent.payload['retry_checked_at'].astext,''),OutboxEvent.id).limit(1).with_for_update(skip_locked=True,of=OutboxEvent))
+        event=await db.scalar(select(OutboxEvent).join(Grievance,Grievance.id==OutboxEvent.aggregate_id).where(case_filter(),OutboxEvent.event_type=='execution.assignment_unavailable',OutboxEvent.status=='published',Grievance.status=='assignment_pending',OutboxEvent.payload['version'].astext==cast(Grievance.version,String),OutboxEvent.published_at<=now-timedelta(minutes=1),func.coalesce(OutboxEvent.payload['retry_checked_at'].astext,'')<(now-timedelta(minutes=1)).isoformat()).order_by(func.coalesce(OutboxEvent.payload['retry_checked_at'].astext,''),OutboxEvent.id).limit(1).with_for_update(skip_locked=True,of=OutboxEvent))
         if event is None:return False
         event.payload={**event.payload,'retry_checked_at':now.isoformat()}
         try:

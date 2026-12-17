@@ -41,7 +41,7 @@ async def run(factory=None, once=False):
             if not once and settings.local_embedding_model_path and now>=next_index and (index_task is None or index_task.done()):
                 index_task=asyncio.create_task(index_batch())
                 next_index=now+60
-            if now-last_cleanup>=3600:
+            if not settings.isolated_demo_mode and now-last_cleanup>=3600:
                 async with factory() as db: await cleanup_quotas(db)
                 last_cleanup=now
             async with factory() as db: monitored=await monitor_one(db)
