@@ -112,3 +112,5 @@ html[data-service-theme=dark] .civic-service .primary-link{color:#fff}
 .incident-members article{display:grid;gap:6px;border:1px solid var(--service-line);background:var(--service-surface);border-radius:10px;padding:14px;overflow-wrap:anywhere}
 .incident-members article[data-selected=true]{border-color:var(--service-brand)}
 @media(max-width:600px){.incident-links article{grid-template-columns:minmax(0,1fr)}.incident-link-arrow>span{transform:rotate(90deg)}}
+
+.hotspot-map{min-width:0;max-width:100%;margin:1rem 0}.hotspot-map svg{width:100%;max-width:590px;height:auto;display:block;margin:12px auto}.hotspot-area-list{display:flex;flex-wrap:wrap;gap:8px}.hotspot-area-list button{max-width:100%;overflow-wrap:anywhere}.hotspot-area-list button[aria-pressed=true]{outline:2px solid #08796d;outline-offset:2px}.evidence-pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:12px;min-width:0}.evidence-pair img{display:block;width:100%;max-height:320px;object-fit:contain;border-radius:8px;background:#edf4f5}.evidence-pair input{max-width:100%;min-width:0}

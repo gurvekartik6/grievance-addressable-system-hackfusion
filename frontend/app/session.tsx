@@ -15,7 +15,7 @@ export function SessionProvider({children}:{children:ReactNode}){
  const endSession=useCallback(async()=>{generation.current++;SetSession('');setAccess({});try{await clearSession()}catch{/* Expired or rejected tokens cannot grant backend access. */}},[]);
  const setSession=useCallback((value:string)=>{if(value){generation.current++;SetSession(value);LoginError('')}else void endSession()},[endSession]);
  useEffect(()=>{const receive=(e:StorageEvent)=>{if(e.key==='jansahayak.logout')void endSession()};window.addEventListener('storage',receive);return()=>window.removeEventListener('storage',receive)},[endSession]);
- useEffect(()=>{if(!session)return;const expiry=(claims(session).exp||0)*1000const check=()=>{if(!Number.isFinite(expiry)||Date.now()>=expiry)void endSession()};check();const timer=setInterval(check,1000);window.addEventListener('focus',check);return()=>{clearInterval(timer);window.removeEventListener('focus',check)}},[session,endSession]);
+ useEffect(()=>{if(!session)return;const expiry=(claims(session).exp||0)*1000;const check=()=>{if(!Number.isFinite(expiry)||Date.now()>=expiry)void endSession()};check();const timer=setInterval(check,1000);window.addEventListener('focus',check);return()=>{clearInterval(timer);window.removeEventListener('focus',check)}},[session,endSession]);
  useEffect(()=>{if(started.current)return;started.current=true;const attempt=generation.current;
   void (async()=>{
    const result=await finishLogin();
