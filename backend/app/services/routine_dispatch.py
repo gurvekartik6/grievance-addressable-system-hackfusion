@@ -6,7 +6,7 @@ from sqlalchemy import select
 from backend.app.core.config import settings
 from backend.app.agents.local_intelligence import policy_signal
 from backend.app.models.registry import (
-    AIActionLog, AuditLog, Citizen, Department, ExternalIdentity,
+    AuditLog, Citizen, Department, ExternalIdentity,
     GrievanceDepartment, OutboxEvent, User, WorkOrder,
 )
 from backend.app.services.demo_identity import PROVIDER
@@ -20,6 +20,8 @@ async def dispatch(db,event):
     from backend.app.services.execution import approved, acknowledged_assignment, cycle_order_filter
     g,c,d=await context(db,event.aggregate_id)
     if g.status not in ('assigned','in_progress') or g.version!=(event.payload or {}).get('version'):
+        return
+    if g.is_sensitive or g.identity_hidden or c.sensitive or c.identity_hiding or g.source_grievance_id is not None:
         return
     owner=await db.get(Citizen,g.citizen_id) if g.citizen_id else None
     user=await db.get(User,owner.user_id) if owner and owner.user_id else None

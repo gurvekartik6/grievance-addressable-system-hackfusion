@@ -73,7 +73,7 @@ async def preview_case(db, actor, case_id, datasets):
     try: decision = evaluate(p.rules,g,c)
     except ValueError: raise HTTPException(409,'Unsupported policy') from None
     from backend.app.agents.active_history import history_rows
-    rows = [] if protected else await history_rows(db,c.source_category_id)
+    rows = [] if protected or not c.source_category_id else await history_rows(db,c.source_category_id)
     refs = [] if protected else retrieve(g.description,rows,c.source_category_id)
     saved=await db.scalar(select(WorkflowExecution).where(WorkflowExecution.subject_id==g.id,WorkflowExecution.subject_type=='grievance',WorkflowExecution.workflow_type=='intake_advisory').order_by(WorkflowExecution.created_at.desc()).limit(1))
     steps=[] if saved is None or protected else (await db.scalars(select(WorkflowStep).where(WorkflowStep.workflow_execution_id==saved.id).order_by(WorkflowStep.started_at,WorkflowStep.id).limit(50))).all()

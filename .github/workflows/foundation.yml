@@ -1,21 +1,32 @@
 name: Backend foundation
-on: [push, pull_request]
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+concurrency:
+  group: foundation-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   verify:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+          cache: pip
+          cache-dependency-path: pyproject.toml
       - run: python -m pip install '.[dev,ai]'
+      - name: Check backend imports and syntax
+        run: python -m compileall -q backend scripts migrations
       - run: python -m scripts.data_validation.validate
       - run: pytest -q
       - run: alembic upgrade head --sql > migration.sql
         env:
           DATABASE_URL: postgresql://demo:demo@localhost/demo
   postgres:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
     services:
       postgres:
         image: pgvector/pgvector:pg16
@@ -39,12 +50,15 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: pip install '.[dev,ai]'
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - run: python -m pip install '.[dev,ai]'
       - run: alembic upgrade head
       - run: python verify_schema.py
       - run: pytest -q
   frontend:
     runs-on: ubuntu-24.04
+    timeout-minutes: 25
     env:
       NEXT_PUBLIC_OIDC_CLIENT_ID: synthetic-ci-client
       NEXT_PUBLIC_OIDC_ISSUER: https://identity.example.test/
@@ -69,24 +83,34 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: |
           npm run start -- --hostname 127.0.0.1 > /tmp/jansahayak-web.log 2>&1 &
-          for i in $(seq 1 30); do
-            if curl -fsS http://127.0.0.1:3000/ > /dev/null; then break; fi
+          ready=0
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:3000/ > /dev/null; then ready=1; break; fi
             sleep 1
           done
+          if [ "$ready" != 1 ]; then
+            echo '::error::Built frontend did not become ready'
+            tail -n 80 /tmp/jansahayak-web.log
+            exit 1
+          fi
           node tests/browser.cjs
       - run: npm audit --omit=dev --audit-level=high --json
   dependency-security:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+          cache: pip
+          cache-dependency-path: pyproject.toml
       - run: python -m pip install '.[ai]' pip-audit
       - run: pip-audit --skip-editable
 
   isolated-acceptance:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
     services:
       postgres:
         image: pgvector/pgvector:pg16
@@ -111,7 +135,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: pip install '.[dev,ai]'
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - run: python -m pip install '.[dev,ai]'
       - name: Generate ephemeral signing key
         run: |
           key=$(python -c 'import secrets; print(secrets.token_urlsafe(48))')
@@ -120,7 +146,8 @@ jobs:
       - run: alembic upgrade head
       - run: pytest -q tests/test_m18_release.py
   release-gate:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
     needs: [verify, postgres, frontend, dependency-security, isolated-acceptance]
     if: always()
     steps:
@@ -132,6 +159,16 @@ jobs:
           SECURITY_RESULT: ${{ needs.dependency-security.result }}
           ISOLATED_RESULT: ${{ needs.isolated-acceptance.result }}
         run: |
+          {
+            echo '## Release gate results'
+            echo '| Check | Conclusion |'
+            echo '|---|---|'
+            printf '| Backend | %s |\n' "$BACKEND_RESULT"
+            printf '| PostgreSQL | %s |\n' "$POSTGRES_RESULT"
+            printf '| Frontend | %s |\n' "$FRONTEND_RESULT"
+            printf '| Dependency security | %s |\n' "$SECURITY_RESULT"
+            printf '| Isolated acceptance | %s |\n' "$ISOLATED_RESULT"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
           test "$BACKEND_RESULT" = success
           test "$POSTGRES_RESULT" = success
           test "$FRONTEND_RESULT" = success

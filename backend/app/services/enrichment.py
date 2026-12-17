@@ -68,7 +68,7 @@ async def enrich(db,event):
         category={**record,'category_id':c.source_category_id or '',
                   'sensitive':'TRUE' if c.sensitive or record.get('sensitive')!='FALSE' else 'FALSE',
                   'identity_hiding':'TRUE' if c.identity_hiding or record.get('identity_hiding')!='FALSE' else 'FALSE'}
-        rows=[] if state['sensitive'] or state['identity_hidden'] or category['sensitive']=='TRUE' or category['identity_hiding']=='TRUE' else await history_rows(db,c.source_category_id)
+        rows=[] if not c.source_category_id or state['sensitive'] or state['identity_hidden'] or category['sensitive']=='TRUE' or category['identity_hiding']=='TRUE' else await history_rows(db,c.source_category_id)
         datasets={'grievance_category_master.csv':[category],'mock_grievance_history.csv':rows}
         state['_checkpoint_thread']+='-'+hashlib.sha256(json.dumps(datasets,sort_keys=True).encode()).hexdigest()[:24]
         result=await asyncio.wait_for(asyncio.to_thread(assess,state,datasets),timeout=45)
@@ -86,7 +86,7 @@ async def enrich(db,event):
         from backend.app.agents.local_intelligence import policy_signal
         master=(c.policy_metadata or {}).get('record')
         result['policy_signal']=policy_signal(g.description,c,master)
-        if settings.local_embedding_model_path:
+        if settings.local_embedding_model_path and c.source_category_id and result['policy_signal'].get('protected') is False:
             from backend.app.agents.local_vector_index import indexed_evidence
             try:
                 async with db.begin_nested():
