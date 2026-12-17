@@ -8,11 +8,11 @@ def mock_users():
     return select(User.id).join(ExternalIdentity,ExternalIdentity.user_id==User.id).where(
         User.is_active.is_(True),User.is_service_account.is_(False),
         User.email.like('%@jansahayak.example'),ExternalIdentity.provider=='isolated_mock',
-        ExternalIdentity.subject==cast(User.id,String))
+        ExternalIdentity.subject==cast(User.id,String)).correlate(None)
 
 def mock_citizens():
     return select(Citizen.id).join(User,User.id==Citizen.user_id).where(
-        User.id.in_(mock_users()),User.email=='citizen@jansahayak.example')
+        User.id.in_(mock_users()),User.email=='citizen@jansahayak.example').correlate(None)
 
 def case_filter():
     if not settings.isolated_demo_mode:return true()

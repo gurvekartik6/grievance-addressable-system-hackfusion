@@ -87,7 +87,14 @@ async def preview_case(db, actor, case_id, datasets):
         tools=[{'name':name,'status':status,'duration_ms':duration} for name,status,duration in recorded if name in allowed and status in ('completed','failed')]
     analysis=None
     if saved and not protected and saved.checkpoint:
-        analysis={k:saved.checkpoint.get(k) for k in ('outcome','evidence','warning','execution_authorized','policy_version','version','checkpoint_mode','checkpoint_error_code','trace_reference','policy_signal','semantic_evidence','semantic_evidence_status','population_advisory','sentiment','routine_resolution','routine_resolution_status','incident_analysis_status')}
+        analysis={k:saved.checkpoint.get(k) for k in ('outcome','evidence','warning','execution_authorized','policy_version','version','checkpoint_mode','checkpoint_error_code','trace_reference','policy_signal','semantic_evidence','semantic_evidence_status','hybrid_evidence','retrieval_mode','population_advisory','sentiment','routine_resolution','routine_resolution_status','incident_analysis_status')}
+    # Revalidate persisted evidence against the current master and content hashes.
+    if analysis:
+        for key in ('semantic_evidence','hybrid_evidence'):
+            records=analysis.get(key)
+            analysis[key]=verify_refs(records,rows,c.source_category_id) if isinstance(records,list) else []
+        if analysis.get('retrieval_mode') in ('hybrid','semantic_only') and not analysis.get('semantic_evidence'):
+            analysis['retrieval_mode']='lexical_fallback'
     return {'case_summary':{'reference':g.public_reference,'description':g.description,'category':c.name,'locality':g.locality_code,'language':g.language,'status':g.status},'workflow_analysis':analysis,'workflow_execution':execution,'tool_executions':tools,'protected':protected,'case_id':str(g.id),'version':g.version,'policy_id':str(p.id),'policy_version':p.version,'outcome':decision['outcome'],'sla':risk(g.due_at,datetime.now(timezone.utc)),'missing_fields':[k for k,v in [('description',g.description),('locality',g.locality_code)] if not v or not v.strip()],'evidence':[{'source_reference':r.source_id,'content_hash':r.content_hash,'lexical_score':r.score} for r in refs],'duplicate_candidates':[r.source_id for r in refs if r.score>=.5],'verification':'historical references only; current conditions unverified'}
 
 

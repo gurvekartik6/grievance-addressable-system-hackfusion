@@ -18,9 +18,17 @@ SLUGS=('pwd','waterdept','sanitationdept','healthdept','electricaldept','revenue
 def enabled():
     return settings.environment=='testing' and settings.isolated_demo_mode
 
-def account_specs():
-    for i,slug in enumerate(SLUGS,1):
-        code=f'D{i:03}'
+def account_specs(department_codes=None, *, legacy_names=True):
+    """Derive isolated staff identities from the supplied master, never real contacts."""
+    legacy={f'D{i:03}':slug for i,slug in enumerate(SLUGS,1)}
+    codes=list(legacy) if department_codes is None else sorted(department_codes)
+    if not codes or len(codes)>100 or len(set(codes))!=len(codes):
+        raise ValueError('Expected 1–100 unique source departments')
+    for code in codes:
+        if not isinstance(code,str) or not code.strip() or len(code)>80:
+            raise ValueError('Invalid department identifier')
+        slug=legacy.get(code) if legacy_names else None
+        slug=slug or 'dept'+sha256(code.encode()).hexdigest()[:24]
         yield (f'{slug}@{DOMAIN}','department',code,'supervisor',f'{slug} supervisor')
         for n in range(1,21):
             yield (f'officer{n:02}{slug}@{DOMAIN}','department',code,'officer',f'{slug} officer {n:02}')

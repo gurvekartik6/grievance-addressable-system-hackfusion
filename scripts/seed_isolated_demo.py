@@ -14,12 +14,16 @@ from scripts.ingest import ingest
 from scripts.data_validation.loader import load_all_datasets
 from scripts.isolated_target import require_isolated_target
 
-async def seed(db,output):
+async def seed(db,output, *, source_dir=None):
     if not enabled(): raise ValueError('Isolated demo mode required')
     require_isolated_target(settings.database_url)
     staff_password=os.getenv('JANSAHAYAK_DEMO_STAFF_PASSWORD','')
     if staff_password and len(staff_password)<12: raise ValueError('Shared isolated staff password must contain at least 12 characters')
-    await ingest(db,load_all_datasets())
+    datasets=load_all_datasets(source_dir)
+    versioned=bool(source_dir or os.getenv('JANSAHAYAK_EVALUATION_DATA_DIR'))
+    codes=[row['department_id'] for row in datasets['department_directory.csv']]
+    specs=list(account_specs(codes,legacy_names=not versioned))
+    await ingest(db,datasets,versioned=versioned)
     # Exclusive private output; never overwrite previous credentials.
     path=Path(output)
     fd=os.open(path,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
@@ -28,8 +32,8 @@ async def seed(db,output):
             writer=csv.writer(handle);writer.writerow(['email','password','role','department'])
             async with db.begin():
                 await db.execute(text('SELECT pg_advisory_xact_lock(9050610)'))
-                departments={d.source_department_id:d for d in (await db.scalars(select(Department).where(Department.source_department_id.in_([f'D{i:03}' for i in range(1,21)])))).all()}
-                if len(departments)!=20 or any(not d.is_active for d in departments.values()): raise ValueError('All 20 source departments must be active')
+                departments={d.source_department_id:d for d in (await db.scalars(select(Department).where(Department.source_department_id.in_(codes)))).all()}
+                if set(departments)!=set(codes) or any(not d.is_active or d.is_real_contact for d in departments.values()): raise ValueError('All imported synthetic departments must be active')
                 roles={k:await ensure_demo_role(db,k) for k in ('admin','officer','department','field','supervisor')}
                 citizen=await db.scalar(select(Role).where(Role.code=='self_registered_citizen'))
                 if not citizen:
@@ -55,8 +59,10 @@ async def seed(db,output):
                                if routine else {'schema_version':1,'require_human_review':True})
                         db.add(PolicyVersion(policy_key=f'category:{cat.id}',version=1,status='active',rules=rules,effective_from=datetime.now(timezone.utc)))
                 count=0
-                for email,portal,code,kind,name in account_specs():
-                    if await db.scalar(select(User.id).where(User.email==email)): raise ValueError('Demo account already exists; refusing to overwrite')
+                # Reject all collisions before writing any credentials or identities.
+                if await db.scalar(select(User.id).where(User.email.in_([spec[0] for spec in specs])).limit(1)):
+                    raise ValueError('Demo account already exists; refusing to overwrite')
+                for email,portal,code,kind,name in specs:
                     pwd=staff_password if portal!='citizen' and staff_password else secrets.token_urlsafe(24)
                     user=User(email=email,display_name=name,preferred_language='en');db.add(user);await db.flush()
                     dep=departments[code].id if code else None
@@ -77,9 +83,13 @@ async def seed(db,output):
 
 async def main():
     if not enabled() or AsyncSessionFactory is None: raise RuntimeError('Isolated demo database required')
+    import argparse
+    parser=argparse.ArgumentParser()
+    parser.add_argument('--source-dir',type=Path)
+    args=parser.parse_args()
     try:
         async with AsyncSessionFactory() as db:
-            count=await seed(db,os.getenv('DEMO_CREDENTIALS_FILE','demo-credentials.local.csv'))
+            count=await seed(db,os.getenv('DEMO_CREDENTIALS_FILE','demo-credentials.local.csv'),source_dir=args.source_dir)
         print(f'Created {count} isolated accounts; credentials written to private local file')
     finally: await dispose_database_engine()
 if __name__=='__main__': asyncio.run(main())

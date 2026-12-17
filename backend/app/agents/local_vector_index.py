@@ -37,7 +37,7 @@ class LocalEmbedder:
             raise ValueError('Local model must provide a finite 768-dimensional embedding')
         return vector
 
-async def indexed_evidence(db,description,category,path,limit=5):
+async def indexed_evidence(db,description,category,path,limit=5,*,rows=None):
     def encode():
         model=LocalEmbedder(path)
         return model.embedding_model,model.embed(description)
@@ -45,7 +45,8 @@ async def indexed_evidence(db,description,category,path,limit=5):
     refs=await search(db,vector,category,model,limit=limit)
     from backend.app.agents.orchestration import verify_refs
     from backend.app.agents.active_history import history_rows
-    rows=await history_rows(db,category)
+    if rows is None:
+        rows=await history_rows(db,category)
     verified=verify_refs(refs,rows,category)
     lookup={row['grievance_id']:row for row in rows}
     return [{'source_reference':r['source_reference'],'similarity':round(float(r['similarity']),4),
@@ -67,6 +68,7 @@ async def populate_active_batch(factory, path, limit=8):
             SELECT e.id, e.source_reference, e.content_hash, e.provenance
             FROM evidence_records e
             WHERE e.source_type='SYNTHETIC_DEMO' AND e.subject_type='synthetic_history'
+              AND e.provenance->'record'->>'data_origin'='SYNTHETIC_DEMO'
               AND e.provenance->'record'->>'sensitive'='FALSE'
               AND e.provenance->'record'->>'identity_hiding'='FALSE'
               AND EXISTS (SELECT 1 FROM grievance_categories c WHERE c.source_category_id=e.provenance->'record'->>'category_id'

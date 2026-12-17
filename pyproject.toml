@@ -20,6 +20,7 @@ dependencies = [
 
 [project.optional-dependencies]
 ai = ["langfuse>=3,<4", "langgraph>=0.2,<2", "langgraph-checkpoint-postgres>=2,<4", "psycopg[binary]>=3.2,<4"]
+semantic = ["sentence-transformers>=3.4,<6"]
 dev = [
     "pytest>=8.0,<10.0",
     "pytest-asyncio>=0.25,<2.0",

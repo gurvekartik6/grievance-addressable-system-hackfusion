@@ -62,6 +62,7 @@ async def enrich(db,event):
            'identity_hidden':bool(g.identity_hidden or c.identity_hiding or independently_protected),'policy_rules':p.rules,'due_at':g.due_at.isoformat() if g.due_at else ''}
     state['_checkpoint_thread']='intake-v2-'+hashlib.sha256(json.dumps([str(event.id),str(g.id),g.version,str(p.id),p.version,p.rules],sort_keys=True).encode()).hexdigest()
     category={'sensitive':'TRUE','identity_hiding':'TRUE'}
+    rows=[]
     try:
         # Bound the database transaction even if advisory/checkpoint IO is slow.
         # The thread only performs advisory work; it cannot commit grievance state.
@@ -89,16 +90,33 @@ async def enrich(db,event):
     protected_case=bool(state['sensitive'] or state['identity_hidden'] or category['sensitive']=='TRUE' or category['identity_hiding']=='TRUE')
     if not protected_case and workflow.status=='completed':
         from backend.app.agents.local_intelligence import policy_signal
-        master=(c.policy_metadata or {}).get('record')
+        master=category
         result['policy_signal']=policy_signal(g.description,c,master)
+        result['semantic_evidence_status']='not_configured'
+        result['retrieval_mode']='lexical_fallback'
         if settings.local_embedding_model_path and c.source_category_id and result['policy_signal'].get('protected') is False:
             from backend.app.agents.local_vector_index import indexed_evidence
             try:
                 async with db.begin_nested():
-                    result['semantic_evidence']=await asyncio.wait_for(indexed_evidence(db,g.description,c.source_category_id,settings.local_embedding_model_path),timeout=20)
+                    result['semantic_evidence']=await asyncio.wait_for(indexed_evidence(db,g.description,c.source_category_id,settings.local_embedding_model_path,limit=10,rows=rows),timeout=20)
                 result['semantic_evidence_status']='indexed' if result['semantic_evidence'] else 'index_empty'
             except Exception:
                 result['semantic_evidence_status']='index_unavailable'
+        from backend.app.agents.hybrid_retrieval import hybrid_rank
+        if result['policy_signal'].get('protected') is False:
+            with trace_step('retrieval',result.get('trace_reference')):
+                try:
+                    result['hybrid_evidence']=hybrid_rank(result.get('evidence',[]),result.get('semantic_evidence',[]))
+                    if result.get('semantic_evidence'):
+                        result['retrieval_mode']='hybrid' if result.get('evidence') else 'semantic_only'
+                except ValueError:
+                    result['semantic_evidence']=[]
+                    result['semantic_evidence_status']='verification_failed'
+                    result['hybrid_evidence']=hybrid_rank(result.get('evidence',[]),[])
+        else:
+            result['retrieval_mode']='withheld'
+            result['semantic_evidence_status']='withheld'
+            result['evidence']=[]
         if settings.incident_grouping_enabled and workflow.status=='completed' and not result.get('missing_fields') and result['policy_signal'].get('protected') is False:
             from backend.app.services.demo_agents import group
             try:
