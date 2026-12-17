@@ -6,7 +6,7 @@ from time import monotonic
 from contextlib import contextmanager, ExitStack
 
 logger = logging.getLogger("jansahayak.agents")
-STAGES = frozenset({'retrieval','verification','risk','policy','classification','recommendation','intake_advisory','synthetic_demo'})
+STAGES = frozenset({'retrieval','verification','risk','policy','classification','recommendation','intake_advisory','synthetic_demo','routine_fulfillment','provider_dispatch','incident_grouping','assignment_selection','predictive_sla'})
 
 @contextmanager
 def trace_step(step, trace_id=None):
