@@ -46,8 +46,8 @@ async def staff_grievances(mode: str=Query(...,pattern='^(officer|department)$')
     q=select(Grievance,Department.name,Department.id).join(GrievanceCategory,Grievance.category_id==GrievanceCategory.id).join(Department,dept==Department.id).where(case_filter(),Grievance.status.in_(states),department_scope(actor,capability,dept),or_(and_(Grievance.is_sensitive.is_(False),Grievance.identity_hidden.is_(False),GrievanceCategory.sensitive.is_(False),GrievanceCategory.identity_hiding.is_(False)),department_scope(actor,'review:sensitive',dept))) 
     if mode=='department' and field_only(actor): q=q.where(Grievance.id.in_(assigned_cases(actor)))
     if isinstance(search,str) and search.strip():
-        term='%'+search.strip().replace('%','\\%').replace('_','\\_')+'%'
-        q=q.where(or_(Grievance.public_reference.ilike(term),Department.name.ilike(term)))
+        term=search.strip()
+        q=q.where(or_(Grievance.public_reference.icontains(term,autoescape=True),Department.name.icontains(term,autoescape=True)))
     if isinstance(state,str) and state:
         q=q.where(Grievance.status==state)
     q=q.order_by(Grievance.created_at.desc(),Grievance.id).offset(offset).limit(limit)

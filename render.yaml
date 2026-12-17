@@ -6,7 +6,7 @@ services:
     autoDeployTrigger: checksPass
     region: singapore
 
-    buildCommand: python scripts/install_dependencies.py --profile production
+    buildCommand: python scripts/install_dependencies.py --profile production --require-lock
 
     startCommand: uvicorn backend.app.main:app --host 0.0.0.0 --port $PORT --no-access-log
 

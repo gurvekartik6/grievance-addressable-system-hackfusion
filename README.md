@@ -106,3 +106,5 @@ M42 stabilization fixes are documented in [M42 stabilization](docs/M42_STABILIZA
 
 ## DevOps and system health
 The administrator workspace includes a metadata-only infrastructure monitoring centre. See [M42.1 DevOps setup and privacy boundaries](docs/M42_1_DEVOPS.md) for optional Prometheus, Grafana, OpenTelemetry, GitHub Actions reads and security scanning. Unconfigured services are shown as unconfirmed or not configured; no external monitoring activation or passing security scan is implied.
+
+All four dependency files were committed at `d7da049`. Release CI and Render require the committed target constraints; frontend CI uses npm ci. Windows and other Python targets retain explicit local manifest-only fallback. Actual installs and release acceptance remain M43.

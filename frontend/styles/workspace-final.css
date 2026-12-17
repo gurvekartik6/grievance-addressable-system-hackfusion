@@ -66,3 +66,16 @@ html[data-service-theme=dark] .devops-status.good{color:#8fdfb8}html[data-servic
 .devops-workflow{margin-block:.85rem;padding:.75rem;border:1px solid var(--civic-border);border-radius:8px}
 @media(max-width:760px){.devops-grid{grid-template-columns:minmax(0,1fr)}.devops-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:380px){.devops-kpis{grid-template-columns:minmax(0,1fr)}}
+
+/* Final pre-acceptance layout review: prevent intrinsic-width and theme conflicts. */
+.devops-centre,.devops-centre > *,.devops-hero > div,.devops-grid > *,.devops-kpis > *{min-width:0;max-width:100%}
+.devops-hero,.devops-kpis article,.devops-panel,.devops-workflow,.devops-line,.devops-counts>div{border-color:var(--service-line)}
+.devops-kpis article,.devops-panel{color:var(--service-ink);background:var(--service-surface)}
+.devops-counts{margin-block:.5rem}
+.devops-line > *,.devops-counts>div > *{min-width:0;max-width:100%;overflow-wrap:anywhere}
+.devops-hero button,.devops-panel button{max-width:100%;white-space:normal}
+.devops-panel .table-scroll{max-width:100%;min-width:0;overflow-x:auto}
+.civic-workspace .dashboard-content .case-status{white-space:normal;max-width:100%;overflow-wrap:anywhere}
+.devops-centre a:focus-visible,.devops-centre summary:focus-visible,.devops-centre button:focus-visible{outline:2px solid var(--service-accent);outline-offset:3px}
+@media(max-width:480px){.devops-hero,.devops-panel,.devops-kpis article{padding:.75rem}.devops-hero>button{width:100%}.devops-kpis{gap:.5rem}.devops-line{align-items:flex-start}}
+@media(max-width:380px){.civic-workspace .service-navigation .service-nav-items{grid-template-columns:minmax(0,1fr)}}

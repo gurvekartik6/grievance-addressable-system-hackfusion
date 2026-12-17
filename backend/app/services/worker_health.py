@@ -21,8 +21,11 @@ async def shared_heartbeat(db):
     row=await db.scalar(select(IdempotencyRecord).where(IdempotencyRecord.scope==_SCOPE,IdempotencyRecord.idempotency_key==_KEY))
     if not row: return None
     data=row.response_snapshot or {}
+    if not isinstance(data,dict): return None
     try: at=datetime.fromisoformat(data['observed_at'])
     except (KeyError,ValueError,TypeError): return None
+    if at.tzinfo is None: return None
+    at=at.astimezone(timezone.utc)
     return {'at':at,'healthy':data.get('healthy') is True}
 
 
@@ -46,7 +49,10 @@ async def provider_observation(db):
     row=await db.scalar(select(IdempotencyRecord).where(IdempotencyRecord.scope=='operations:provider',IdempotencyRecord.idempotency_key=='gemini-observation'))
     if not row: return None
     data=row.response_snapshot or {}
+    if not isinstance(data,dict): return None
     try: at=datetime.fromisoformat(data['observed_at'])
     except (KeyError,ValueError,TypeError): return None
+    if at.tzinfo is None: return None
+    at=at.astimezone(timezone.utc)
     from backend.app.agents.gemini import PROVIDER_ERROR_CODES
     return {'at':at,'healthy':data.get('healthy') is True,'error_code':data.get('error_code') if data.get('error_code') in PROVIDER_ERROR_CODES else None}

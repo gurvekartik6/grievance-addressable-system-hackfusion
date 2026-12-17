@@ -22,12 +22,13 @@ class DepartmentRepository:
 
         return department
 
-    async def get_by_id(self, department_id: UUID) -> Department | None:
+    async def get_by_id(self, department_id: UUID, *, for_update: bool = False) -> Department | None:
         """Retrieve a department by its UUID."""
 
-        result = await self.session.execute(
-            select(Department).where(Department.id == department_id)
-        )
+        query = select(Department).where(Department.id == department_id)
+        if for_update:
+            query = query.with_for_update().execution_options(populate_existing=True)
+        result = await self.session.execute(query)
 
         return result.scalar_one_or_none()
 
@@ -52,11 +53,11 @@ class DepartmentRepository:
 
         filters = []
 
-        if search:
-            search_pattern = f"%{search.strip()}%"
+        if search and search.strip():
+            term = search.strip()
             filters.append(
-                (Department.name.ilike(search_pattern))
-                | (Department.code.ilike(search_pattern))
+                Department.name.icontains(term, autoescape=True)
+                | Department.code.icontains(term, autoescape=True)
             )
 
         if is_active is not None:

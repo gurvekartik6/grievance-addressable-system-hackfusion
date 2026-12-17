@@ -1,3 +1,4 @@
+import asyncio
 import ssl
 
 from sqlalchemy import text
@@ -47,8 +48,9 @@ async def check_database_connection() -> bool:
         return False
 
     try:
-        async with engine.connect() as connection:
-            await connection.execute(text("SELECT 1"))
+        async with asyncio.timeout(5):
+            async with engine.connect() as connection:
+                await connection.execute(text("SELECT 1"))
 
         return True
 

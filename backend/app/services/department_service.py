@@ -140,7 +140,7 @@ class DepartmentService:
         try:
             async with self.session.begin():
                 department = await self.repository.get_by_id(
-                    department_id
+                    department_id, for_update=True
                 )
 
                 if department is None:

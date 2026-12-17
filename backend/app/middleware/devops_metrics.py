@@ -22,5 +22,8 @@ class MetricsMiddleware:
             status=500
             raise
         finally:
-            devops_metrics.finish(status,monotonic()-start)
-            devops_tracing.record_http(status,stamp,time_ns())
+            # Monitoring failure must never override an application response or exception.
+            try:devops_metrics.finish(status,monotonic()-start)
+            except Exception:pass
+            try:devops_tracing.record_http(status,stamp,time_ns())
+            except Exception:pass
