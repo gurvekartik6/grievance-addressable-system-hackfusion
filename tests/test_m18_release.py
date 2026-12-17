@@ -59,6 +59,7 @@ def test_message_templates_and_master_priority():
     from backend.app.services.message_templates import message_for
     from backend.app.agents.local_intelligence import master_priority,policy_signal
     category=SimpleNamespace(source_category_id='C004',sensitive=False,identity_hiding=False,auto_resolution_allowed=True)
+    category.policy_metadata={'record':{'subcategory':'Irregular water supply','default_priority':'MEDIUM','sensitive':'FALSE','identity_hiding':'FALSE','auto_resolution_allowed':'TRUE'}}
     assert master_priority(category,'no water')=='medium'
     assert master_priority(category,'no water') in ('low','medium','high','critical','normal')
     assert message_for('grievance.submitted','mr')!='Complaint received.'
@@ -104,6 +105,22 @@ async def verify_case_flow(factory,actors):
     sensitive=await submit('C010','exposed wire')
     assert len({x['tracking_reference'] for x in (first,second,sensitive)})==3
     await drain()
+    from backend.app.services.incident_coordination import decide_relation
+    gid=UUID(first['grievance_id']);gid2=UUID(second['grievance_id'])
+    async with factory() as db:
+        relation=await db.scalar(select(GrievanceRelation).where(GrievanceRelation.source_grievance_id==gid2,GrievanceRelation.target_grievance_id==gid))
+        assert relation.confirmation_status=='suggested'
+        rid=relation.id
+    async with factory() as db:
+        with pytest.raises(HTTPException) as denied:
+            await decide_relation(db,gid2,rid,citizen,'confirmed','suggested')
+        assert denied.value.status_code==404
+    async with factory() as db:
+        assert (await decide_relation(db,gid2,rid,reviewer,'confirmed','suggested'))['confirmation_status']=='confirmed'
+    async with factory() as db:
+        with pytest.raises(HTTPException) as stale:
+            await decide_relation(db,gid2,rid,reviewer,'confirmed','suggested')
+        assert stale.value.status_code==409
     async def approve(receipt):
         gid=UUID(receipt['grievance_id'])
         async with factory() as db:
@@ -113,8 +130,9 @@ async def verify_case_flow(factory,actors):
             review=await open_review(db,gid,version,reviewer)
         async with factory() as db:
             await decide(db,UUID(review['review_id']),SimpleNamespace(expected_grievance_version=review['version'],decision='approve_for_assignment',reason_code='evidence_sufficient',reason_summary='Synthetic verification'),reviewer)
-    for receipt in (first,second,sensitive):await approve(receipt)
-    await drain()
+    for receipt in (first,second,sensitive):
+        await approve(receipt)
+        await drain()
     async with factory() as db:
         gid=UUID(first['grievance_id']);gid2=UUID(second['grievance_id']);sid=UUID(sensitive['grievance_id'])
         assert (await db.get(Grievance,gid)).status=='assigned'
@@ -124,11 +142,33 @@ async def verify_case_flow(factory,actors):
         assignment=await db.scalar(select(Assignment).where(Assignment.grievance_id==gid))
         assert assignment.assignee_user_id in {a.user_id for e,a in actors.items() if e.startswith('officer') and e.endswith('waterdept@jansahayak.example')}
         field=next(a for a in actors.values() if a.user_id==assignment.assignee_user_id)
+        related_assignment=await db.scalar(select(Assignment).where(Assignment.grievance_id==gid2))
+        assert related_assignment.assignee_user_id==assignment.assignee_user_id
+        first_version=(await db.get(Grievance,gid)).version
         await require_assigned(db,field,gid)
         with pytest.raises(HTTPException):await require_assigned(db,field,sid)
         deliveries=(await db.scalars(select(Notification).where(Notification.channel=='whatsapp',Notification.status=='simulated_delivered'))).all()
         assert any(n.recipient_user_id==field.user_id and n.payload.get('reference')==first['tracking_reference'] for n in deliveries)
         assert not any(n.payload.get('reference')==sensitive['tracking_reference'] for n in deliveries)
+
+    from backend.app.services.execution import acknowledge
+    from backend.app.services.incident_coordination import publish_progress
+    async with factory() as db:
+        await acknowledge(db,gid,first_version,field)
+    await drain()
+    async with factory() as db:
+        # A real inspection dispatch must create the lead-case event, not resolve its member.
+        event=await db.scalar(select(OutboxEvent).where(OutboxEvent.aggregate_id==gid,OutboxEvent.event_type=='execution.order_created'))
+        assert event is not None
+        event_id=event.id
+        assert (await db.get(Grievance,gid2)).status=='assigned'
+    async with factory() as db, db.begin():
+        await publish_progress(db,await db.get(OutboxEvent,event_id))
+    async with factory() as db:
+        notices=(await db.scalars(select(Notification).where(Notification.template_key=='incident.work_planned'))).all()
+        assert len(notices)==1
+        assert notices[0].payload=={'reference':second['tracking_reference']}
+        assert (await db.get(Grievance,gid2)).status=='assigned'
 
     # Incident projections are authorization-scoped and never return raw descriptions or identities.
     from backend.app.api.v1.endpoints.workspace import incident_relationships
@@ -137,6 +177,8 @@ async def verify_case_flow(factory,actors):
         result=await incident_relationships(gid2,Response(),mode='officer',actor=reviewer,db=db)
         assert {m['reference'] for m in result['members']}=={first['tracking_reference'],second['tracking_reference']}
         assert len(result['relationships'])==1
+        assert result['relationships'][0]['confirmation_status']=='confirmed'
+        assert result['coordination']['visible_confirmed_cases']==2
         assert set(result['members'][0])=={'reference','status','submitted_at','due_at'}
         restricted=await incident_relationships(sid,Response(),mode='officer',actor=reviewer,db=db)
         assert restricted['protected'] and not restricted['members'] and not restricted['relationships']

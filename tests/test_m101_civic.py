@@ -37,7 +37,7 @@ def test_small_group_suppression():
 @pytest.mark.asyncio
 @pytest.mark.parametrize('mode',['success','duplicate','invalid','forbidden'])
 async def test_review(mode,monkeypatch):
-    monkeypatch.setattr(civic,'load_all_datasets',lambda:{'mock_grievance_history.csv':rows()})
+    monkeypatch.setattr(civic,'history_rows',AsyncMock(return_value=rows()))
     finding=report(rows())['anomaly_candidates'][0]
     actor=NS(user_id=uuid4(),allows=lambda *args:mode!='forbidden')
     db=MagicMock()

@@ -1,11 +1,11 @@
 """Conservative candidate matching. Scores are not calibrated probabilities."""
-from sqlalchemy import func
+from sqlalchemy import func, literal_column
 from backend.app.agents.local_intelligence import similarity,embedding_model
 
 def locality_key(column):
     # Same SQL projection on both stored and selected locality values.
     # Do not infer aliases, coordinates or jurisdiction from free-form addresses.
-    return func.lower(func.regexp_replace(func.btrim(column),r'\s+',' ','g'))
+    return func.lower(func.btrim(func.regexp_replace(func.normalize(column,literal_column('NFKC')),r'\s+',' ','g')))
 
 def lexical_scores(description,others):
     return [similarity(description,value) for value in others]

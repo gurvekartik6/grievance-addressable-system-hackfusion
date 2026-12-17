@@ -4,13 +4,18 @@ from uuid import uuid4
 from datetime import datetime, timezone
 from fastapi import HTTPException
 from sqlalchemy import select
-from backend.app.models.registry import Citizen, HumanReview
+from backend.app.models.registry import Citizen, HumanReview, GrievanceCategory
 from backend.app.services.governance import context, authorize, active_policy, transition
 from backend.app.domain.policy import evaluate
 
-async def clarify(db, gid, version, text, actor, respond=False, *, transaction=True):
+async def clarify(db, gid, version, text, actor, respond=False, *, transaction=True, external=False):
     async with (db.begin() if transaction else nullcontext()):
         g,c,d=await context(db,gid)
+        if external:
+            from backend.app.services.live_communication import eligible
+            c=await db.scalar(select(GrievanceCategory).where(GrievanceCategory.id==g.category_id).with_for_update(read=True).execution_options(populate_existing=True))
+            if not respond or not eligible(g,c) or c.responsible_department_id!=d:
+                raise HTTPException(409,'Continue securely in the portal')
         if respond:
             owner=await db.get(Citizen,g.citizen_id) if g.citizen_id else None
             if not actor.user_id or not owner or owner.user_id!=actor.user_id or not actor.allows('citizen:self'):

@@ -39,8 +39,9 @@ async def lifespan(app: FastAPI):
 
     # Reuse the web service for the durable local worker on free-tier hosting.
     import asyncio
-    from contextlib import suppress
     from backend.app.infrastructure.database.session import AsyncSessionFactory
+    from backend.app.core.devops_tracing import start_tracing, stop_tracing
+    start_tracing()
     worker = None
     diagnostic = None
     directory_sync = None
@@ -54,7 +55,7 @@ async def lifespan(app: FastAPI):
             logger.warning('Reference directory import unavailable: %s',type(exc).__name__)
     if settings.environment=='production' and AsyncSessionFactory is not None:
         directory_sync=asyncio.create_task(import_directory())
-    if settings.environment == 'production' and settings.embedded_worker and AsyncSessionFactory is not None:
+    if (settings.environment == 'production' or settings.isolated_demo_mode) and settings.embedded_worker and AsyncSessionFactory is not None:
         from scripts.execution_worker import run
         worker = asyncio.create_task(run())
     if settings.environment=='production' and settings.ai_diagnostic_run_id and AsyncSessionFactory is not None:
@@ -63,25 +64,19 @@ async def lifespan(app: FastAPI):
     try:
         yield
     finally:
-        if directory_sync is not None:
-            directory_sync.cancel()
-            with suppress(asyncio.CancelledError):
-                await directory_sync
-        if diagnostic is not None:
-            diagnostic.cancel()
-            with suppress(asyncio.CancelledError):
-                await diagnostic
-        if worker is not None:
-            worker.cancel()
-            with suppress(asyncio.CancelledError):
-                await worker
-
-    logger.info("Shutting down application resources")
-
-    await dispose_database_engine()
-
-    logger.info("Application shutdown completed")
-
+        # Each background task is stopped independently, even if another has failed.
+        for task in (directory_sync, diagnostic, worker):
+            if task is None: continue
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
+            except Exception as exc:
+                logger.warning('Background task stopped: %s',type(exc).__name__)
+        await asyncio.to_thread(stop_tracing)
+        await dispose_database_engine()
+        logger.info('Application shutdown completed')
 
 # --------------------------------------------------
 # FastAPI Application
@@ -103,7 +98,11 @@ app = FastAPI(
 # Middleware
 # --------------------------------------------------
 
+from backend.app.middleware.proposal_limit import ProposalLimitMiddleware
+app.add_middleware(ProposalLimitMiddleware)
 app.add_middleware(RequestContextMiddleware)
+from backend.app.middleware.devops_metrics import MetricsMiddleware
+app.add_middleware(MetricsMiddleware)
 app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins,
                    allow_methods=["GET", "POST", "PATCH", "PUT"],
                    allow_headers=["Authorization", "Content-Type", "Idempotency-Key"],

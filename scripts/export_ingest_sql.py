@@ -3,7 +3,9 @@ import argparse
 import asyncio
 from pathlib import Path
 from sqlalchemy.dialects import postgresql
-from scripts.ingest import ingest, stable_id
+from sqlalchemy.dialects.postgresql import insert
+from scripts.import_records import reference_records
+from scripts.data_validation.validate import validate
 from scripts.data_validation.loader import load_all_datasets
 
 class Collector:
@@ -25,7 +27,11 @@ class Collector:
 
 async def export():
     collector = Collector()
-    await ingest(collector, load_all_datasets())
+    datasets = load_all_datasets()
+    if validate(datasets):
+        raise ValueError('Invalid source dataset')
+    for model, values in reference_records(datasets):
+        await collector.execute(insert(model).values(**values).on_conflict_do_nothing(index_elements=['id']))
     return collector.statements
 
 def main():
@@ -33,6 +39,7 @@ def main():
     parser.add_argument('output', type=Path)
     args = parser.parse_args()
     statements = asyncio.run(export())
+    args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text('BEGIN;\nSET LOCAL standard_conforming_strings = on;\n' + ';\n'.join(statements) + ';\nCOMMIT;\n', encoding='utf-8')
     print(f'Exported {len(statements)} statements; no database writes performed')
 

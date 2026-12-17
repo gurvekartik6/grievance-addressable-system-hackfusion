@@ -2,12 +2,13 @@
 from datetime import datetime, timezone, timedelta
 from sqlalchemy import select
 from backend.app.models.registry import OutboxEvent
+from backend.app.services.worker_isolation import event_filter
 
 async def process_one(db, handlers, max_attempts=5, *, quarantine_unknown=False):
     if not handlers: return False
     async with db.begin():
         now=datetime.now(timezone.utc)
-        query=select(OutboxEvent).where(OutboxEvent.status=='pending',OutboxEvent.available_at<=now,OutboxEvent.event_type!='communication.live')
+        query=select(OutboxEvent).where(event_filter(),OutboxEvent.status=='pending',OutboxEvent.available_at<=now,OutboxEvent.event_type!='communication.live')
         if not quarantine_unknown:
             query=query.where(OutboxEvent.event_type.in_(list(handlers)))
         event=await db.scalar(query.order_by(OutboxEvent.available_at,OutboxEvent.id).limit(1).with_for_update(skip_locked=True))
@@ -45,18 +46,18 @@ def authorize_recovery(actor):
 
 async def dead_letters(db,actor,offset=0,limit=50):
     authorize_recovery(actor)
-    from backend.app.services.execution import HANDLERS
-    rows=(await db.scalars(select(OutboxEvent).where(OutboxEvent.status=='dead_letter').order_by(OutboxEvent.created_at,OutboxEvent.id).offset(offset).limit(limit))).all()
+    from backend.app.services.execution_events import HANDLERS
+    rows=(await db.scalars(select(OutboxEvent).where(event_filter(),OutboxEvent.status=='dead_letter').order_by(OutboxEvent.created_at,OutboxEvent.id).offset(offset).limit(limit))).all()
     return [{'id':str(e.id),'event_type':e.event_type,'attempt_count':e.attempt_count,'retryable':e.event_type in HANDLERS and e.published_at is None} for e in rows]
 
 async def retry_dead_letter(db,event_id,expected_attempts,actor):
     from fastapi import HTTPException
     from uuid import uuid4
     from backend.app.models.registry import AuditLog
-    from backend.app.services.execution import HANDLERS
+    from backend.app.services.execution_events import HANDLERS
     authorize_recovery(actor)
     async with db.begin():
-        e=await db.scalar(select(OutboxEvent).where(OutboxEvent.id==event_id).with_for_update())
+        e=await db.scalar(select(OutboxEvent).where(event_filter(),OutboxEvent.id==event_id).with_for_update())
         if e is None:
             raise HTTPException(404,'Event unavailable')
         if e.status!='dead_letter' or e.published_at is not None or e.attempt_count!=expected_attempts or e.event_type not in HANDLERS:

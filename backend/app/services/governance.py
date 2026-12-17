@@ -4,6 +4,7 @@ from fastapi import HTTPException
 from sqlalchemy import select, or_, and_, cast, String
 from backend.app.models.registry import (Grievance, GrievanceCategory, GrievanceDepartment, PolicyVersion, HumanReview, AuditLog, OutboxEvent, GrievanceStatusHistory, CitizenDispute)
 from backend.app.domain.policy import evaluate
+from backend.app.services.worker_isolation import case_filter
 
 async def active_policy(db, category_id):
     now = datetime.now(timezone.utc)
@@ -12,7 +13,7 @@ async def active_policy(db, category_id):
     return rows[0]
 
 async def context(db, grievance_id):
-    g=await db.scalar(select(Grievance).where(Grievance.id==grievance_id).with_for_update())
+    g=await db.scalar(select(Grievance).where(Grievance.id==grievance_id,case_filter()).with_for_update())
     if g is None: raise HTTPException(404,'Case unavailable')
     c=await db.get(GrievanceCategory,g.category_id)
     if c is None: raise HTTPException(409,'Category unavailable')
@@ -70,7 +71,7 @@ async def decide(db, review_id, data, actor):
         return {'decision_id':str(r.id),'status':target,'version':g.version,'audit_correlation_id':correlation}
 
 async def queue(db,actor,review_id=None,offset=0,limit=200):
-    q=select(HumanReview,Grievance,GrievanceCategory).join(Grievance,HumanReview.subject_id==Grievance.id).join(GrievanceCategory,Grievance.category_id==GrievanceCategory.id).where(HumanReview.subject_type=='grievance',HumanReview.review_type=='assignment',HumanReview.status=='pending',Grievance.status=='human_review')
+    q=select(HumanReview,Grievance,GrievanceCategory).join(Grievance,HumanReview.subject_id==Grievance.id).join(GrievanceCategory,Grievance.category_id==GrievanceCategory.id).where(case_filter(),HumanReview.subject_type=='grievance',HumanReview.review_type=='assignment',HumanReview.status=='pending',Grievance.status=='human_review')
     dcol=GrievanceCategory.responsible_department_id
     def scope(cap):
         return True if actor.allows(cap) else dcol.in_([d for code,d in actor.grants if code==cap and d is not None])

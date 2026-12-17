@@ -3,7 +3,8 @@ import re
 import unicodedata
 
 def normalize_locality(value):
-    return ' '.join(unicodedata.normalize('NFKC',value or '').casefold().split())
+    from backend.app.agents.locality_catalog import locality_key
+    return locality_key(value)
 
 def hints(description,locality=''):
     text=unicodedata.normalize('NFKC',description or '')
@@ -29,3 +30,16 @@ def population_advisory(description, *, protected=False):
         'requires_human_review': True,
         'priority_changed': False,
     }
+
+
+def review_priority(base, description, *, protected=False):
+    """Raise review attention only; never infer verified impact or reduce urgency."""
+    if protected or base == 'critical':
+        return base
+    impact = hints(description)['affected_population']
+    if not impact:
+        return base
+    unit = impact['unit_as_reported'].casefold()
+    households = {'household','households','family','families','home','homes','घरे','घरांना','कुटुंबे','कुटुंबांना','परिवार','घर','ઘરો','కుటుంబాలు'}
+    threshold = 25 if unit in households else 100
+    return 'high' if impact['count'] >= threshold and base in ('low','normal','medium') else base

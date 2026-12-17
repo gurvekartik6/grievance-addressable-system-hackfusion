@@ -46,10 +46,28 @@ async def operate(db, gid, data, actor, action):
             allowed_orders={o.id for o in orders}
             if not getattr(data,'evidence_items',[]):
                 raise HTTPException(422,'Resolution evidence required')
+            photo_count=0
             for item in getattr(data,"evidence_items",[]):
                 if item.order_id not in allowed_orders or not item.observation.strip():
                     raise HTTPException(422,"Evidence must reference completed work on this grievance")
-                evidence_items.append({"order_id":str(item.order_id),"observation":item.observation.strip(),"recorded_by":str(actor.user_id),"recorded_at":datetime.now(timezone.utc).isoformat()})
+                before=(getattr(item,"before_observation",None) or "").strip()
+                after=(getattr(item,"after_observation",None) or "").strip()
+                if bool(before)!=bool(after):
+                    raise HTTPException(422,"Before and after observations must be paired")
+                entry={"order_id":str(item.order_id),"observation":item.observation.strip(),"recorded_by":str(actor.user_id),"recorded_at":datetime.now(timezone.utc).isoformat()}
+                if before and after:
+                    entry.update(before_observation=before,after_observation=after,evidence_kind="officer_reported_comparison")
+                before_photo=getattr(item,'before_photo',None)
+                after_photo=getattr(item,'after_photo',None)
+                if before_photo or after_photo:
+                    from backend.app.agents.assistance import protected_description
+                    if g.is_sensitive or g.identity_hidden or c.sensitive or c.identity_hiding or protected_description(g.description):
+                        raise HTTPException(422,'Photos unavailable for protected cases')
+                    photo_count+=1
+                    if photo_count>1:raise HTTPException(422,'One photo pair per proposal')
+                    from backend.app.services.photo_evidence import store_pair
+                    entry['photo_pair']=await store_pair(db,g,item.order_id,actor,before_photo,after_photo)
+                evidence_items.append(entry)
             # Every department completing current-cycle work must have evidence.
             observed={item['order_id'] for item in evidence_items}
             if {o.department_id for o in orders if str(o.id) in observed}!={o.department_id for o in orders}:
@@ -60,6 +78,7 @@ async def operate(db, gid, data, actor, action):
                 if not old_ids or any(str(o.id) in old_ids for o in orders):
                     conflict()
                 history=[*previous.get("revisions",[]),{"summary":r.resolution_summary,"proposer":str(r.resolved_by_user_id),"resolved_at":r.resolved_at.isoformat(),"evidence":{k:v for k,v in previous.items() if k!="revisions"}}]
+                r.resolution_code=None
                 r.resolution_summary=data.text.strip()
                 r.resolved_by_user_id=actor.user_id
                 r.resolved_at=datetime.now(timezone.utc)
@@ -75,7 +94,7 @@ async def operate(db, gid, data, actor, action):
             if action == "approve":
                 if r.resolved_by_user_id==actor.user_id:
                     raise HTTPException(403,"Independent reviewer required")
-                if r.evidence.get("policy_id")!=str(p.id) or r.evidence.get("policy_version")!=p.version:
+                if (r.evidence or {}).get("policy_id")!=str(p.id) or (r.evidence or {}).get("policy_version")!=p.version:
                     conflict()
                 await acknowledged_assignment(db,gid,d)
                 r.resolved_at=datetime.now(timezone.utc)

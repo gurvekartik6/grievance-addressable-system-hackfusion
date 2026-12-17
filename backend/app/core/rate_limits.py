@@ -2,7 +2,7 @@
 from datetime import datetime,timezone,timedelta
 from hashlib import sha256
 from fastapi import HTTPException
-from sqlalchemy import select,text,delete
+from sqlalchemy import select,text,delete,or_
 from backend.app.models.registry import IdempotencyRecord
 from backend.app.infrastructure.database.session import AsyncSessionFactory
 from backend.app.core.config import settings
@@ -33,4 +33,4 @@ async def take_quota(subject,scope,limit,window_seconds=60):
 
 async def cleanup_quotas(db):
     async with db.begin():
-        await db.execute(delete(IdempotencyRecord).where(IdempotencyRecord.scope.like('rate_limit:%'),IdempotencyRecord.expires_at<datetime.now(timezone.utc)))
+        await db.execute(delete(IdempotencyRecord).where(or_(IdempotencyRecord.scope.like('rate_limit:%'),IdempotencyRecord.scope.like('communication:inbound:%'),IdempotencyRecord.scope.like('communication:turn:%'),IdempotencyRecord.scope=='communication:provider_status'),IdempotencyRecord.expires_at<datetime.now(timezone.utc)))

@@ -8,10 +8,11 @@ from backend.app.services.enrichment import assess
 
 def test_graph_advisory_protected_input():
     from scripts.data_validation.loader import load_all_datasets
-    row=next(iter(load_all_datasets()['grievance_category_master.csv']))
+    datasets=load_all_datasets()
+    row=next(iter(datasets['grievance_category_master.csv']))
     result=assess({'category_id':row['category_id'],'description':'Synthetic water complaint',
         'locality':'Demo','sensitive':True,'identity_hidden':True,
-        'policy_rules':{'schema_version':1,'require_human_review':True}})
+        'policy_rules':{'schema_version':1,'require_human_review':True}},datasets)
     assert result['outcome']=='human_review_required'
     assert result['evidence']==[] and result['execution_authorized'] is False
 
@@ -62,13 +63,14 @@ def test_checkpoint_fallback_records_safe_reason(monkeypatch):
     from backend.app.core.config import settings
     from backend.app.agents import durable_intake
     from scripts.data_validation.loader import load_all_datasets
-    row=load_all_datasets()['grievance_category_master.csv'][0]
+    datasets=load_all_datasets()
+    row=datasets['grievance_category_master.csv'][0]
     monkeypatch.setattr(settings,'environment','production')
     monkeypatch.setattr(settings,'durable_intake_checkpoints',True)
-    def fail(*args):
+    def fail(*args, **kwargs):
         raise OSError('sensitive connection details must not appear')
     monkeypatch.setattr(durable_intake,'resume_intake',fail)
-    result=assess({'category_id':row['category_id'],'description':'Synthetic issue','locality':'Demo','sensitive':False,'identity_hidden':False,'policy_rules':{'schema_version':1,'require_human_review':True},'_checkpoint_thread':'synthetic'})
+    result=assess({'category_id':row['category_id'],'description':'Synthetic issue','locality':'Demo','sensitive':False,'identity_hidden':False,'policy_rules':{'schema_version':1,'require_human_review':True},'_checkpoint_thread':'synthetic'},datasets)
     assert result['checkpoint_mode']=='local_fallback'
     assert result['checkpoint_error_code']=='CHECKPOINT_DATABASE_UNAVAILABLE'
     assert 'sensitive connection details' not in str(result)

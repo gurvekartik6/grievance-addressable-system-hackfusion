@@ -1,12 +1,13 @@
 """Human-operated execution. All case mutations serialize on the grievance row."""
-from datetime import datetime, timezone, timedelta
+from datetime import datetime, timezone
 from uuid import uuid4
 from fastapi import HTTPException
-from sqlalchemy import select, or_, func
-from backend.app.models.registry import (Assignment, WorkOrder, WorkOrderDependency, Department, GrievanceCategory, GrievanceDepartment, HumanReview, AuditLog, OutboxEvent, SLARecord, Grievance, Notification)
+from sqlalchemy import select, func
+from backend.app.models.registry import (Assignment, WorkOrder, WorkOrderDependency, Department, GrievanceCategory, GrievanceDepartment, HumanReview, AuditLog, OutboxEvent)
 from backend.app.services.governance import context, active_policy, snapshot_matches, transition
 from backend.app.domain.policy import evaluate
 from backend.app.services.field_access import require_assigned, require_supervisor
+from backend.app.services.worker_isolation import case_filter,staff_filter
 
 
 def deny(message='Execution conflict'):
@@ -141,87 +142,6 @@ async def update_order(db,gid,oid,data,actor):
         return {'version':o.version,'status':o.status}
 
 
-async def monitor_one(db):
-    now=datetime.now(timezone.utc)
-    async with db.begin():
-        row=(await db.execute(select(Grievance,SLARecord).join(SLARecord,SLARecord.grievance_id==Grievance.id).where(Grievance.status.in_(['submitted','enrichment_pending','enrichment_delayed','triage','awaiting_clarification','human_review','assignment_pending','assigned','in_progress','awaiting_dependency','resolution_proposed','disputed','reopened']), SLARecord.target_at<=now+timedelta(hours=24), SLARecord.status.not_in(['breached']), ((SLARecord.target_at<=now)|(SLARecord.status!='warning'))).order_by(SLARecord.target_at).limit(1).with_for_update(skip_locked=True,of=Grievance))).first()
-        if not row: return False
-        g,s=row; breached=s.target_at<=now; s.status='breached' if breached else 'warning'
-        if breached:
-            s.breached_at=now
-            db.add(AuditLog(actor_type='system',action='execution.sla_breached',subject_type='grievance',subject_id=g.id,after_snapshot={'status':'breached'}))
-        db.add(OutboxEvent(aggregate_type='grievance',aggregate_id=g.id,event_type='execution.sla_alert',payload={'grievance_id':str(g.id),'status':s.status}))
-        return True
-
-
-async def notify(db,event):
-    from uuid import uuid5, NAMESPACE_URL
-    from sqlalchemy.dialects.postgresql import insert
-    async def in_app(*, citizen_id=None, user_id=None, template, payload):
-        nid=uuid5(NAMESPACE_URL,f'jansahayak:in_app:{event.id}:{citizen_id or user_id}')
-        await db.execute(insert(Notification).values(id=nid,citizen_id=citizen_id,recipient_user_id=user_id,channel='in_app',template_key=template,payload=payload,status='pending').on_conflict_do_nothing(index_elements=['id']))
-    g=await db.get(Grievance,event.aggregate_id)
-    c=await db.get(GrievanceCategory,g.category_id) if g else None
-    from backend.app.services.demo_agents import enqueue_simulated
-    from backend.app.services.live_communication import enqueue_live,enqueue_n8n
-    from backend.app.core.config import settings
-    if g and c and g.citizen_id:
-        protected_case=bool(g.is_sensitive or g.identity_hidden or c.sensitive or c.identity_hiding)
-        await in_app(citizen_id=g.citizen_id,template=event.event_type,payload={} if protected_case else {'reference':g.public_reference})
-        if not protected_case and settings.live_channels:
-            await enqueue_live(db,event,g,c,citizen_id=g.citizen_id)
-        if not protected_case and (settings.isolated_demo_mode or settings.simulated_channels):
-            for channel in ('email','whatsapp','sms'):
-                await enqueue_simulated(db,event,channel,citizen_id=g.citizen_id)
-    if not g or not c or not c.responsible_department_id: return
-    from backend.app.models.registry import User, UserRole, RolePermission, Permission
-    from backend.app.core.auth import Principal
-    d=c.responsible_department_id
-    if settings.live_channels:await enqueue_n8n(db,event,g,c)
-    if event.event_type in ('review.requested','lifecycle.resolution_proposed','lifecycle.disputed','lifecycle.reopened','lifecycle.clarification_answered','enrichment.manual_triage'):
-        capabilities={'review:decide'}
-    elif event.event_type in ('review.decision_recorded','execution.officer_designated','execution.officer_reassigned','execution.dependency_escalated','execution.support_confirmed','execution.support_requested','execution.support_cancelled'):
-        capabilities={'execution:write'}
-    elif event.event_type in ('execution.sla_alert','execution.assignment_unavailable'):
-        capabilities={'review:decide','execution:write','intelligence:admin'}
-    else: return
-    departments={d}
-    if event.event_type=='execution.dependency_escalated':
-        from uuid import UUID
-        departments.update(UUID(value) for value in event.payload.get('department_ids',[]))
-    if event.event_type in ('execution.support_requested','execution.support_confirmed','execution.support_cancelled'):
-        from uuid import UUID
-        target=event.payload.get('department_id')
-        if target: departments.add(UUID(target))
-    rows=(await db.execute(select(UserRole.user_id,Permission.code,UserRole.scope_department_id).join(User,User.id==UserRole.user_id).join(RolePermission,RolePermission.role_id==UserRole.role_id).join(Permission,Permission.id==RolePermission.permission_id).where(User.is_active.is_(True),User.is_service_account.is_(False),Permission.code.in_(capabilities|{'review:sensitive','field:assigned_only'}),or_(UserRole.scope_department_id.is_(None),UserRole.scope_department_id.in_(departments))))).all()
-    grants={}
-    for uid,code,scope in rows: grants.setdefault(uid,set()).add((code,scope))
-    protected=bool(g.is_sensitive or g.identity_hidden or c.sensitive or c.identity_hiding)
-    selected=None
-    if settings.isolated_demo_mode and event.event_type in ('execution.officer_designated','execution.officer_reassigned','execution.sla_alert','review.decision_recorded','execution.assignment_unavailable'):
-        from backend.app.models.registry import DepartmentMembership
-        selected=set((await db.scalars(select(DepartmentMembership.user_id).where(DepartmentMembership.department_id==d,DepartmentMembership.membership_role=='supervisor'))).all())
-        selected.update((await db.scalars(select(Assignment.assignee_user_id).where(Assignment.grievance_id==g.id,Assignment.status=='assigned',Assignment.assignee_user_id.is_not(None)))).all())
-    for uid,permissions in grants.items():
-        if selected is not None and uid not in selected and not any(code=='intelligence:admin' for code,_ in permissions):continue
-        target=Principal(frozenset(permissions),uid)
-        if any(code=='field:assigned_only' for code,_ in permissions) and not await db.scalar(select(Assignment.id).where(Assignment.grievance_id==g.id,Assignment.assignee_user_id==uid,Assignment.status=='assigned').limit(1)):continue
-        if any(target.allows(cap,department) and (not protected or target.allows('review:sensitive',department)) for cap in capabilities for department in departments):
-            await in_app(user_id=uid,template='staff.queue_updated',payload={})
-            if not protected and settings.live_channels:
-                await enqueue_live(db,event,g,c,user_id=uid)
-            if not protected and (settings.isolated_demo_mode or settings.simulated_channels):
-                for channel in ('email','whatsapp','sms'):
-                    await enqueue_simulated(db,event,channel,user_id=uid)
-                if event.event_type in ('execution.officer_designated','execution.officer_reassigned'):
-                    await enqueue_simulated(db,event,'mock_webhook',user_id=uid)
-
-HANDLERS={name:notify for name in ('execution.assigned','execution.started','execution.order_created','execution.order_updated','execution.sla_alert')}
-HANDLERS.update({name:notify for name in ('lifecycle.clarification_requested','lifecycle.clarification_answered','review.requested','review.decision_recorded','grievance.status_changed','enrichment.started','enrichment.manual_fallback','enrichment.manual_triage')})
-
-HANDLERS.update({name:notify for name in ('lifecycle.resolution_proposed','lifecycle.resolved','lifecycle.closed','lifecycle.disputed','lifecycle.reopened','lifecycle.dispute_reviewed')})
-
-
 async def coordinate(db,gid,data,actor):
     require_supervisor(actor)
     async with db.begin():
@@ -256,7 +176,7 @@ async def designate(db,gid,data,actor,reassign=False):
             deny('Assignment unavailable or invalid reassignment')
         if not data.reason.strip(): deny('Assignment reason required')
         previous=a.assignee_user_id
-        user=await db.scalar(select(User).where(User.id==data.assignee_user_id).with_for_update())
+        user=await db.scalar(select(User).where(User.id==data.assignee_user_id,staff_filter(User.id)).with_for_update())
         if not user or not user.is_active or user.is_service_account: deny('Assignee unavailable')
         grants=(await db.execute(select(Permission.code,UserRole.scope_department_id).select_from(UserRole).join(RolePermission,RolePermission.role_id==UserRole.role_id).join(Permission,Permission.id==RolePermission.permission_id).where(UserRole.user_id==user.id))).all()
         authorize(Principal(frozenset(tuple(row) for row in grants),user.id),d,g,c)
@@ -288,8 +208,6 @@ async def acknowledge(db,gid,version,actor):
         record(db,g,actor,p,'execution.assignment_acknowledged',{'assignment_id':str(a.id),'version':g.version})
         return {'version':g.version}
 
-HANDLERS.update({name:notify for name in ('execution.support_confirmed','execution.officer_designated','execution.officer_reassigned','execution.assignment_acknowledged')})
-
 
 async def escalate_dependency(db,gid,oid,data,actor):
     """Escalate an overdue prerequisite without changing execution authorization."""
@@ -313,15 +231,6 @@ async def escalate_dependency(db,gid,oid,data,actor):
         g.version+=1
         record(db,g,actor,p,'execution.dependency_escalated',{'order_id':str(oid),'prerequisite_ids':[str(item.id) for item in blocked],'department_ids':sorted({str(o.department_id),*(str(item.department_id) for item in blocked)}),'version':g.version})
         return {'version':g.version,'escalated':True}
-
-HANDLERS['execution.dependency_escalated']=notify
-
-from backend.app.services.enrichment import enrich
-async def enrich_and_notify(db,event):
-    await enrich(db,event)
-    await notify(db,event)
-
-HANDLERS['grievance.submitted']=enrich_and_notify
 
 
 async def request_support(db,gid,data,actor,accept=False,cancel=False):
@@ -355,14 +264,7 @@ async def request_support(db,gid,data,actor,accept=False,cancel=False):
         record(db,g,actor,p,event,{'department_id':str(target),'version':g.version})
         return {'version':g.version,'status':'cancelled' if cancel else 'confirmed' if accept else 'suggested'}
 
-HANDLERS['execution.support_requested']=notify
-HANDLERS['execution.support_cancelled']=notify
-
-from backend.app.services.demo_agents import auto_assign,simulate_delivery
-async def approved_dispatch(db,event):
-    await auto_assign(db,event)
-    await notify(db,event)
-HANDLERS['review.decision_recorded']=approved_dispatch
-HANDLERS['communication.simulate']=simulate_delivery
-
-HANDLERS['execution.assignment_unavailable']=notify
+# Compatibility exports for existing worker, callers and regression suites.
+from backend.app.services.sla_monitor import monitor_one
+from backend.app.services.event_notifications import notify
+from backend.app.services.execution_events import HANDLERS, enrich_and_notify, approved_dispatch, acknowledged_dispatch

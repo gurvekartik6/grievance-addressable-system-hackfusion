@@ -1,0 +1,139 @@
+name: Resolve release dependencies
+# Dependency preparation only. Independent jobs preserve partial successful resolution.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'frontend/package.json'
+      - 'frontend/.npmrc'
+      - 'pyproject.toml'
+      - 'scripts/resolve_dependencies.py'
+      - '.github/workflows/dependency-lock.yml'
+permissions:
+  contents: read
+concurrency:
+  group: dependency-lock-main
+  cancel-in-progress: true
+jobs:
+  resolve-frontend:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: python3 scripts/resolve_dependencies.py frontend
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lock-frontend
+          path: frontend/package-lock.json
+          if-no-files-found: error
+  resolve-production:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install uv==0.7.13
+      - run: python scripts/resolve_dependencies.py production
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lock-production
+          path: locks/production.txt
+          if-no-files-found: error
+  resolve-development:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install uv==0.7.13
+      - run: python scripts/resolve_dependencies.py development
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lock-development
+          path: locks/development.txt
+          if-no-files-found: error
+  resolve-semantic:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install uv==0.7.13
+      - run: python scripts/resolve_dependencies.py semantic
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lock-semantic
+          path: locks/semantic.txt
+          if-no-files-found: error
+  commit-locks:
+    needs: [resolve-frontend, resolve-production, resolve-development, resolve-semantic]
+    if: ${{ always() && !cancelled() && github.ref == 'refs/heads/main' && (needs.resolve-frontend.result == 'success' || needs.resolve-production.result == 'success' || needs.resolve-development.result == 'success' || needs.resolve-semantic.result == 'success') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/download-artifact@v4
+        if: needs.resolve-frontend.result == 'success'
+        with:
+          name: lock-frontend
+          path: frontend
+      - uses: actions/download-artifact@v4
+        if: needs.resolve-production.result == 'success'
+        with:
+          name: lock-production
+          path: locks
+      - uses: actions/download-artifact@v4
+        if: needs.resolve-development.result == 'success'
+        with:
+          name: lock-development
+          path: locks
+      - uses: actions/download-artifact@v4
+        if: needs.resolve-semantic.result == 'success'
+        with:
+          name: lock-semantic
+          path: locks
+      - name: Commit successful resolutions only
+        env:
+          SOURCE_SHA: ${{ github.sha }}
+          FRONTEND: ${{ needs.resolve-frontend.result }}
+          PRODUCTION: ${{ needs.resolve-production.result }}
+          DEVELOPMENT: ${{ needs.resolve-development.result }}
+          SEMANTIC: ${{ needs.resolve-semantic.result }}
+        run: |
+          set -eu
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$SOURCE_SHA"
+          if [ "$FRONTEND" = success ]; then git add -- frontend/package-lock.json; fi
+          if [ "$PRODUCTION" = success ]; then git add -- locks/production.txt; fi
+          if [ "$DEVELOPMENT" = success ]; then git add -- locks/development.txt; fi
+          if [ "$SEMANTIC" = success ]; then git add -- locks/semantic.txt; fi
+          if git diff --cached --quiet; then exit 0; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m "Lock successfully resolved dependencies"
+          git push origin HEAD:main

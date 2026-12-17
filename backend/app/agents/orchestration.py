@@ -4,12 +4,14 @@ from hashlib import sha256
 import json
 from fastapi import HTTPException
 from sqlalchemy import select
-from backend.app.models.registry import Grievance, GrievanceCategory, GrievanceDepartment, WorkflowExecution, WorkflowStep
+from backend.app.models.registry import Grievance, GrievanceCategory, GrievanceDepartment, WorkflowExecution, WorkflowStep, AgentRun, AgentToolCall
 from backend.app.services.governance import active_policy
 from backend.app.domain.policy import evaluate
 from backend.app.agents.retrieval import retrieve
 from backend.app.agents.vector_search import search
 from backend.app.agents.tracing import trace_step
+from backend.app.services.worker_isolation import case_filter
+from backend.app.agents.assistance import protected_description
 
 
 def risk(due, now):
@@ -21,7 +23,7 @@ def risk(due, now):
 
 def verify_refs(refs, rows, category):
     allowed = {r['grievance_id']: sha256(json.dumps(r,sort_keys=True).encode()).hexdigest() for r in rows if r['category_id']==category and r['data_origin']=='SYNTHETIC_DEMO' and r['sensitive']==r['identity_hiding']=='FALSE'}
-    return [r for r in refs if allowed.get(r['source_reference']) == r['content_hash'] and r['source_reference'] in allowed]
+    return [r for r in refs if isinstance(r,dict) and isinstance(r.get('source_reference'),str) and r['source_reference'] in allowed and allowed[r['source_reference']]==r.get('content_hash')]
 
 
 def workflow_metadata(saved, steps):
@@ -41,7 +43,10 @@ def decision_receipt(saved, protected):
         return None
     checkpoint = saved.checkpoint or {}
     outcome = checkpoint.get('outcome')
-    if outcome not in ('human_review_required', 'clarification_required', 'manual_review_required'):
+    simulated = outcome == 'routine_simulated_resolved'
+    if outcome not in ('human_review_required', 'clarification_required', 'manual_review_required', 'routine_simulated_resolved'):
+        return None
+    if simulated and (saved.status != 'completed' or checkpoint.get('execution_authorized') is not True or (checkpoint.get('routine_resolution') or {}).get('status') != 'simulated_completed' or (checkpoint.get('routine_resolution') or {}).get('external_execution') is not False):
         return None
     version = checkpoint.get('policy_version')
     if type(version) is not int or version < 1:
@@ -49,35 +54,48 @@ def decision_receipt(saved, protected):
     return {
         'outcome': outcome,
         'policy_version': version,
-        'execution_authorized': False,
+        'execution_authorized': simulated,
         'completed_at': saved.completed_at,
         'status': saved.status if saved.status in ('completed', 'failed', 'running') else 'unknown',
-        'evidence_status': 'historical_only',
+        'evidence_status': 'simulated_tool_receipt' if simulated else 'historical_only',
     }
 
 
 async def preview_case(db, actor, case_id, datasets):
-    g = await db.get(Grievance, case_id)
+    g = await db.scalar(select(Grievance).where(Grievance.id==case_id,case_filter()))
     if actor.user_id is None: raise HTTPException(403,'Review permission required')
     if g is None: raise HTTPException(404,'Case unavailable')
     c = await db.get(GrievanceCategory,g.category_id)
     if c is None or c.responsible_department_id is None: raise HTTPException(404,'Case unavailable')
     dept = c.responsible_department_id
     if not actor.allows('review:decide',dept) or not await db.scalar(select(GrievanceDepartment.id).where(GrievanceDepartment.grievance_id==g.id,GrievanceDepartment.department_id==dept,GrievanceDepartment.involvement_type=='primary')): raise HTTPException(404,'Case unavailable')
-    protected = bool(g.is_sensitive or g.identity_hidden or c.sensitive or c.identity_hiding)
+    protected = bool(g.is_sensitive or g.identity_hidden or c.sensitive or c.identity_hiding or protected_description(g.description))
     if protected and not actor.allows('review:sensitive',dept): raise HTTPException(404,'Case unavailable')
     p = await active_policy(db,c.id)
     try: decision = evaluate(p.rules,g,c)
     except ValueError: raise HTTPException(409,'Unsupported policy') from None
-    rows = datasets['mock_grievance_history.csv']
+    from backend.app.agents.active_history import history_rows
+    rows = [] if protected or not c.source_category_id else await history_rows(db,c.source_category_id)
     refs = [] if protected else retrieve(g.description,rows,c.source_category_id)
     saved=await db.scalar(select(WorkflowExecution).where(WorkflowExecution.subject_id==g.id,WorkflowExecution.subject_type=='grievance',WorkflowExecution.workflow_type=='intake_advisory').order_by(WorkflowExecution.created_at.desc()).limit(1))
     steps=[] if saved is None or protected else (await db.scalars(select(WorkflowStep).where(WorkflowStep.workflow_execution_id==saved.id).order_by(WorkflowStep.started_at,WorkflowStep.id).limit(50))).all()
     execution=workflow_metadata(saved,steps) if not protected else None
+    tools=[]
+    if saved and not protected:
+        recorded=(await db.execute(select(AgentToolCall.tool_name,AgentToolCall.status,AgentToolCall.duration_ms).join(AgentRun,AgentRun.id==AgentToolCall.agent_run_id).where(AgentRun.workflow_execution_id==saved.id).order_by(AgentToolCall.created_at.desc()).limit(30))).all()
+        allowed={'assign_officer','dispatch_inspection','predictive_sla','incident_grouping','isolated_mock_fulfillment'}
+        tools=[{'name':name,'status':status,'duration_ms':duration} for name,status,duration in recorded if name in allowed and status in ('completed','failed')]
     analysis=None
     if saved and not protected and saved.checkpoint:
-        analysis={k:saved.checkpoint.get(k) for k in ('outcome','evidence','warning','execution_authorized','policy_version','version','checkpoint_mode','checkpoint_error_code','trace_reference','policy_signal','semantic_evidence','semantic_evidence_status','population_advisory')}
-    return {'case_summary':{'reference':g.public_reference,'description':g.description,'category':c.name,'locality':g.locality_code,'language':g.language,'status':g.status},'workflow_analysis':analysis,'workflow_execution':execution,'protected':protected,'case_id':str(g.id),'version':g.version,'policy_id':str(p.id),'policy_version':p.version,'outcome':decision['outcome'],'sla':risk(g.due_at,datetime.now(timezone.utc)),'missing_fields':[k for k,v in [('description',g.description),('locality',g.locality_code)] if not v or not v.strip()],'evidence':[{'source_reference':r.source_id,'content_hash':r.content_hash,'lexical_score':r.score} for r in refs],'duplicate_candidates':[r.source_id for r in refs if r.score>=.5],'verification':'historical references only; current conditions unverified'}
+        analysis={k:saved.checkpoint.get(k) for k in ('outcome','evidence','warning','execution_authorized','policy_version','version','checkpoint_mode','checkpoint_error_code','trace_reference','policy_signal','semantic_evidence','semantic_evidence_status','hybrid_evidence','retrieval_mode','population_advisory','sentiment','routine_resolution','routine_resolution_status','incident_analysis_status')}
+    # Revalidate persisted evidence against the current master and content hashes.
+    if analysis:
+        for key in ('semantic_evidence','hybrid_evidence'):
+            records=analysis.get(key)
+            analysis[key]=verify_refs(records,rows,c.source_category_id) if isinstance(records,list) else []
+        if analysis.get('retrieval_mode') in ('hybrid','semantic_only') and not analysis.get('semantic_evidence'):
+            analysis['retrieval_mode']='lexical_fallback'
+    return {'case_summary':{'reference':g.public_reference,'description':g.description,'category':c.name,'locality':g.locality_code,'language':g.language,'status':g.status},'workflow_analysis':analysis,'workflow_execution':execution,'tool_executions':tools,'protected':protected,'case_id':str(g.id),'version':g.version,'policy_id':str(p.id),'policy_version':p.version,'outcome':decision['outcome'],'sla':risk(g.due_at,datetime.now(timezone.utc)),'missing_fields':[k for k,v in [('description',g.description),('locality',g.locality_code)] if not v or not v.strip()],'evidence':[{'source_reference':r.source_id,'content_hash':r.content_hash,'lexical_score':r.score} for r in refs],'duplicate_candidates':[r.source_id for r in refs if r.score>=.5],'verification':'historical references only; current conditions unverified'}
 
 
 # Provisional synthetic candidate threshold; not a confirmed duplicate decision.

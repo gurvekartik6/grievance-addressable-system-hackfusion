@@ -1,0 +1,257 @@
+"""Durable, explicitly authenticated external intake. No LLM receives raw messages.
+A short-lived portal-issued capability is required on every external command.
+Messages are data, never executable instructions; only existing citizen services mutate cases.
+"""
+from datetime import datetime,timedelta,timezone
+from hashlib import sha256
+import hmac
+import re
+import secrets
+from uuid import UUID,uuid5,NAMESPACE_URL
+from fastapi import HTTPException
+from sqlalchemy import select,func,text
+from sqlalchemy.dialects.postgresql import insert
+from backend.app.core.config import settings
+from backend.app.core.auth import Principal
+from backend.app.models.registry import (IdempotencyRecord,User,UserRole,RolePermission,Permission,
+    GrievanceCategory,Department,Notification,OutboxEvent,AIActionLog,AgentRun,AgentToolCall)
+from backend.app.schemas.citizen import DraftCreate,DraftFields,DraftUpdate,Confirm
+from backend.app.services.citizen_service import CitizenService
+from backend.app.services import channel_consent as consent
+
+SCOPE='communication:external_session'
+CHANNELS=('email','sms','whatsapp')
+PROMPTS={
+ 'start':('Describe the issue with DESC followed by your description.','DESC के बाद समस्या लिखें।','DESC नंतर समस्या लिहा.','DESC પછી સમસ્યા લખો.','DESC తరువాత సమస్యను రాయండి.'),
+ 'location':('Send LOC followed by the locality or ward.','LOC के बाद स्थान लिखें।','LOC नंतर ठिकाण लिहा.','LOC પછી વિસ્તાર લખો.','LOC తరువాత ప్రాంతం రాయండి.'),
+ 'category':('Send CAT followed by the exact category name or code from the portal.','CAT के बाद पोर्टल की श्रेणी का नाम या कोड लिखें।','CAT नंतर पोर्टलवरील श्रेणीचे नाव किंवा कोड लिहा.','CAT પછી પોર્ટલની શ્રેણીનું નામ અથવા કોડ લખો.','CAT తరువాత పోర్టల్‌లోని వర్గం పేరు లేదా కోడ్ రాయండి.'),
+ 'review':('Review your saved draft in the portal. Confirm there or send CONFIRM followed by the reviewed draft version.','पोर्टल पर ड्राफ्ट देखें। वहीं पुष्टि करें या CONFIRM और ड्राफ्ट संस्करण भेजें।','पोर्टलवर मसुदा तपासा. तिथे पुष्टी करा किंवा CONFIRM व आवृत्ती पाठवा.','પોર્ટલમાં ડ્રાફ્ટ તપાસો. ત્યાં પુષ્ટિ કરો અથવા CONFIRM અને આવૃત્તિ મોકલો.','పోర్టల్‌లో డ్రాఫ్ట్ చూడండి. అక్కడ నిర్ధారించండి లేదా CONFIRM మరియు వెర్షన్ పంపండి.'),
+ 'submitted':('Complaint submitted. Sign in to view the receipt and tracking reference.','शिकायत दर्ज हुई। रसीद और ट्रैकिंग के लिए साइन इन करें।','तक्रार नोंदवली. पावती व क्रमांकासाठी साइन इन करा.','ફરિયાદ નોંધાઈ. રસીદ અને ટ્રેકિંગ માટે સાઇન ઇન કરો.','ఫిర్యాదు నమోదైంది. రసీదు, ట్రాకింగ్ కోసం సైన్ ఇన్ చేయండి.'),
+ 'portal':('Continue securely in the portal. No external case details are sent.','सुरक्षित पोर्टल में जारी रखें।','सुरक्षित पोर्टलवर पुढे जा.','સુરક્ષિત પોર્ટલમાં આગળ વધો.','సురక్షిత పోర్టల్‌లో కొనసాగించండి.'),
+ 'invalid':('Command not accepted. Check the portal for the current draft and instructions.','कमांड स्वीकार नहीं हुआ। पोर्टल पर निर्देश देखें।','आदेश स्वीकारला नाही. पोर्टलवरील सूचना पहा.','આદેશ સ્વીકારાયો નથી. પોર્ટલની સૂચનાઓ જુઓ.','కమాండ్ అంగీకరించబడలేదు. పోర్టల్ సూచనలు చూడండి.'),
+ 'clarified':('Clarification saved. Sign in to review progress.','स्पष्टीकरण सहेजा गया।','स्पष्टीकरण जतन झाले.','સ્પષ્ટતા સાચવાઈ.','వివరణ సేవ్ అయింది.'),
+}
+def prompt(code,lang):
+    return PROMPTS[code][{'en':0,'hi':1,'mr':2,'gu':3,'te':4}.get(lang,0)]
+
+def digest(token):return sha256(token.encode()).hexdigest()
+def parse(body):
+    if not isinstance(body,str) or len(body)>6000:return None
+    m=re.fullmatch(r'JS ([A-Za-z0-9_-]{32,64})\s+(START|DESC|LOC|CAT|CONFIRM|STATUS|CLARIFY|RESET)(?:[ \t]+([\s\S]*))?',body.strip())
+    if not m:return None
+    return m.group(1),m.group(2),(m.group(3) or '').strip()
+
+def available(channel):
+    if not (settings.live_channels and settings.external_intake_enabled and channel in CHANNELS):return False
+    from backend.app.services.live_communication import configured_channels
+    if not configured_channels()[channel]:return False
+    if channel=='email':
+        return bool(settings.resend_webhook_secret and settings.resend_api_key and consent.normalized('email',settings.resend_receiving_address))
+    return consent.verification_ready(channel)
+
+async def citizen_actor(db,uid):
+    user=await db.get(User,uid)
+    if not user or not user.is_active or user.is_service_account:return None,None
+    grants=(await db.execute(select(Permission.code,UserRole.scope_department_id)
+        .select_from(UserRole).join(RolePermission,RolePermission.role_id==UserRole.role_id)
+        .join(Permission,Permission.id==RolePermission.permission_id).where(UserRole.user_id==uid))).all()
+    actor=Principal(frozenset(tuple(x) for x in grants),uid)
+    return (actor,user) if actor.allows('citizen:self') else (None,None)
+
+async def session_lock(db,uid,channel):
+    await db.execute(text('SELECT pg_advisory_xact_lock(hashtext(:scope),hashtext(:key))'),
+        {'scope':SCOPE,'key':f'{uid}:{channel}'})
+
+async def get_session(db,uid,channel):
+    return await db.scalar(select(IdempotencyRecord).where(IdempotencyRecord.scope==SCOPE,
+        IdempotencyRecord.idempotency_key==f'{uid}:{channel}').execution_options(populate_existing=True))
+
+async def issue(db,actor,channel):
+    if not actor.user_id or not actor.allows('citizen:self') or not available(channel):
+        raise HTTPException(403,'External intake unavailable')
+    uid=actor.user_id
+    async with db.begin():
+        if not await consent.allowed(db,uid,channel,claim=True):raise HTTPException(403,'Verify channel first')
+        await session_lock(db,uid,channel)
+        row=await get_session(db,uid,channel)
+        token=secrets.token_urlsafe(32)
+        expires=datetime.now(timezone.utc)+timedelta(hours=1)
+        snapshot={'draft_id':(row.response_snapshot or {}).get('draft_id') if row else None,
+            'binding':consent.fingerprint(channel,consent.approved_target(uid,channel))}
+        if row:
+            row.request_hash=digest(token);row.status='active';row.expires_at=expires;row.response_snapshot=snapshot
+        else:
+            db.add(IdempotencyRecord(scope=SCOPE,idempotency_key=f'{uid}:{channel}',resource_type='user',
+                resource_id=uid,request_hash=digest(token),status='active',expires_at=expires,response_snapshot=snapshot))
+        return {'channel':channel,'prefix':'JS '+token,'expires_at':expires,
+            'destination':settings.resend_receiving_address if channel=='email' else consent.service_number(channel)}
+
+async def status(db,actor):
+    if not actor.user_id or not actor.allows('citizen:self'):raise HTTPException(403,'Citizen permission required')
+    rows=[]
+    for channel in CHANNELS:
+        row=await get_session(db,actor.user_id,channel)
+        view=None
+        if row and (row.response_snapshot or {}).get('draft_id'):
+            try:view=await CitizenService(db,actor.user_id).recover_draft(UUID(row.response_snapshot['draft_id']))
+            except (ValueError,HTTPException):pass
+        if view and view.get('draft_fields',{}).get('category_candidate'):
+            category=await db.get(GrievanceCategory,UUID(view['draft_fields']['category_candidate']))
+            view['category_name']=category.name if category else None
+        rows.append({'channel':channel,'available':available(channel) and await consent.allowed(db,actor.user_id,channel),
+            'draft':view,'expires_at':row.expires_at if row else None})
+    return rows
+
+async def queue_reply(db,uid,channel,code,lang,event_key,session_hash):
+    # Fixed prompts only. No raw message, token, tracking reference or complaint content.
+    from backend.app.services.live_communication import EVENT
+    nid=uuid5(NAMESPACE_URL,f'jansahayak:external-reply:{channel}:{event_key}')
+    created=await db.scalar(insert(Notification).values(id=nid,recipient_user_id=uid,channel=channel,
+        template_key='communication.intake_reply',status='pending',payload={'simulated':False,'external_reply':True,
+            'prompt':code,'language':lang,'event_id':str(event_key),'session_hash':session_hash,'expires_at':(datetime.now(timezone.utc)+timedelta(minutes=30)).isoformat()})
+        .on_conflict_do_nothing(index_elements=['id']).returning(Notification.id))
+    if created:db.add(OutboxEvent(aggregate_type='notification',aggregate_id=nid,event_type=EVENT,payload={'notification_id':str(nid)}))
+
+async def reply_allowed(db,n):
+    from backend.app.services.live_communication import destination
+    p=n.payload or {}
+    uid=n.recipient_user_id
+    if not uid or n.citizen_id or n.template_key!='communication.intake_reply' or p.get('prompt') not in PROMPTS or not available(n.channel):return None
+    try:
+        if datetime.fromisoformat(p['expires_at'])<=datetime.now(timezone.utc):return None
+    except (ValueError,TypeError,KeyError):return None
+    actor,_=await citizen_actor(db,uid)
+    if not actor or not await consent.allowed(db,uid,n.channel,claim=True):return None
+    current=await get_session(db,uid,n.channel)
+    if not current or current.status!='active' or not current.expires_at or current.expires_at<=datetime.now(timezone.utc):return None
+    if current.request_hash!=p.get('session_hash') or (current.response_snapshot or {}).get('binding')!=consent.fingerprint(n.channel,consent.approved_target(uid,n.channel)):return None
+    return destination(uid,n.channel)
+
+async def pick_category(db,value):
+    rows=(await db.scalars(select(GrievanceCategory).join(Department,Department.id==GrievanceCategory.responsible_department_id)
+        .where(Department.is_active.is_(True),func.lower(GrievanceCategory.code)==value.lower()).limit(2))).all()
+    if not rows:
+        rows=(await db.scalars(select(GrievanceCategory).join(Department,Department.id==GrievanceCategory.responsible_department_id)
+            .where(Department.is_active.is_(True),func.lower(GrievanceCategory.name)==value.lower()).limit(2))).all()
+    if len(rows)!=1:raise HTTPException(422,'Choose an exact category')
+    return rows[0]
+
+def next_prompt(view):
+    fields=view.get('draft_fields',{})
+    if not fields.get('description'):return 'start'
+    if not fields.get('locality_reference'):return 'location'
+    if not fields.get('category_candidate'):return 'category'
+    return 'review'
+
+async def step(db,actor,user,row,command,value,event_key):
+    service=CitizenService(db,actor.user_id)
+    data=dict(row.response_snapshot or {})
+    draft_id=UUID(data['draft_id']) if data.get('draft_id') else None
+    if command=='RESET':
+        row.response_snapshot={**data,'draft_id':None};return 'start'
+    if command=='START':
+        if draft_id:
+            draft=await service.owned_draft(draft_id)
+            if draft.draft_status=='submitted':return 'submitted'
+            if draft.expires_at and draft.expires_at<=datetime.now(timezone.utc):return 'portal'
+            view=await service.recover_draft(draft_id)
+            return next_prompt(view)
+        profile=await service.profile()
+        language=profile.preferred_language if profile else user.preferred_language
+        view=await service.create_draft(DraftCreate(language=language if language in ('en','hi','mr','gu','te') else 'en',
+            input_mode='text',draft_fields=DraftFields()),transaction=False)
+        row.response_snapshot={**data,'draft_id':view['draft_id']};return 'start'
+    if command=='STATUS':
+        # Deliberately do not disclose case status or tracking identifiers externally.
+        if value:await service.grievances(reference=value)
+        return 'portal'
+    if command=='CLARIFY':
+        reference,sep,rest=value.partition(' ')
+        version,sep2,answer=rest.partition(' ')
+        if not sep or not sep2 or not version.isascii() or not version.isdigit() or len(version)>9 or not answer.strip() or len(answer)>4000:
+            raise HTTPException(422,'Use CLARIFY reference version answer')
+        result=await service.grievances(reference=reference)
+        from backend.app.models.registry import Grievance
+        g=await db.get(Grievance,UUID(result['grievance_id']))
+        c=await db.get(GrievanceCategory,g.category_id)
+        from backend.app.services.live_communication import eligible
+        if not eligible(g,c):return 'portal'
+        from backend.app.services.lifecycle import clarify
+        await clarify(db,g.id,int(version),answer,actor,respond=True,transaction=False,external=True)
+        return 'clarified'
+    if not draft_id:return 'start'
+    view=await service.recover_draft(draft_id)
+    if view['status']=='submitted':return 'submitted'
+    if command=='CONFIRM':
+        if not value.isascii() or not value.isdigit() or len(value)>9 or int(value)!=view['version'] or view['missing_fields']:
+            raise HTTPException(409,'Review current draft version first')
+        fields=view['draft_fields']
+        from backend.app.agents.assistance import protected_description
+        c=await db.get(GrievanceCategory,UUID(fields['category_candidate']))
+        if not c or c.sensitive or c.identity_hiding or protected_description(fields['description']):
+            return 'portal'
+        await service.confirm(draft_id,Confirm(expected_draft_version=view['version'],citizen_confirmed=True,
+            confirmed_fields=DraftFields()),'external:'+str(event_key),transaction=False,external=True)
+        return 'submitted'
+    fields={}
+    if command=='DESC' and 0<len(value)<=5000:
+        fields['description']=value
+        # A description edit invalidates earlier routing; explicit category confirmation is required again.
+        fields['category_candidate']=None
+        from backend.app.agents.adaptive_intake import locality_proposal
+        proposal=locality_proposal(value)
+        if proposal and not view['draft_fields'].get('locality_reference'):fields['locality_reference']=proposal
+    elif command=='LOC' and 0<len(value)<=100:fields['locality_reference']=value
+    elif command=='CAT' and 0<len(value)<=180:fields['category_candidate']=(await pick_category(db,value)).id
+    else:raise HTTPException(422,'Invalid command')
+    updated=await service.update_draft(draft_id,DraftUpdate(expected_draft_version=view['version'],
+        draft_fields=DraftFields(**fields)),transaction=False)
+    return next_prompt(updated)
+
+async def receive(db,channel,sender,body,event_key):
+    if not available(channel):return
+    parsed=parse(body)
+    if not parsed:return
+    token,command,value=parsed
+    uid=consent.unique_owner(channel,consent.normalized(channel,sender))
+    if not uid or not await consent.allowed(db,uid,channel,claim=True):return
+    await session_lock(db,uid,channel)
+    row=await get_session(db,uid,channel)
+    if not row or row.status!='active' or not row.expires_at or row.expires_at<=datetime.now(timezone.utc):return
+    if not hmac.compare_digest(row.request_hash,digest(token)) or (row.response_snapshot or {}).get('binding')!=consent.fingerprint(channel,consent.approved_target(uid,channel)):return
+    actor,user=await citizen_actor(db,uid)
+    if not actor:return
+    now=datetime.now(timezone.utc)
+    await db.execute(text('SELECT pg_advisory_xact_lock(hashtext(:key))'),{'key':'external-turn:'+str(uid)})
+    recent=await db.scalar(select(func.count()).select_from(IdempotencyRecord).where(
+        IdempotencyRecord.scope==f'communication:turn:{uid}',IdempotencyRecord.created_at>=now-timedelta(minutes=1)))
+    if recent>=8:return
+    claimed=await db.scalar(insert(IdempotencyRecord).values(scope=f'communication:turn:{uid}',idempotency_key=str(event_key),
+        request_hash=digest(str(event_key)),status='completed',response_snapshot={},expires_at=now+timedelta(days=30))
+        .on_conflict_do_nothing(index_elements=['scope','idempotency_key']).returning(IdempotencyRecord.id))
+    if not claimed:return
+    try:
+        async with db.begin_nested():
+            code=await step(db,actor,user,row,command,value,event_key)
+            await db.flush()
+    except HTTPException as exc:
+        if exc.status_code>=500:raise
+        code='portal' if exc.detail=='Continue securely in the portal' else 'invalid'
+    except ValueError:
+        code='invalid'
+    # Re-read after a savepoint rollback, avoiding expired ORM attributes.
+    user=await db.get(User,uid)
+    profile=await CitizenService(db,uid).profile()
+    lang=profile.preferred_language if profile else user.preferred_language
+    await queue_reply(db,uid,channel,code,lang,event_key,digest(token))
+    rid=uuid5(NAMESPACE_URL,f'jansahayak:external-turn:{event_key}')
+    db.add(AgentRun(id=rid,agent_name='external_intake',agent_version='1',model_provider='local',
+        model_name='typed-conversation',status='failed' if code=='invalid' else 'completed',input_summary={'channel':channel,'command':command},
+        output_summary={'outcome':code},started_at=now,completed_at=datetime.now(timezone.utc)))
+    await db.flush()
+    db.add_all([AgentToolCall(agent_run_id=rid,tool_name='external_'+command.lower(),tool_version='1',
+        status='failed' if code=='invalid' else 'completed',input_summary={},output_summary={'outcome':code},
+        duration_ms=max(0,int((datetime.now(timezone.utc)-now).total_seconds()*1000))),
+        AIActionLog(agent_run_id=rid,actor_type='AI_SYSTEM',action_name='external_intake.'+command.lower(),
+        subject_type='communication',policy_outcome='verified_citizen_capability',
+        sanitized_summary='Authorized typed external intake turn; no raw content in audit.',outcome='success' if code!='invalid' else 'rejected')])

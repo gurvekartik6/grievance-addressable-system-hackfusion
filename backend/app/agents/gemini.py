@@ -31,6 +31,10 @@ class Proposal(BaseModel):
     description: str = Field(min_length=1, max_length=4000)
     locality: str = Field(max_length=300)
 
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self,*args,**kwargs):
+        return None
+
 class Gemini:
     def __init__(self, key=None, model=None, embedding_model=None, transport=None):
         self.key = key or os.getenv('GEMINI_API_KEY')
@@ -48,8 +52,12 @@ class Gemini:
         phase='classification' if method=='generateContent' else 'embedding'
         for attempt in range(2):
             try:
-                with urllib.request.urlopen(req, timeout=15) as response:
-                    return json.loads(response.read(2_000_000))
+                with urllib.request.build_opener(NoRedirect()).open(req, timeout=15) as response:
+                    raw=response.read(2_000_001)
+                    if len(raw)>2_000_000:raise GeminiFailure('invalid_response',phase=phase)
+                    result=json.loads(raw)
+                    if not isinstance(result,dict):raise GeminiFailure('invalid_response',phase=phase)
+                    return result
             except urllib.error.HTTPError as exc:
                 if exc.code not in (429,500,502,503,504) or attempt:
                     raise GeminiFailure({400:'invalid_request',401:'authentication_failed',403:'authentication_failed',404:'model_unavailable',429:'quota_exceeded'}.get(exc.code,'provider_unavailable'),phase=phase,http_status=exc.code) from None
@@ -57,8 +65,10 @@ class Gemini:
                 reason=getattr(exc,'reason',exc)
                 kind='timeout' if isinstance(reason,TimeoutError) else 'dns' if isinstance(reason,socket.gaierror) else 'tls' if isinstance(reason,ssl.SSLError) else 'connection'
                 if attempt or kind in ('dns','tls'): raise GeminiFailure('provider_unavailable',phase=phase,network_reason=kind) from None
+            except GeminiFailure:
+                raise
             except Exception:
-                raise GeminiFailure('invalid_response') from None
+                raise GeminiFailure('invalid_response',phase=phase) from None
             time.sleep(1+random.random())
         raise GeminiFailure('invalid_response')
 
@@ -84,6 +94,6 @@ class Gemini:
             values = result['embedding']['values']
         except (KeyError,TypeError):
             raise GeminiFailure('invalid_response') from None
-        if len(values)!=768 or any(type(v) not in (int,float) or not math.isfinite(v) for v in values) or not any(values):
+        if not isinstance(values,list) or len(values)!=768 or any(type(v) not in (int,float) or not math.isfinite(v) for v in values) or not any(values):
             raise ValueError('Invalid embedding')
         return values

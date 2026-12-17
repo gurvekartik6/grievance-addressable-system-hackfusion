@@ -2,6 +2,7 @@
 from dataclasses import asdict
 from typing import TypedDict, NotRequired
 from backend.app.agents.retrieval import retrieve
+from backend.app.domain.policy import supported
 from scripts.data_validation.validate import validate
 
 class State(TypedDict):
@@ -23,7 +24,7 @@ def nodes(datasets):
         c = categories.get(s['category_id'])
         if not c or not s['description'].strip() or not s['locality'].strip():
             return {'outcome':'clarification_required', 'evidence':[]}
-        if s['policy_rules'] != {'schema_version':1,'require_human_review':True}:
+        if not supported(s['policy_rules']):
             return {'outcome':'policy_blocked', 'evidence':[]}
         if s['sensitive'] or s['identity_hidden'] or c['sensitive']=='TRUE' or c['identity_hiding']=='TRUE':
             return {'outcome':'human_review_required', 'evidence':[], 'warning':'Protected case; retrieval suppressed'}
@@ -68,13 +69,13 @@ def build_reference_graph(checkpointer):
     return graph.compile(checkpointer=checkpointer)
 
 
-def build_intake_graph(datasets,checkpointer=None,local_context=None):
+def build_intake_graph(datasets,checkpointer=None,local_context=None, *, active_snapshot=False):
     """Deterministic multi-stage local advisory. Atomic outbox replay is the durable recovery boundary."""
     from datetime import datetime, timezone
     from backend.app.agents.tracing import trace_step
     from langgraph.graph import StateGraph, START, END
     from backend.app.agents.orchestration import risk
-    if validate(datasets):
+    if not active_snapshot and validate(datasets):
         raise ValueError('Invalid source datasets')
     categories={r['category_id']:r for r in datasets['grievance_category_master.csv']}
     rows=datasets['mock_grievance_history.csv']
@@ -101,7 +102,7 @@ def build_intake_graph(datasets,checkpointer=None,local_context=None):
         return {'missing_fields':missing,'protected':bool(s['sensitive'] or s['identity_hidden'] or (category and (category['sensitive']=='TRUE' or category['identity_hiding']=='TRUE')))}
 
     def policy(s):
-        if s['policy_rules']!={'schema_version':1,'require_human_review':True}:
+        if not supported(s['policy_rules']):
             return {'outcome':'policy_blocked'}
         return {'outcome':'clarification_required' if s['missing_fields'] else 'human_review_required'}
 

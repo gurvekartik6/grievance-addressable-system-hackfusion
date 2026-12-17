@@ -1,4 +1,8 @@
-# Deployment dependency audit
-Baseline M09.4-partial. Render logs previously reported malformed `alembic 1.20.1` on remote main; archive instead has valid Alembic range in pyproject. Git remote access failed DNS; remote files not independently inspected. Keep pyproject canonical; install AI extras via requirements, Docker and Render. Configure production TLS and placeholder OIDC/CORS/DB values without storing secrets. Compose uses explicit local test host to satisfy migration guard. Do not run migrations against Neon main. Production migration procedure remains pending. Existing Render service is not automatically updated by this archive or blueprint.
+# Deployment dependency management
 
-Local Python 3.13 metadata checks: six core dependencies installed within ranges; asyncpg and all four AI extras missing. pip dry-run blocked by unavailable asyncpg distribution in this runtime. Full dependency resolution on Python 3.12, lockfile, fresh container build, live integrations, health check, Git synchronization and worker deployment pending. Existing ambient pip check reports unrelated moviepy/Pillow conflict. No remote writes or deploys.
+Canonical backend manifest: pyproject.toml. Frontend manifest: frontend/package.json.
+The dependency-only main workflow resolves npm and Python 3.12 Linux constraints separately from the six-job application release gate. See locks/README.md for target scope and installation behavior. Docker, Render and CI use scripts/install_dependencies.py; local development uses the same script. The resolver commits only generated dependency files when main still matches its source revision. A failed resolution does not fabricate or commit partial locks.
+
+Production requires HTTPS identity configuration and verified database TLS. Compose uses a dedicated local testing database. Existing migration guards remain unchanged; do not run isolated migration/import tools on production.
+
+Status: dependency infrastructure committed; actual registry resolution and installed dependency audits not verified in the editing runtime. Full acceptance is M43. Historical reports are retained in Git history.

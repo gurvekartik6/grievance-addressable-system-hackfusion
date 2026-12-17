@@ -38,7 +38,13 @@ export async function GET(req:NextRequest){
 export async function POST(req:NextRequest){
  if(!allowed(req)||!req.headers.get('content-type')?.startsWith('application/json'))return reply({error:'Forbidden'},403);
  if(Number(req.headers.get('content-length')||0)>4096)return reply({error:'Invalid session'},400);
- let token:unknown;try{const raw=await req.text();if(raw.length>4096)return reply({error:'Invalid session'},400);token=JSON.parse(raw).token}catch{return reply({error:'Invalid session'},400)}
+ let token:unknown;
+ try{
+  const reader=req.body?.getReader();if(!reader)return reply({error:'Invalid session'},400);
+  const decoder=new TextDecoder('utf-8',{fatal:true});let raw='',size=0;
+  try{while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>4096){await reader.cancel();return reply({error:'Invalid session'},400)}raw+=decoder.decode(value,{stream:true})}raw+=decoder.decode()}finally{reader.releaseLock()}
+  token=JSON.parse(raw).token;
+ }catch{return reply({error:'Invalid session'},400)}
  const age=remaining(token);
  if(!age||typeof token!=='string')return reply({error:'Invalid session'},400);
  const res=reply({saved:true});res.cookies.set(cookie,token,attributes(req,age));return res;

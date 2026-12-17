@@ -1,0 +1,49 @@
+name: Release security scans
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: security-scan-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  python-dependencies:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python scripts/install_dependencies.py --profile production
+      - run: python -m pip install pip-audit
+      - run: pip-audit --skip-editable
+  npm-dependencies:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: if test -f package-lock.json; then npm ci --ignore-scripts; else npm install --ignore-scripts; fi
+      - run: npm audit --omit=dev --audit-level=high
+  container-scan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: docker build -t jansahayak:scan .
+      - run: docker save jansahayak:scan -o "$RUNNER_TEMP/jansahayak.tar"
+      - name: Scan image for high and critical vulnerabilities
+        run: |
+          docker run --rm -v "$RUNNER_TEMP/jansahayak.tar:/image.tar:ro" ghcr.io/aquasecurity/trivy:0.77.0 image --input /image.tar --scanners vuln --severity HIGH,CRITICAL --exit-code 1 --no-progress

@@ -22,6 +22,7 @@ class Principal:
     grants: frozenset[tuple[str, UUID | None]]
 
     user_id: UUID | None = None
+    verified_email: str | None = None
 
     def allows(self, capability, department=None):
         return (capability, None) in self.grants or (department is not None and (capability, department) in self.grants)
@@ -29,19 +30,22 @@ class Principal:
 async def verify_token(credentials: HTTPAuthorizationCredentials | None = Depends(bearer)):
     if not credentials:
         raise HTTPException(401, 'Bearer token required', headers={'WWW-Authenticate': 'Bearer'})
-    from backend.app.services.demo_identity import enabled,verify,ISSUER,PROVIDER
+    if len(credentials.credentials)>8192:
+        raise HTTPException(401,'Invalid access token',headers={'WWW-Authenticate':'Bearer'})
+    from backend.app.services.demo_identity import enabled,verified_claims,ISSUER,PROVIDER
     if enabled():
         try:
             untrusted=jwt.decode(credentials.credentials,options={'verify_signature':False})
             if untrusted.get('iss')==ISSUER:
-                subject=VerifiedSubject(verify(credentials.credentials));subject.provider=PROVIDER;return subject
+                claims=verified_claims(credentials.credentials)
+                subject=VerifiedSubject(claims['sub']);subject.provider=PROVIDER;subject.credential_version=claims['cv'];return subject
         except (jwt.InvalidTokenError,ValueError,TypeError):
             raise HTTPException(401,'Invalid access token') from None
     if not all((settings.oidc_issuer, settings.oidc_audience, settings.oidc_public_key or settings.oidc_jwks_url)):
         raise HTTPException(503, 'Identity provider not configured')
     try:
         claims = await asyncio.to_thread(decode_access, credentials.credentials, settings)
-        if not isinstance(claims['sub'], str) or not claims['sub']:
+        if not isinstance(claims['sub'], str) or not claims['sub'] or len(claims['sub'])>255:
             raise jwt.InvalidTokenError('Invalid subject')
         from backend.app.services.staff_email import verified_email
         return VerifiedSubject(claims['sub'],verified_email(claims,settings))
@@ -99,7 +103,10 @@ async def principal(subject=Depends(verify_token)):
             user_id = await session.scalar(select(User.id).join(ExternalIdentity, ExternalIdentity.user_id == User.id).where(User.is_active.is_(True), User.is_service_account.is_(False), ExternalIdentity.provider == provider, ExternalIdentity.subject == subject))
         if user_id is None:
             raise HTTPException(403, "Identity not provisioned")
-        return Principal(frozenset(tuple(row) for row in (await session.execute(query.where(User.id == user_id))).all()), user_id)
+        from backend.app.services.demo_identity import PROVIDER, credential_current
+        if provider==PROVIDER and not await credential_current(session,user_id,getattr(subject,'credential_version',None)):
+            raise HTTPException(401,'Session expired; sign in again')
+        return Principal(frozenset(tuple(row) for row in (await session.execute(query.where(User.id == user_id))).all()), user_id, getattr(subject, "email", None))
     raise HTTPException(503, 'Identity store unavailable')
 
 def require(capability):

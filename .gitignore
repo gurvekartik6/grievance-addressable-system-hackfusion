@@ -1,4 +1,4 @@
-﻿# Python
+# Python
 __pycache__/
 *.py[cod]
 *.pyd
@@ -52,3 +52,18 @@ backups/
 
 # Private local demo credentials
 *demo-credentials*.csv
+
+# Frontend build outputs and generated local exports
+node_modules/
+.next/
+out/
+*.tsbuildinfo
+next-env.d.ts
+playwright-report/
+test-results/
+data/import_batches/*.sql
+data/synthetic_import.sql
+migration.sql
+
+# Monitoring credentials (local provisioning only)
+monitoring/scrape-token

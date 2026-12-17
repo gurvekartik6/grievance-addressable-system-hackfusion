@@ -3,7 +3,7 @@ from pydantic import BaseModel, Field
 from datetime import datetime
 from backend.app.core.auth import principal
 from backend.app.agents.civic import report, simulate
-from scripts.data_validation.loader import load_all_datasets
+from backend.app.agents.active_history import history_rows
 from backend.app.infrastructure.database.session import get_db_session
 router=APIRouter()
 
@@ -14,10 +14,10 @@ def authorize(actor):
 @router.get('/admin/civic-intelligence')
 async def analytics(actor=Depends(principal),db=Depends(get_db_session)):
     authorize(actor)
-    result=report(load_all_datasets()['mock_grievance_history.csv'])
-    candidates={uuid5(NAMESPACE_URL,kind+':'+f['evidence_hash']):f for kind in ('root_cause_candidates','anomaly_candidates','recommendations') for f in result[kind]}
-    if candidates:
-        async with db.begin():
+    async with db.begin():
+        result=report(await history_rows(db))
+        candidates={uuid5(NAMESPACE_URL,kind+':'+f['evidence_hash']):f for kind in ('root_cause_candidates','anomaly_candidates','recommendations') for f in result[kind]}
+        if candidates:
             logs=(await db.scalars(select(AuditLog).where(AuditLog.subject_id.in_(list(candidates)),AuditLog.action=='intelligence.finding_reviewed'))).all()
             for log in logs:
                 candidates[log.subject_id]['human_status']=log.after_snapshot['decision']
@@ -70,11 +70,11 @@ class FindingDecision(BaseModel):
 @router.post('/admin/civic-intelligence/review')
 async def review_finding(body:FindingDecision,actor=Depends(principal),db=Depends(get_db_session)):
     authorize(actor)
-    findings=report(load_all_datasets()['mock_grievance_history.csv'])[body.kind]
-    if not any(f['evidence_hash']==body.evidence_hash for f in findings) or not body.reason.strip():
-        raise HTTPException(422,'Current evidence and reason required')
     subject=uuid5(NAMESPACE_URL,body.kind+':'+body.evidence_hash)
     async with db.begin():
+        findings=report(await history_rows(db))[body.kind]
+        if not any(f['evidence_hash']==body.evidence_hash for f in findings) or not body.reason.strip():
+            raise HTTPException(422,'Current evidence and reason required')
         await db.execute(text('SELECT pg_advisory_xact_lock(:key)'),{'key':int.from_bytes(subject.bytes[:8],'big',signed=True)})
         prior=await db.scalar(select(AuditLog.id).where(AuditLog.subject_id==subject,AuditLog.action=='intelligence.finding_reviewed').limit(1))
         if prior:

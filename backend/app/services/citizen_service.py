@@ -76,8 +76,8 @@ class CitizenService:
         if row.expires_at and row.expires_at <= datetime.now(timezone.utc):
             raise HTTPException(409, 'Draft expired')
 
-    async def update_draft(self, draft_id, data):
-        async with self.db.begin():
+    async def update_draft(self, draft_id, data, *, transaction=True):
+        async with (self.db.begin() if transaction else nullcontext()):
             row = await self.owned_draft(draft_id, True)
             self.check_editable(row, data.expected_draft_version)
             fields = {**row.draft_payload['fields'], **data.draft_fields.model_dump(mode='json', exclude_unset=True)}
@@ -86,8 +86,8 @@ class CitizenService:
             row.draft_status = 'needs_clarification' if missing_fields(fields) else 'awaiting_citizen_confirmation'
             return self.draft_view(row)
 
-    async def confirm(self, draft_id, data, key, *, transaction=True):
-        scope = f'citizen:{self.user_id}:confirm'
+    async def confirm(self, draft_id, data, key, *, transaction=True, external=False):
+        scope = f'citizen:{self.user_id}:confirm' + (':external' if external else '')
         digest = hashlib.sha256(json.dumps({'draft':str(draft_id), 'body':data.model_dump(mode='json')}, sort_keys=True).encode()).hexdigest()
         async with (self.db.begin() if transaction else nullcontext()):
             # Unique key serializes concurrent retries, including different drafts.
@@ -107,10 +107,13 @@ class CitizenService:
             if citizen is None:
                 raise HTTPException(409,'Complete citizen profile first')
             from uuid import UUID
-            category = await self.db.get(GrievanceCategory, UUID(fields['category_candidate']))
+            category_id=UUID(fields['category_candidate'])
+            category = await self.db.scalar(select(GrievanceCategory).where(GrievanceCategory.id==category_id).with_for_update(read=True).execution_options(populate_existing=True))
             if category is None or category.responsible_department_id is None:
                 raise HTTPException(422,'Category routing unavailable')
-            department = await self.db.get(Department, category.responsible_department_id)
+            if external and (category.sensitive or category.identity_hiding or protected_description(fields['description'])):
+                raise HTTPException(409,'Continue securely in the portal')
+            department = await self.db.scalar(select(Department).where(Department.id==category.responsible_department_id).with_for_update(read=True).execution_options(populate_existing=True))
             if department is None or not department.is_active:
                 raise HTTPException(409,'Department unavailable')
             now = datetime.now(timezone.utc)
@@ -119,16 +122,22 @@ class CitizenService:
             except ValueError as exc:
                 raise HTTPException(409,'SLA configuration unavailable') from exc
             from backend.app.agents.local_intelligence import master_priority
-            priority=master_priority(category,fields['description'])
+            from backend.app.agents.intake_hints import review_priority
+            base_priority=master_priority(category,fields['description'])
+            priority=review_priority(base_priority,fields['description'],protected=bool(category.sensitive or category.identity_hiding or protected_description(fields['description'])))
+            from backend.app.agents.locality_catalog import locality_display
+            normalized_locality=locality_display(fields['locality_reference'])
+            if not normalized_locality or len(normalized_locality)>100:
+                normalized_locality=fields['locality_reference']
             g = Grievance(priority=priority,id=uuid4(),public_reference=uuid4().hex,citizen_id=citizen.id,category_id=category.id,
                 title=fields['description'][:240],description=fields['description'],language=row.language,
-                locality_code=fields['locality_reference'],status='submitted',submitted_at=now,due_at=due,
+                locality_code=normalized_locality,status='submitted',submitted_at=now,due_at=due,
                 is_sensitive=bool(category.sensitive or protected_description(fields['description'])),identity_hidden=bool(category.identity_hiding or protected_description(fields['description'])),version=1)
             self.db.add(g)
             await self.db.flush()
             self.db.add_all([
                 GrievanceDepartment(grievance_id=g.id,department_id=department.id,involvement_type='primary',confirmation_status='suggested'),
-                SLARecord(grievance_id=g.id,target_at=due,calculation_snapshot={'sla_days':category.sla_days,'basis':'calendar_days'}),
+                SLARecord(grievance_id=g.id,target_at=due,calculation_snapshot={'sla_days':category.sla_days,'basis':'calendar_days','base_priority':base_priority,'reported_impact_review_priority':priority}),
                 GrievanceStatusHistory(grievance_id=g.id,new_status='submitted',changed_by_user_id=self.user_id),
                 AuditLog(actor_user_id=self.user_id,actor_type='citizen',action='grievance.submitted',subject_type='grievance',subject_id=g.id),
                 OutboxEvent(aggregate_type='grievance',aggregate_id=g.id,event_type='grievance.submitted',payload={'grievance_id':str(g.id),'version':1}),
