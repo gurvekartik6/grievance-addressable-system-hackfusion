@@ -42,6 +42,7 @@ class Settings(BaseSettings):
     embedded_worker: bool = True
     isolated_demo_mode: bool = False
     demo_signing_key: str = ""
+    demo_remote_test_opt_in: bool = False
     simulated_channels: bool = False
     live_channels: bool = False
     live_recipient_allowlist: dict[str, dict[str,str]] = Field(default_factory=dict)
@@ -64,8 +65,12 @@ class Settings(BaseSettings):
             raise ValueError("Live delivery requires production and cannot mix with simulation")
         if self.isolated_demo_mode:
             from sqlalchemy.engine import make_url
-            if self.environment != "testing" or not self.database_url or make_url(self.database_url).host not in ("localhost", "127.0.0.1", "::1") or len(self.demo_signing_key)<32:
-                raise ValueError("Demo identities require an isolated local testing database and independent signing key")
+            host = make_url(self.database_url).host if self.database_url else None
+            local = host in ("localhost", "127.0.0.1", "::1")
+            # Pin remote demo access to the independently verified non-production branch.
+            remote = (self.demo_remote_test_opt_in and host == "ep-broad-salad-bcrqe5th.c-16.us-east-1.aws.neon.tech" and self.database_ssl == "verify-full" and self.cors_origins == ["http://localhost:3000"] and not self.debug)
+            if self.environment != "testing" or not (local or remote) or len(self.demo_signing_key)<32:
+                raise ValueError("Demo identities require an isolated testing database and independent signing key")
         if self.environment == "production" and (self.database_ssl != "verify-full" or self.debug):
             raise ValueError("Production requires database TLS and debug disabled")
         if self.environment == "production":
