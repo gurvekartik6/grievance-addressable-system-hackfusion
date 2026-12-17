@@ -6,7 +6,8 @@ last_error=None
 from backend.app.core.rate_limits import cleanup_quotas
 from backend.app.services.worker_health import record_heartbeat
 from backend.app.infrastructure.database.session import AsyncSessionFactory
-from backend.app.services.execution import monitor_one,HANDLERS
+from backend.app.services.sla_monitor import monitor_one
+from backend.app.services.execution_events import HANDLERS
 from backend.app.services.outbox import process_one
 from backend.app.services.live_communication import process_live_one
 from backend.app.services.demo_agents import predictive_monitor,retry_unavailable_assignment

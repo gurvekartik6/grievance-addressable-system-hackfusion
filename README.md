@@ -8,6 +8,8 @@ Multilingual public grievance management and agent-assisted case coordination. T
 | --- | --- |
 | `frontend/app` | Next.js routes, citizen/staff workspaces and reusable UI |
 | `frontend/lib` | API client, identity-provider login, localization and session helpers |
+| `frontend/lib/locales` | Language catalogs, separate from translation lookup logic |
+| `frontend/styles` | Global, responsive and component styling in explicit cascade order |
 | `backend/app/api/v1` | FastAPI request validation and authorized endpoints |
 | `backend/app/services` | Grievance lifecycle, execution, delivery, recovery and audit |
 | `backend/app/agents` | LangGraph advisory workflows, policy signals, retrieval and tracing |

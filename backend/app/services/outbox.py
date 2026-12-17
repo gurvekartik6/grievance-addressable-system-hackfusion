@@ -46,7 +46,7 @@ def authorize_recovery(actor):
 
 async def dead_letters(db,actor,offset=0,limit=50):
     authorize_recovery(actor)
-    from backend.app.services.execution import HANDLERS
+    from backend.app.services.execution_events import HANDLERS
     rows=(await db.scalars(select(OutboxEvent).where(event_filter(),OutboxEvent.status=='dead_letter').order_by(OutboxEvent.created_at,OutboxEvent.id).offset(offset).limit(limit))).all()
     return [{'id':str(e.id),'event_type':e.event_type,'attempt_count':e.attempt_count,'retryable':e.event_type in HANDLERS and e.published_at is None} for e in rows]
 
@@ -54,7 +54,7 @@ async def retry_dead_letter(db,event_id,expected_attempts,actor):
     from fastapi import HTTPException
     from uuid import uuid4
     from backend.app.models.registry import AuditLog
-    from backend.app.services.execution import HANDLERS
+    from backend.app.services.execution_events import HANDLERS
     authorize_recovery(actor)
     async with db.begin():
         e=await db.scalar(select(OutboxEvent).where(event_filter(),OutboxEvent.id==event_id).with_for_update())

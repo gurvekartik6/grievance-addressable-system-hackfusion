@@ -1,10 +1,7 @@
 // Verify static translation calls against all four regional catalogs.
-const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),ts=require('typescript');
+const fs=require('node:fs'),path=require('node:path'),ts=require('typescript');
 const root=path.resolve(__dirname,'..');
-const source=fs.readFileSync(path.join(root,'lib/i18n.ts'),'utf8');
-const moduleObject={exports:{}};
-vm.runInNewContext(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText,{exports:moduleObject.exports,module:moduleObject,Object});
-const {hasTranslation}=moduleObject.exports;
+const {hasTranslation}=require('../lib/i18n.ts');
 const keys=new Set(),missing=[],dynamic=new Set();
 function collect(node,file){
  if(ts.isCallExpression(node)&&ts.isIdentifier(node.expression)){
