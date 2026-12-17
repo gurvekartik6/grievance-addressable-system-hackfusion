@@ -2,6 +2,8 @@
 from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy import select, or_, and_
+from pydantic import BaseModel, ConfigDict
+from typing import Literal
 from sqlalchemy.orm import aliased
 from backend.app.core.auth import principal
 from backend.app.infrastructure.database.session import get_db_session
@@ -74,15 +76,37 @@ async def incident_relationships(gid:UUID,response:Response,mode:str=Query(...,p
     selected=(await db.execute(select(Grievance,GrievanceCategory).join(GrievanceCategory,Grievance.category_id==GrievanceCategory.id).where(Grievance.id==gid,Grievance.id.in_(visible)))).first()
     if not selected: raise HTTPException(404,'Case unavailable')
     g,c=selected
-    if g.is_sensitive or g.identity_hidden or c.sensitive or c.identity_hiding:
+    from backend.app.services.incident_coordination import eligible,coordination_summary
+    if not eligible(g,c):
         return {'selected_reference':g.public_reference,'protected':True,'members':[],'relationships':[],'limit':50}
     from backend.app.agents.incident_matching import locality_key
     eligible=visible.where(~protected,Grievance.category_id==g.category_id,locality_key(Grievance.locality_code)==locality_key(g.locality_code))
+    dept_id=c.responsible_department_id
     relation=GrievanceRelation
     root=await db.scalar(select(relation.target_grievance_id).where(relation.source_grievance_id==gid,relation.relation_type=='related_incident',relation.confirmation_status.in_(['suggested','confirmed']),relation.target_grievance_id.in_(eligible)).order_by(relation.created_at,relation.id).limit(1))
     root=root or gid
     links=(await db.scalars(select(relation).where(relation.target_grievance_id==root,relation.relation_type=='related_incident',relation.confirmation_status.in_(['suggested','confirmed']),relation.source_grievance_id.in_(eligible),relation.target_grievance_id.in_(eligible)).order_by((relation.source_grievance_id==gid).desc(),relation.created_at,relation.id).limit(49))).all()
     ids={root,gid,*[x.source_grievance_id for x in links]}
     rows=(await db.scalars(select(Grievance).where(Grievance.id.in_(ids),Grievance.id.in_(eligible)).order_by(Grievance.submitted_at,Grievance.id))).all()
+    rows=[x for x in rows if eligible(x,c)]
     refs={x.id:x.public_reference for x in rows}
-    return {'selected_reference':g.public_reference,'protected':False,'members':[{'reference':x.public_reference,'status':x.status,'submitted_at':x.submitted_at,'due_at':x.due_at} for x in rows],'relationships':[{'source_reference':refs[x.source_grievance_id],'target_reference':refs[x.target_grievance_id],'confirmation_status':x.confirmation_status,'confidence':float(x.confidence) if x.confidence is not None else None} for x in links if x.source_grievance_id in refs and x.target_grievance_id in refs],'limit':50}
+    coordination=await coordination_summary(db,g,c,set(refs),links)
+    from backend.app.models.registry import SLARecord
+    sla=await db.scalar(select(SLARecord).where(SLARecord.grievance_id==gid))
+    prediction=(sla.calculation_snapshot or {}).get('predictive_advisory') if sla else None
+    if not isinstance(prediction,dict):prediction=None
+    # Department-wide capacity is restricted to supervisors and reviewers.
+    if prediction and field_only(actor):prediction={k:v for k,v in prediction.items() if k not in ('department_active_assignments','available_capacity')}
+    return {'selected_reference':g.public_reference,'protected':False,'coordination':coordination,'prediction':prediction,'members':[{'reference':x.public_reference,'status':x.status,'submitted_at':x.submitted_at,'due_at':x.due_at} for x in rows],'relationships':[{'id':str(x.id),'can_decide':mode=='officer' and not field_only(actor) and actor.allows('review:decide',dept_id),'source_reference':refs[x.source_grievance_id],'target_reference':refs[x.target_grievance_id],'confirmation_status':x.confirmation_status,'confidence':float(x.confidence) if x.confidence is not None else None} for x in links if x.source_grievance_id in refs and x.target_grievance_id in refs],'limit':50}
+
+
+class IncidentDecision(BaseModel):
+    model_config=ConfigDict(extra='forbid')
+    decision:Literal['confirmed','rejected']
+    expected:Literal['suggested','confirmed']
+
+@router.post('/workspace/grievances/{gid}/incidents/{rid}/decision')
+async def incident_decision(gid:UUID,rid:UUID,data:IncidentDecision,response:Response,actor=Depends(principal),db=Depends(get_db_session)):
+    from backend.app.services.incident_coordination import decide_relation
+    response.headers['Cache-Control']='no-store'
+    return await decide_relation(db,gid,rid,actor,data.decision,data.expected)

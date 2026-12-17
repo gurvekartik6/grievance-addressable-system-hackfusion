@@ -17,6 +17,7 @@ logger = get_logger(__name__)
 STATUS_MESSAGES = {400:'Invalid request.',401:'Your session expired. Sign in again.',403:'Your account does not have permission for this action.',404:'This record is unavailable.',405:'This action is not supported.',408:'Request timed out. Refresh the record before retrying.',413:'Resolution evidence exceeds the upload limit.',409:'State changed. Reload the record before retrying.',422:'Check the required fields and try again.',429:'Too many requests. Try again shortly.',503:'Service temporarily unavailable. Try again later.'}
 # Only fixed, reviewed business-rule strings reach the public API. Never echo database or provider errors.
 SAFE_RULES = frozenset({
+    'Incident relationship changed','Incident cases are no longer compatible','Incident group requires independent review',
     "Before and after observations must be paired",
     "Before and after photos must be paired",
     "Before and after photos must differ",

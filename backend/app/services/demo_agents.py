@@ -7,7 +7,7 @@ from backend.app.core.config import settings
 from backend.app.models.registry import (Grievance,GrievanceCategory,GrievanceRelation,Assignment,User,UserRole,RolePermission,Permission,OfficerProfile,DepartmentMembership,Department,Notification,OutboxEvent,AuditLog,GrievanceDepartment,GrievanceStatusHistory,SLARecord,Citizen)
 from backend.app.agents.local_intelligence import policy_signal
 from backend.app.agents.assistance import protected_description
-from backend.app.agents.active_history import historical_duration
+from backend.app.agents.active_history import history_rows,duration_from_rows
 from backend.app.models.registry import AIActionLog
 from backend.app.agents.incident_matching import locality_key,lexical_scores,semantic_scores
 from backend.app.services.tool_records import record_tool
@@ -18,11 +18,12 @@ def protected(g,c):
 
 async def group(db,g,c):
     started=datetime.now(timezone.utc)
-    if protected(g,c) or not g.locality_code or not g.locality_code.strip(): return
+    from backend.app.services.incident_coordination import eligible
+    if not eligible(g,c):return
     # Serialize per category, bounded recent candidates. No changes to references/statuses.
     await db.execute(text('SELECT pg_advisory_xact_lock(hashtext(:key))'),{'key':'incident:'+str(c.id)})
     candidates=(await db.scalars(select(Grievance).where(case_filter(),Grievance.id!=g.id,Grievance.category_id==c.id,locality_key(Grievance.locality_code)==locality_key(g.locality_code),Grievance.submitted_at>=g.submitted_at-timedelta(days=3),Grievance.submitted_at<=g.submitted_at,Grievance.is_sensitive.is_(False),Grievance.identity_hidden.is_(False),Grievance.source_grievance_id.is_(None),Grievance.status.not_in(['closed','resolved'])).order_by(Grievance.submitted_at,Grievance.id).limit(50))).all()
-    candidates=[old for old in candidates if not protected_description(old.description)]
+    candidates=[old for old in candidates if eligible(old,c)]
     lexical=lexical_scores(g.description,[old.description for old in candidates])
     semantic=[]
     if candidates and not any(value>=0.88 for value in lexical) and settings.local_embedding_model_path:
@@ -36,10 +37,10 @@ async def group(db,g,c):
         if score<0.88:
             if not semantic or semantic[i]<0.94:continue
             score=semantic[i];basis='local_semantic_normalized_locality_72h'
-        root=await db.scalar(select(GrievanceRelation.target_grievance_id).where(GrievanceRelation.source_grievance_id==old.id,GrievanceRelation.relation_type=='related_incident').limit(1)) or old.id
+        root=await db.scalar(select(GrievanceRelation.target_grievance_id).where(GrievanceRelation.source_grievance_id==old.id,GrievanceRelation.relation_type=='related_incident',GrievanceRelation.confirmation_status.in_(['suggested','confirmed'])).limit(1)) or old.id
         if root==g.id:continue
         root_case=await db.scalar(select(Grievance).where(Grievance.id==root,case_filter()))
-        if not root_case or protected(root_case,c) or protected_description(root_case.description) or root_case.category_id!=c.id or root_case.status in ('closed','resolved'):continue
+        if not root_case or not eligible(root_case,c) or root_case.category_id!=c.id or root_case.status in ('closed','resolved'):continue
         same_locality=await db.scalar(select(locality_key(Grievance.locality_code)==locality_key(g.locality_code)).where(Grievance.id==root))
         if not same_locality:continue
         inserted=await db.scalar(insert(GrievanceRelation).values(source_grievance_id=g.id,target_grievance_id=root,relation_type='related_incident',confidence=round(score,4),confirmation_status='suggested',evidence={'basis':basis,'individual_tracking_preserved':True,'confidence_calibrated':False}).on_conflict_do_nothing(index_elements=['source_grievance_id','target_grievance_id','relation_type']).returning(GrievanceRelation.id))
@@ -127,7 +128,8 @@ async def auto_assign(db,event):
     if not choices:
         await no_officer(db,g,p)
         return
-    root=await db.scalar(select(GrievanceRelation.target_grievance_id).where(GrievanceRelation.source_grievance_id==g.id,GrievanceRelation.relation_type=='related_incident').limit(1))
+    from backend.app.services.incident_coordination import preferred_root
+    root=await preferred_root(db,g,c)
     preferred=await db.scalar(select(Assignment.assignee_user_id).where(Assignment.grievance_id==root,Assignment.department_id==d,Assignment.status=='assigned').limit(1)) if root else None
     for _,__,candidate,profile in sorted(choices,key=lambda row:(row[2].id!=preferred,row[0],row[1])):
         user=await db.scalar(select(User).where(User.id==candidate.id).with_for_update())
@@ -152,19 +154,32 @@ async def predictive_monitor(db):
     now=datetime.now(timezone.utc)
     async with db.begin():
         rows=(await db.execute(select(Grievance,SLARecord,GrievanceCategory).join(SLARecord,SLARecord.grievance_id==Grievance.id).join(GrievanceCategory,GrievanceCategory.id==Grievance.category_id).where(case_filter(),Grievance.status.in_(['submitted','enrichment_pending','triage','human_review','assignment_pending','assigned','in_progress','awaiting_dependency']),SLARecord.status=='on_track',SLARecord.target_at>now+timedelta(hours=24),Grievance.is_sensitive.is_(False),Grievance.identity_hidden.is_(False),GrievanceCategory.sensitive.is_(False),GrievanceCategory.identity_hiding.is_(False)).where(func.coalesce(SLARecord.calculation_snapshot['predictive_checked_at'].astext,'')<(now-timedelta(minutes=5)).isoformat()).order_by(func.coalesce(SLARecord.calculation_snapshot['predictive_checked_at'].astext,''),SLARecord.target_at).limit(50).with_for_update(skip_locked=True,of=Grievance))).all()
-        duration_cache={}
+        from backend.app.services.predictive_context import workload,case_context
+        from backend.app.agents.predictive_risk import assess_delay,recurrence
+        from backend.app.services.incident_coordination import eligible
+        history_cache={}
+        workload_cache={}
         for g,s,c in rows:
             s.calculation_snapshot={**(s.calculation_snapshot or {}),'predictive_checked_at':now.isoformat()}
-            if protected(g,c) or not c.source_category_id:continue
-            if c.source_category_id not in duration_cache:
-                duration_cache[c.source_category_id]=await historical_duration(db,c.source_category_id)
-            typical,n=duration_cache[c.source_category_id]
-            if typical is None:continue
-            remaining=(s.target_at-now).total_seconds()/86400
-            if typical<remaining:continue
-            s.status='warning';s.warning_at=now;s.calculation_snapshot={**(s.calculation_snapshot or {}),'historical_median_days':typical,'historical_sample':n,'method':'synthetic_median_early_warning'}
+            if not eligible(g,c) or not c.source_category_id or not c.responsible_department_id:continue
+            if c.source_category_id not in history_cache:
+                history=await history_rows(db,c.source_category_id)
+                history_cache[c.source_category_id]=(history,duration_from_rows(history))
+            history,(typical,n)=history_cache[c.source_category_id]
+            department=c.responsible_department_id
+            if department not in workload_cache:workload_cache[department]=await workload(db,department)
+            active,capacity=workload_cache[department]
+            age,stage_age,blocked=await case_context(db,g,now)
+            rec=recurrence(history,g.locality_code)
+            result=assess_delay(typical=typical,sample=n,remaining=(s.target_at-now).total_seconds()/86400,
+                age=age,stage_age=stage_age,active=active,capacity=capacity,blocked=blocked,
+                recurrence_days=rec['historical_occurrence_days'])
+            s.calculation_snapshot={**s.calculation_snapshot,'predictive_advisory':result}
+            if not result['warning']:continue
+            s.status='warning';s.warning_at=now
             await record_tool(db,grievance_id=g.id,event_id=s.id,tool='predictive_sla',policy_id=s.policy_version_id,started_at=now)
-            db.add_all([AuditLog(actor_type='system',action='execution.predictive_warning',subject_type='grievance',subject_id=g.id,after_snapshot={'historical_median_days':typical,'sample':n}),OutboxEvent(aggregate_type='grievance',aggregate_id=g.id,event_type='execution.sla_alert',payload={'status':'warning','reason':'historical_median'})])
+            db.add_all([AuditLog(actor_type='system',action='execution.predictive_warning',subject_type='grievance',subject_id=g.id,after_snapshot={'method':result['method'],'reasons':result['reasons']}),
+                OutboxEvent(aggregate_type='grievance',aggregate_id=g.id,event_type='execution.sla_alert',payload={'status':'warning','reason':'predictive_advisory'})])
             return True
     return False
 

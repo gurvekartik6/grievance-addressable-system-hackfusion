@@ -7,7 +7,7 @@ from backend.app.models.registry import AgentRun, AgentToolCall, AIActionLog, Wo
 TOOLS = {
     'assign_officer': 'Eligible officer selected after recorded human approval.',
     'dispatch_inspection': 'Inspection work order created; completion not asserted.',
-    'predictive_sla': 'Historical median triggered an advisory SLA warning.',
+    'predictive_sla': 'Historical evidence and operational context triggered an advisory SLA warning.',
     'incident_grouping': 'Related incident suggested; individual cases preserved.',
 }
 async def record_tool(db, *, grievance_id, event_id, tool, policy_id=None, confidence=None, started_at=None):

@@ -22,11 +22,14 @@ async def acknowledged_dispatch(db,event):
         await dispatch(db,event)
     await notify(db,event)
 
+async def order_progress(db,event):
+    from backend.app.services.incident_coordination import publish_progress
+    await notify(db,event)
+    await publish_progress(db,event)
+
 NOTIFICATION_EVENTS = (
     'execution.assigned',
     'execution.started',
-    'execution.order_created',
-    'execution.order_updated',
     'execution.sla_alert',
     'lifecycle.clarification_requested',
     'lifecycle.clarification_answered',
@@ -52,6 +55,8 @@ NOTIFICATION_EVENTS = (
 
 HANDLERS = {
     **{name: notify for name in NOTIFICATION_EVENTS},
+    'execution.order_created': order_progress,
+    'execution.order_updated': order_progress,
     'grievance.submitted': enrich_and_notify,
     'review.decision_recorded': approved_dispatch,
     'communication.simulate': simulate_delivery,
