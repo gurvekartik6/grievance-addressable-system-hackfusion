@@ -10,6 +10,7 @@ from backend.app.services.execution import monitor_one,HANDLERS
 from backend.app.services.outbox import process_one
 from backend.app.services.live_communication import process_live_one
 from backend.app.services.demo_agents import predictive_monitor,retry_unavailable_assignment
+from backend.app.core.config import settings
 
 async def run(factory=None, once=False):
     global last_success,last_error
@@ -17,6 +18,14 @@ async def run(factory=None, once=False):
     if factory is None: raise RuntimeError('Database not configured')
     last_cleanup=0.0
     last_heartbeat=0.0
+    next_index=0.0
+    index_task=None
+    async def index_batch():
+        try:
+            from backend.app.agents.local_vector_index import populate_active_batch
+            await populate_active_batch(factory,settings.local_embedding_model_path)
+        except Exception:
+            logging.warning('Offline evidence indexing unavailable')
     async def heartbeat(healthy):
         nonlocal last_heartbeat
         current=asyncio.get_running_loop().time()
@@ -29,6 +38,9 @@ async def run(factory=None, once=False):
     while True:
         try:
             now=asyncio.get_running_loop().time()
+            if not once and settings.local_embedding_model_path and now>=next_index and (index_task is None or index_task.done()):
+                index_task=asyncio.create_task(index_batch())
+                next_index=now+60
             if now-last_cleanup>=3600:
                 async with factory() as db: await cleanup_quotas(db)
                 last_cleanup=now
