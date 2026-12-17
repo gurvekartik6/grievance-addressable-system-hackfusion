@@ -61,10 +61,12 @@ async def enrich(db,event):
            'locality':g.locality_code or '', 'sensitive':bool(g.is_sensitive or c.sensitive or independently_protected),
            'identity_hidden':bool(g.identity_hidden or c.identity_hiding or independently_protected),'policy_rules':p.rules,'due_at':g.due_at.isoformat() if g.due_at else ''}
     state['_checkpoint_thread']='intake-v2-'+hashlib.sha256(json.dumps([str(event.id),str(g.id),g.version,str(p.id),p.version,p.rules],sort_keys=True).encode()).hexdigest()
+    category={'sensitive':'TRUE','identity_hiding':'TRUE'}
     try:
         # Bound the database transaction even if advisory/checkpoint IO is slow.
         # The thread only performs advisory work; it cannot commit grievance state.
         record=(c.policy_metadata or {}).get('record') or {}
+        if not isinstance(record,dict):record={}
         # Protection flags are enforced from both current database fields and imported policy.
         category={**record,'category_id':c.source_category_id or '',
                   'sensitive':'TRUE' if c.sensitive or record.get('sensitive')!='FALSE' else 'FALSE',

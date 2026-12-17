@@ -86,9 +86,13 @@ async def queue(offset: int=Query(0,ge=0), limit: int=Query(50,ge=1,le=100), act
     rows = (await db.execute(q)).all()
     ids = [row[0].id for row in rows]
     prerequisite = aliased(WorkOrder)
-    blocked = set((await db.scalars(select(WorkOrderDependency.work_order_id).join(prerequisite, prerequisite.id == WorkOrderDependency.depends_on_work_order_id).where(WorkOrderDependency.work_order_id.in_(ids), prerequisite.status != 'completed'))).all())
     deps=(await db.execute(select(WorkOrderDependency.work_order_id,prerequisite.id,prerequisite.status,prerequisite.due_at).join(prerequisite,prerequisite.id==WorkOrderDependency.depends_on_work_order_id).where(WorkOrderDependency.work_order_id.in_(ids)))).all()
-    return [{'id':str(o.id),'grievance_id':str(o.grievance_id),'department_id':str(o.department_id),'title':o.title,'status':o.status,'due_at':o.due_at,'version':o.version,'grievance_version':v,'primary_access':actor.allows('execution:write',primary) and (not any(protection) or actor.allows('review:sensitive',primary)),'blocked':o.id in blocked,'prerequisites':[{'id':str(pid),'status':status,'due_at':due} for oid,pid,status,due in deps if oid==o.id]} for o,v,primary,*protection in rows]
+    grouped={}
+    blocked=set()
+    for oid,pid,status,due in deps:
+        grouped.setdefault(oid,[]).append({'id':str(pid),'status':status,'due_at':due})
+        if status!='completed':blocked.add(oid)
+    return [{'id':str(o.id),'grievance_id':str(o.grievance_id),'department_id':str(o.department_id),'title':o.title,'status':o.status,'due_at':o.due_at,'version':o.version,'grievance_version':v,'primary_access':actor.allows('execution:write',primary) and (not any(protection) or actor.allows('review:sensitive',primary)),'blocked':o.id in blocked,'prerequisites':grouped.get(o.id,[])} for o,v,primary,*protection in rows]
 
 
 from backend.app.models.registry import Department, User, UserRole, RolePermission, Permission, Assignment

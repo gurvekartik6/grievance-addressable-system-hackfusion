@@ -155,6 +155,7 @@ async def predictive_monitor(db):
         duration_cache={}
         for g,s,c in rows:
             s.calculation_snapshot={**(s.calculation_snapshot or {}),'predictive_checked_at':now.isoformat()}
+            if protected(g,c) or not c.source_category_id:continue
             if c.source_category_id not in duration_cache:
                 duration_cache[c.source_category_id]=await historical_duration(db,c.source_category_id)
             typical,n=duration_cache[c.source_category_id]

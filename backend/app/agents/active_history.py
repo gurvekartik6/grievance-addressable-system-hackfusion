@@ -42,8 +42,13 @@ async def history_rows(db, category_id=None):
 async def historical_duration(db, category_id):
     if not category_id:
         return None, 0
+    return duration_from_rows(await history_rows(db, category_id))
+
+
+def duration_from_rows(rows):
+    """Calculate an advisory median from an explicitly supplied evidence snapshot."""
     values = []
-    for row in await history_rows(db, category_id):
+    for row in rows:
         try:
             days = (datetime.strptime(row["resolution_date"], "%d-%m-%Y")
                     - datetime.strptime(row["submission_date"], "%d-%m-%Y")).days

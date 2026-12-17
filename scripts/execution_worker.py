@@ -11,6 +11,7 @@ from backend.app.services.outbox import process_one
 from backend.app.services.live_communication import process_live_one
 from backend.app.services.demo_agents import predictive_monitor,retry_unavailable_assignment
 from backend.app.core.config import settings
+from contextlib import suppress
 
 async def run(factory=None, once=False):
     global last_success,last_error
@@ -35,33 +36,39 @@ async def run(factory=None, once=False):
             last_heartbeat=current
         except Exception:
             logging.warning('Worker heartbeat unavailable')
-    while True:
-        try:
-            now=asyncio.get_running_loop().time()
-            if not once and settings.local_embedding_model_path and now>=next_index and (index_task is None or index_task.done()):
-                index_task=asyncio.create_task(index_batch())
-                next_index=now+60
-            if not settings.isolated_demo_mode and now-last_cleanup>=3600:
-                async with factory() as db: await cleanup_quotas(db)
-                last_cleanup=now
-            async with factory() as db: monitored=await monitor_one(db)
-            if not monitored:
-                async with factory() as db: monitored=await predictive_monitor(db)
-            if not monitored:
-                async with factory() as db: monitored=await retry_unavailable_assignment(db)
-            live=await process_live_one(factory)
-            async with factory() as db: processed=await process_one(db,HANDLERS,quarantine_unknown=True)
-            processed=processed or live
-        except Exception:
-            if once: raise
-            last_error=datetime.now(timezone.utc)
-            logging.error('Execution worker iteration failed')
-            await heartbeat(False)
-            await asyncio.sleep(5)
-        else:
-            last_success=datetime.now(timezone.utc)
-            await heartbeat(True)
-            if once: return
-            await asyncio.sleep(0.1 if monitored or processed else 2)
+    try:
+        while True:
+            try:
+                now=asyncio.get_running_loop().time()
+                if not once and settings.local_embedding_model_path and now>=next_index and (index_task is None or index_task.done()):
+                    index_task=asyncio.create_task(index_batch())
+                    next_index=now+60
+                if not settings.isolated_demo_mode and now-last_cleanup>=3600:
+                    async with factory() as db: await cleanup_quotas(db)
+                    last_cleanup=now
+                async with factory() as db: monitored=await monitor_one(db)
+                if not monitored:
+                    async with factory() as db: monitored=await predictive_monitor(db)
+                if not monitored:
+                    async with factory() as db: monitored=await retry_unavailable_assignment(db)
+                live=await process_live_one(factory)
+                async with factory() as db: processed=await process_one(db,HANDLERS,quarantine_unknown=True)
+                processed=processed or live
+            except Exception:
+                if once: raise
+                last_error=datetime.now(timezone.utc)
+                logging.error('Execution worker iteration failed')
+                await heartbeat(False)
+                await asyncio.sleep(5)
+            else:
+                last_success=datetime.now(timezone.utc)
+                await heartbeat(True)
+                if once: return
+                await asyncio.sleep(0.1 if monitored or processed else 2)
+    finally:
+        if index_task is not None:
+            index_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await index_task
 
 if __name__=='__main__': asyncio.run(run())

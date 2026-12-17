@@ -362,7 +362,9 @@ HANDLERS['execution.support_cancelled']=notify
 
 from backend.app.services.demo_agents import auto_assign,simulate_delivery
 async def approved_dispatch(db,event):
-    await auto_assign(db,event)
+    from backend.app.agents.tracing import trace_step
+    with trace_step('assignment_selection'):
+        await auto_assign(db,event)
     await notify(db,event)
 HANDLERS['review.decision_recorded']=approved_dispatch
 HANDLERS['communication.simulate']=simulate_delivery
@@ -372,7 +374,9 @@ HANDLERS['execution.assignment_unavailable']=notify
 
 async def acknowledged_dispatch(db,event):
     from backend.app.services.routine_dispatch import dispatch
-    await dispatch(db,event)
+    from backend.app.agents.tracing import trace_step
+    with trace_step('inspection_dispatch'):
+        await dispatch(db,event)
     await notify(db,event)
 
 HANDLERS['execution.assignment_acknowledged']=acknowledged_dispatch
