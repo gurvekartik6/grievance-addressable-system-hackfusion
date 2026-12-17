@@ -63,6 +63,23 @@ python -m scripts.export_batches reports/generated/import_batches
 
 The output directory for batches must not already exist. Offline export is not a replacement for transactional application ingestion, target validation or integration testing.
 
+### Fresh evaluation packs and offline semantic retrieval
+
+Use an independently authorized fresh isolated database and the existing isolated configuration.
+The optional semantic dependency is separate from the hosted baseline:
+```sh
+python -m pip install -e ".[dev,ai,semantic]"
+```
+Install a vetted local multilingual sentence-transformer model with 768-dimensional output (for example paraphrase-multilingual-mpnet-base-v2) in an operator-controlled directory, and set LOCAL_EMBEDDING_MODEL_PATH to that directory. No live complaint text is sent to an external embedding provider. Keep model artifacts immutable and restart the service when changing them.
+
+For a new evaluation pack only, on a fresh isolated target:
+```sh
+python -m scripts.data_validation.manifest --source-dir path/to/pack
+python -m scripts.seed_isolated_demo --source-dir path/to/pack
+python -m scripts.dataset_readiness --source-dir path/to/pack --build-index
+```
+The seed creates 21 scoped identities per department plus four global isolated identities; generated evaluation credentials are written to a new private local file. Never reseed an existing account set. For the original pack, omit --source-dir. An already imported pack can be checked without --build-index; the command exits nonzero when data/policies or semantic coverage are incomplete. The report includes source hashes, policy counts, dataset-derived geographic matching and actual indexed coverage. Locality matches are hints only, not jurisdiction authorization.
+
 ## Policy and integrations
 
 - Citizen confirmation precedes submission.

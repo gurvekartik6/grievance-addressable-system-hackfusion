@@ -122,9 +122,10 @@ class CitizenService:
             from backend.app.agents.intake_hints import review_priority
             base_priority=master_priority(category,fields['description'])
             priority=review_priority(base_priority,fields['description'],protected=bool(category.sensitive or category.identity_hiding or protected_description(fields['description'])))
+            from backend.app.agents.locality_catalog import locality_display
             g = Grievance(priority=priority,id=uuid4(),public_reference=uuid4().hex,citizen_id=citizen.id,category_id=category.id,
                 title=fields['description'][:240],description=fields['description'],language=row.language,
-                locality_code=fields['locality_reference'],status='submitted',submitted_at=now,due_at=due,
+                locality_code=locality_display(fields['locality_reference']),status='submitted',submitted_at=now,due_at=due,
                 is_sensitive=bool(category.sensitive or protected_description(fields['description'])),identity_hidden=bool(category.identity_hiding or protected_description(fields['description'])),version=1)
             self.db.add(g)
             await self.db.flush()

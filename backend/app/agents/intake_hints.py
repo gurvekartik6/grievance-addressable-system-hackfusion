@@ -3,7 +3,8 @@ import re
 import unicodedata
 
 def normalize_locality(value):
-    return ' '.join(unicodedata.normalize('NFKC',value or '').casefold().split())
+    from backend.app.agents.locality_catalog import locality_key
+    return locality_key(value)
 
 def hints(description,locality=''):
     text=unicodedata.normalize('NFKC',description or '')

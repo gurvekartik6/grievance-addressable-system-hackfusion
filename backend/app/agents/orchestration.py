@@ -23,7 +23,7 @@ def risk(due, now):
 
 def verify_refs(refs, rows, category):
     allowed = {r['grievance_id']: sha256(json.dumps(r,sort_keys=True).encode()).hexdigest() for r in rows if r['category_id']==category and r['data_origin']=='SYNTHETIC_DEMO' and r['sensitive']==r['identity_hiding']=='FALSE'}
-    return [r for r in refs if allowed.get(r['source_reference']) == r['content_hash'] and r['source_reference'] in allowed]
+    return [r for r in refs if isinstance(r,dict) and isinstance(r.get('source_reference'),str) and r['source_reference'] in allowed and allowed[r['source_reference']]==r.get('content_hash')]
 
 
 def workflow_metadata(saved, steps):

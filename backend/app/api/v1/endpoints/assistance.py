@@ -31,9 +31,18 @@ async def intake(data:Intake,response:Response,actor=Depends(principal),db=Depen
     locality,location_source=resolved_locality(data.description,data.locality_reference)
     extracted=hints(data.description,locality)
     protected=bool(protected_description(data.description) or (selected and (selected.sensitive or selected.identity_hiding)) or any(item['protected'] for item in candidates))
+    locality_match={'status':'not_checked','requires_confirmation':True}
+    if locality and selected and selected.source_category_id and not protected:
+        from backend.app.agents.active_history import history_rows
+        from backend.app.agents.locality_catalog import match_locality
+        try:
+            async with db.begin_nested():
+                locality_match=match_locality(locality,await history_rows(db,selected.source_category_id))
+        except Exception:
+            locality_match={'status':'unavailable','requires_confirmation':True}
     return {
         'structured_draft': {
-            'description':data.description,'locality':locality,'locality_source':location_source,
+            'description':data.description,'locality':locality,'locality_source':location_source,'locality_match':locality_match,
             'category':str(selected.id) if selected else None,
             'department':next((name for c,name in rows if c.id==data.category_candidate),None),
             'sla_days':selected.sla_days if selected else None,
