@@ -711,6 +711,8 @@ Object.assign(catalog,{"Sentiment signal":["भावना का संके�
 Object.assign(regionalCatalog,{"sentiment signal":["ભાવનાનો સંકેત","భావ సంకేతం"],"advisory only":["માત્ર સલાહ","సలహా మాత్రమే"],"negative signal":["નકારાત્મક સંકેત","ప్రతికూల సంకేతం"],"positive signal":["સકારાત્મક સંકેત","సానుకూల సంకేతం"],"mixed signal":["મિશ્ર સંકેત","మిశ్రమ సంకేతం"],"routine simulated resolved":["નિયમિત કેસનું અનુકરણ નિરાકરણ","సాధారణ కేసు అనుకరణ పరిష్కారం"]});
 Object.assign(catalog,{"Simulated fulfillment only; no real civic work performed.":["केवल अनुकरण किया गया; वास्तविक नागरिक सेवा नहीं हुई।","केवळ अनुकरण झाले; प्रत्यक्ष नागरी सेवा झालेली नाही."]});
 Object.assign(regionalCatalog,{"simulated fulfillment only; no real civic work performed.":["માત્ર અનુકરણ થયું; વાસ્તવિક નાગરિક સેવા થઈ નથી.","అనుకరణ మాత్రమే జరిగింది; నిజమైన పౌర సేవ జరగలేదు."]});
+Object.assign(catalog,{"Reported impact raised review priority; the population is not verified.":["बताए गए प्रभाव ने समीक्षा प्राथमिकता बढ़ाई; जनसंख्या सत्यापित नहीं है।","नोंदवलेल्या परिणामामुळे पुनरावलोकनाचे प्राधान्य वाढले; लोकसंख्या पडताळलेली नाही."]});
+Object.assign(regionalCatalog,{"reported impact raised review priority; the population is not verified.":["જણાવેલી અસરથી સમીક્ષાની પ્રાથમિકતા વધી; વસ્તી ચકાસેલી નથી.","నివేదించిన ప్రభావం సమీక్ష ప్రాధాన్యతను పెంచింది; జనాభా ధృవీకరించబడలేదు."]});
 const normalizedCatalog=Object.fromEntries(Object.entries(catalog).map(([key,value])=>[key.toLowerCase(),value]));
 export function tr(lang:string,key:string):string{if(lang==='gu'||lang==='te')return regionalCatalog[key.toLowerCase()]?.[lang==='gu'?0:1]??key;if(lang!=='hi'&&lang!=='mr')return key;return (catalog[key]||normalizedCatalog[key.toLowerCase()])?.[lang==='hi'?0:1]??key}
 
