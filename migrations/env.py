@@ -1,4 +1,5 @@
 import asyncio
+import ssl
 from logging.config import fileConfig
 
 from alembic import context
@@ -103,7 +104,10 @@ async def run_async_migrations():
     connectable = create_async_engine(
         get_database_url(),
         poolclass=pool.NullPool,
-        connect_args={"ssl": False if settings.database_ssl == "disable" else settings.database_ssl},
+        connect_args={
+            "ssl": ssl.create_default_context() if settings.database_ssl == "verify-full"
+            else (False if settings.database_ssl == "disable" else settings.database_ssl),
+        },
     )
 
     try:
