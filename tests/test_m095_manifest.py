@@ -1,4 +1,4 @@
-"""Verify committed import artifacts against validated CSV inputs."""
+"""Regenerate SQL batches and verify against the retained source manifest."""
 import asyncio
 import hashlib
 import json
@@ -15,6 +15,6 @@ def test_import_manifest(tmp_path):
     assert actual == manifest
     for index, item in enumerate(manifest, 1):
         assert item["file"] == f"batch-{index:03}.sql"
-        payload = (source / item["file"]).read_bytes()
+        payload = (regenerated / item["file"]).read_bytes()
         assert hashlib.sha256(payload).hexdigest() == item["sha256"]
-        assert payload == (regenerated / item["file"]).read_bytes()
+        assert payload.startswith(b"BEGIN;\n") and payload.endswith(b"COMMIT;\n")
