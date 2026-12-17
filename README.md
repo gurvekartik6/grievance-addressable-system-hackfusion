@@ -103,3 +103,6 @@ The predictive worker uses verified historical duration, elapsed case and stage 
 The full six-job GitHub Actions workflow remains available for manual dispatch and pull requests. Ordinary development pushes do not trigger it. All checks must pass on the intended release commit before the project is treated as verified.
 
 M42 stabilization fixes are documented in [M42 stabilization](docs/M42_STABILIZATION.md). The dependency-only workflow resolves npm and Python constraints on main and commits only those files if the branch head is unchanged. See [dependency constraints](locks/README.md). The source-only stabilization pass does not establish that resolution succeeded. Full acceptance, live provider verification, installed dependency vulnerability checks and completion of any outstanding source-review findings remain pending. Never run acceptance tests or seed mock identities on production.
+
+## DevOps and system health
+The administrator workspace includes a metadata-only infrastructure monitoring centre. See [M42.1 DevOps setup and privacy boundaries](docs/M42_1_DEVOPS.md) for optional Prometheus, Grafana, OpenTelemetry, GitHub Actions reads and security scanning. Unconfigured services are shown as unconfirmed or not configured; no external monitoring activation or passing security scan is implied.

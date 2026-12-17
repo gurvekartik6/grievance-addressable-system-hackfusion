@@ -9,4 +9,4 @@ COPY alembic.ini ./
 COPY migrations migrations
 COPY data data
 USER appuser
-CMD ["uvicorn", "backend.app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["uvicorn", "backend.app.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]

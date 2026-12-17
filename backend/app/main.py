@@ -40,6 +40,8 @@ async def lifespan(app: FastAPI):
     # Reuse the web service for the durable local worker on free-tier hosting.
     import asyncio
     from backend.app.infrastructure.database.session import AsyncSessionFactory
+    from backend.app.core.devops_tracing import start_tracing, stop_tracing
+    start_tracing()
     worker = None
     diagnostic = None
     directory_sync = None
@@ -72,6 +74,7 @@ async def lifespan(app: FastAPI):
                 pass
             except Exception as exc:
                 logger.warning('Background task stopped: %s',type(exc).__name__)
+        await asyncio.to_thread(stop_tracing)
         await dispose_database_engine()
         logger.info('Application shutdown completed')
 
@@ -98,6 +101,8 @@ app = FastAPI(
 from backend.app.middleware.proposal_limit import ProposalLimitMiddleware
 app.add_middleware(ProposalLimitMiddleware)
 app.add_middleware(RequestContextMiddleware)
+from backend.app.middleware.devops_metrics import MetricsMiddleware
+app.add_middleware(MetricsMiddleware)
 app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins,
                    allow_methods=["GET", "POST", "PATCH", "PUT"],
                    allow_headers=["Authorization", "Content-Type", "Idempotency-Key"],

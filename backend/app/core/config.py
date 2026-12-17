@@ -79,6 +79,15 @@ class Settings(BaseSettings):
     # Explicit operator opt-in, one execution per unique diagnostic ID.
     ai_diagnostic_run_id: str = Field(default='',max_length=80)
 
+    # Monitoring is local by default. External exports require explicit operator configuration.
+    devops_scrape_token: str = Field(default="",repr=False)
+    devops_github_token: str = Field(default="",repr=False)
+    devops_github_repository: str = "gurvekartik6/grievance-addressable-system-hackfusion"
+    devops_otlp_endpoint: str = ""
+    devops_otlp_authorization: str = Field(default="",repr=False)
+    devops_trace_sample_rate: float = Field(default=0.1,ge=0,le=1)
+    devops_release_sha: str = ""
+
     @model_validator(mode="after")
     def validate_security(self):
         if self.live_channels and (self.isolated_demo_mode or self.simulated_channels or self.environment!="production"):

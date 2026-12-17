@@ -64,3 +64,6 @@ test-results/
 data/import_batches/*.sql
 data/synthetic_import.sql
 migration.sql
+
+# Monitoring credentials (local provisioning only)
+monitoring/scrape-token

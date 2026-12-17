@@ -58,3 +58,6 @@ router.include_router(demo.router,tags=['Isolated demo'])
 
 from backend.app.api.v1.endpoints import communication
 router.include_router(communication.router,tags=['Isolated communication'])
+
+from backend.app.api.v1.endpoints import devops
+router.include_router(devops.router,tags=['DevOps'])
