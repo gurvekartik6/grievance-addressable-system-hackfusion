@@ -258,7 +258,7 @@ async def designate(db,gid,data,actor,reassign=False):
             deny('Assignment unavailable or invalid reassignment')
         if not data.reason.strip(): deny('Assignment reason required')
         previous=a.assignee_user_id
-        user=await db.scalar(select(User).where(User.id==data.assignee_user_id).with_for_update())
+        user=await db.scalar(select(User).where(User.id==data.assignee_user_id,staff_filter(User.id)).with_for_update())
         if not user or not user.is_active or user.is_service_account: deny('Assignee unavailable')
         grants=(await db.execute(select(Permission.code,UserRole.scope_department_id).select_from(UserRole).join(RolePermission,RolePermission.role_id==UserRole.role_id).join(Permission,Permission.id==RolePermission.permission_id).where(UserRole.user_id==user.id))).all()
         authorize(Principal(frozenset(tuple(row) for row in grants),user.id),d,g,c)

@@ -50,10 +50,34 @@ def issue(user_id, *, credential_hash=None, session_end=None):
     if credential_hash:claims['cv']=sha256(credential_hash.encode()).hexdigest()
     return jwt.encode(claims,settings.demo_signing_key,algorithm='HS256')
 
-def verify(token):
+def verified_claims(token):
     if not enabled(): raise jwt.InvalidTokenError('Demo disabled')
-    data=jwt.decode(token,settings.demo_signing_key,algorithms=['HS256'],issuer=ISSUER,audience=ISSUER,options={'require':['sub','iss','aud','exp','iat']})
-    return str(UUID(data['sub']))
+    data=jwt.decode(token,settings.demo_signing_key,algorithms=['HS256'],issuer=ISSUER,audience=ISSUER,
+                    options={'require':['sub','iss','aud','exp','iat','session_end','cv']})
+    now=int(datetime.now(timezone.utc).timestamp())
+    end=data['session_end']
+    version=data['cv']
+    if type(end) is not int or end<=now or end>now+8*3600 or data['exp']>end:
+        raise jwt.InvalidTokenError('Invalid session lifetime')
+    if not isinstance(version,str) or len(version)!=64 or any(c not in '0123456789abcdef' for c in version):
+        raise jwt.InvalidTokenError('Invalid credential binding')
+    data['sub']=str(UUID(data['sub']))
+    return data
+
+def verify(token):
+    return verified_claims(token)['sub']
+
+async def credential_current(db, user_id, version):
+    if not enabled() or not isinstance(version,str):
+        return False
+    user=await db.get(User,user_id)
+    if not user or not user.is_active or user.is_service_account or not user.email or not user.email.endswith('@'+DOMAIN):
+        return False
+    row=await db.scalar(select(IdempotencyRecord).where(
+        IdempotencyRecord.scope==SCOPE,IdempotencyRecord.idempotency_key==credential_key(user.email),
+        IdempotencyRecord.resource_id==user.id,IdempotencyRecord.status=='completed'))
+    stored=(row.response_snapshot or {}).get('hash') if row else None
+    return isinstance(stored,str) and compare_digest(sha256(stored.encode()).hexdigest(),version)
 
 async def authenticate(db,email,password):
     import asyncio
@@ -63,7 +87,11 @@ async def authenticate(db,email,password):
     stored=(row.response_snapshot or {}).get('hash','') if row else '00'*16+':'+'00'*32
     ok=await asyncio.to_thread(matches,password,stored)
     user=await db.get(User,row.resource_id) if row and ok else None
-    return issue(user.id,credential_hash=stored) if user and user.is_active and user.email==email and not user.is_service_account else None
+    if not user or not user.is_active or user.is_service_account or user.email!=email or not email.endswith('@'+DOMAIN):
+        return None
+    identity=await db.scalar(select(ExternalIdentity.id).where(ExternalIdentity.user_id==user.id,
+        ExternalIdentity.provider==PROVIDER,ExternalIdentity.subject==str(user.id)))
+    return issue(user.id,credential_hash=stored) if identity else None
 
 
 async def renew(db, token):
@@ -71,8 +99,7 @@ async def renew(db, token):
     if not enabled():
         return None
     try:
-        data=jwt.decode(token,settings.demo_signing_key,algorithms=['HS256'],issuer=ISSUER,audience=ISSUER,
-                        options={'require':['sub','iss','aud','exp','iat','session_end','cv']})
+        data=verified_claims(token)
         uid=UUID(data['sub'])
         now=int(datetime.now(timezone.utc).timestamp())
         end=data['session_end']

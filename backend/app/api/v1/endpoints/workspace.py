@@ -9,6 +9,7 @@ from backend.app.models.registry import (Citizen, Grievance, GrievanceCategory, 
 
 router = APIRouter()
 from backend.app.services.field_access import field_only, assigned_cases, require_assigned, require_supervisor
+from backend.app.services.worker_isolation import case_filter, staff_filter
 
 def capabilities(actor):
     codes = {code for code, scope in actor.grants}
@@ -75,7 +76,7 @@ async def read_notification(notification_id: str,actor=Depends(principal),db=Dep
 async def queue(offset: int=Query(0,ge=0), limit: int=Query(50,ge=1,le=100), actor=Depends(principal), db=Depends(get_db_session), case_id:str|None=None):
     if not actor.user_id or not capabilities(actor)['department']:
         raise HTTPException(403,'Forbidden')
-    q = select(WorkOrder, Grievance.version, GrievanceCategory.responsible_department_id, Grievance.is_sensitive, Grievance.identity_hidden, GrievanceCategory.sensitive, GrievanceCategory.identity_hiding).join(Grievance, WorkOrder.grievance_id == Grievance.id).join(GrievanceCategory, Grievance.category_id == GrievanceCategory.id).where(scope_filter(actor,'execution:write'), or_(and_(Grievance.is_sensitive.is_(False), Grievance.identity_hidden.is_(False), GrievanceCategory.sensitive.is_(False), GrievanceCategory.identity_hiding.is_(False)), scope_filter(actor,'review:sensitive'))).order_by(WorkOrder.created_at.desc(),WorkOrder.id).offset(offset).limit(limit)
+    q = select(WorkOrder, Grievance.version, GrievanceCategory.responsible_department_id, Grievance.is_sensitive, Grievance.identity_hidden, GrievanceCategory.sensitive, GrievanceCategory.identity_hiding).join(Grievance, WorkOrder.grievance_id == Grievance.id).join(GrievanceCategory, Grievance.category_id == GrievanceCategory.id).where(case_filter(),scope_filter(actor,'execution:write'), or_(and_(Grievance.is_sensitive.is_(False), Grievance.identity_hidden.is_(False), GrievanceCategory.sensitive.is_(False), GrievanceCategory.identity_hiding.is_(False)), scope_filter(actor,'review:sensitive'))).order_by(WorkOrder.created_at.desc(),WorkOrder.id).offset(offset).limit(limit)
     if field_only(actor): q=q.where(WorkOrder.grievance_id.in_(assigned_cases(actor)))
     if case_id:
         from uuid import UUID
@@ -102,7 +103,7 @@ async def staff_grievances(mode: str=Query(...,pattern='^(officer|department)$')
         raise HTTPException(403,'Forbidden')
     dept=GrievanceCategory.responsible_department_id
     states=('submitted','enrichment_pending','enrichment_delayed','triage','reopened','human_review','resolution_proposed','disputed') if mode=='officer' else ('assignment_pending','assigned','in_progress','awaiting_dependency')
-    q=select(Grievance,Department.name,Department.id).join(GrievanceCategory,Grievance.category_id==GrievanceCategory.id).join(Department,dept==Department.id).where(Grievance.status.in_(states),department_scope(actor,capability,dept),or_(and_(Grievance.is_sensitive.is_(False),Grievance.identity_hidden.is_(False),GrievanceCategory.sensitive.is_(False),GrievanceCategory.identity_hiding.is_(False)),department_scope(actor,'review:sensitive',dept))) 
+    q=select(Grievance,Department.name,Department.id).join(GrievanceCategory,Grievance.category_id==GrievanceCategory.id).join(Department,dept==Department.id).where(case_filter(),Grievance.status.in_(states),department_scope(actor,capability,dept),or_(and_(Grievance.is_sensitive.is_(False),Grievance.identity_hidden.is_(False),GrievanceCategory.sensitive.is_(False),GrievanceCategory.identity_hiding.is_(False)),department_scope(actor,'review:sensitive',dept))) 
     if mode=='department' and field_only(actor): q=q.where(Grievance.id.in_(assigned_cases(actor)))
     if isinstance(search,str) and search.strip():
         term='%'+search.strip().replace('%','\\%').replace('_','\\_')+'%'
@@ -131,7 +132,7 @@ async def assignee_options(gid:UUID,actor=Depends(principal),db=Depends(get_db_s
         g,c,d=await context(db,gid)
         authorize(actor,d,g,c)
         eligible=select(UserRole.user_id).join(RolePermission,RolePermission.role_id==UserRole.role_id).join(Permission,Permission.id==RolePermission.permission_id).where(Permission.code=='execution:write',or_(UserRole.scope_department_id.is_(None),UserRole.scope_department_id==d))
-        q=select(User).where(User.id.in_(eligible),User.is_active.is_(True),User.is_service_account.is_(False))
+        q=select(User).where(staff_filter(User.id),User.id.in_(eligible),User.is_active.is_(True),User.is_service_account.is_(False))
         if g.is_sensitive or g.identity_hidden or c.sensitive or c.identity_hiding:
             sensitive=select(UserRole.user_id).join(RolePermission,RolePermission.role_id==UserRole.role_id).join(Permission,Permission.id==RolePermission.permission_id).where(Permission.code=='review:sensitive',or_(UserRole.scope_department_id.is_(None),UserRole.scope_department_id==d))
             q=q.where(User.id.in_(sensitive))
@@ -177,7 +178,7 @@ async def support_requests(actor=Depends(principal),db=Depends(get_db_session),o
     primary=GrievanceCategory.responsible_department_id
     ordinary=and_(Grievance.is_sensitive.is_(False),Grievance.identity_hidden.is_(False),GrievanceCategory.sensitive.is_(False),GrievanceCategory.identity_hiding.is_(False))
     q=select(GrievanceDepartment,Grievance,GrievanceCategory,Department.name).join(Grievance,Grievance.id==GrievanceDepartment.grievance_id).join(GrievanceCategory,Grievance.category_id==GrievanceCategory.id).join(Department,Department.id==target).where(
-        GrievanceDepartment.involvement_type=='supporting',GrievanceDepartment.confirmation_status.in_(['suggested','confirmed']),Grievance.status.in_(['assigned','in_progress']),or_(
+        case_filter(),GrievanceDepartment.involvement_type=='supporting',GrievanceDepartment.confirmation_status.in_(['suggested','confirmed']),Grievance.status.in_(['assigned','in_progress']),or_(
         and_(department_scope(actor,'execution:write',target),or_(ordinary,department_scope(actor,'review:sensitive',target))),
         and_(department_scope(actor,'execution:write',primary),or_(ordinary,department_scope(actor,'review:sensitive',primary)))))
     if field_only(actor): q=q.where(Grievance.id.in_(assigned_cases(actor)))
@@ -217,7 +218,7 @@ async def incident_relationships(gid:UUID,response:Response,mode:str=Query(...,p
         raise HTTPException(404,'Case unavailable')
     dept=GrievanceCategory.responsible_department_id
     protected=or_(Grievance.is_sensitive.is_(True),Grievance.identity_hidden.is_(True),GrievanceCategory.sensitive.is_(True),GrievanceCategory.identity_hiding.is_(True))
-    visible=select(Grievance.id).join(GrievanceCategory,Grievance.category_id==GrievanceCategory.id).where(department_scope(actor,cap,dept),or_(~protected,department_scope(actor,'review:sensitive',dept)))
+    visible=select(Grievance.id).join(GrievanceCategory,Grievance.category_id==GrievanceCategory.id).where(case_filter(),department_scope(actor,cap,dept),or_(~protected,department_scope(actor,'review:sensitive',dept)))
     if field_only(actor): visible=visible.where(Grievance.id.in_(assigned_cases(actor)))
     selected=(await db.execute(select(Grievance,GrievanceCategory).join(GrievanceCategory,Grievance.category_id==GrievanceCategory.id).where(Grievance.id==gid,Grievance.id.in_(visible)))).first()
     if not selected: raise HTTPException(404,'Case unavailable')

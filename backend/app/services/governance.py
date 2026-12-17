@@ -4,6 +4,7 @@ from fastapi import HTTPException
 from sqlalchemy import select, or_, and_, cast, String
 from backend.app.models.registry import (Grievance, GrievanceCategory, GrievanceDepartment, PolicyVersion, HumanReview, AuditLog, OutboxEvent, GrievanceStatusHistory, CitizenDispute)
 from backend.app.domain.policy import evaluate
+from backend.app.services.worker_isolation import case_filter
 
 async def active_policy(db, category_id):
     now = datetime.now(timezone.utc)
@@ -12,7 +13,7 @@ async def active_policy(db, category_id):
     return rows[0]
 
 async def context(db, grievance_id):
-    g=await db.scalar(select(Grievance).where(Grievance.id==grievance_id).with_for_update())
+    g=await db.scalar(select(Grievance).where(Grievance.id==grievance_id,case_filter()).with_for_update())
     if g is None: raise HTTPException(404,'Case unavailable')
     c=await db.get(GrievanceCategory,g.category_id)
     if c is None: raise HTTPException(409,'Category unavailable')

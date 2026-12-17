@@ -1,5 +1,7 @@
 name: Backend foundation
-on: [push, pull_request, workflow_dispatch]
+# Keep the full release gate, but do not spend hosted runner allowance on every development push.
+# Run the workflow manually against main before accepting a release.
+on: [pull_request, workflow_dispatch]
 permissions:
   contents: read
 concurrency:

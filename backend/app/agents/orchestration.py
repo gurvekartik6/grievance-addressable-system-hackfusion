@@ -10,6 +10,7 @@ from backend.app.domain.policy import evaluate
 from backend.app.agents.retrieval import retrieve
 from backend.app.agents.vector_search import search
 from backend.app.agents.tracing import trace_step
+from backend.app.services.worker_isolation import case_filter
 
 
 def risk(due, now):
@@ -60,7 +61,7 @@ def decision_receipt(saved, protected):
 
 
 async def preview_case(db, actor, case_id, datasets):
-    g = await db.get(Grievance, case_id)
+    g = await db.scalar(select(Grievance).where(Grievance.id==case_id,case_filter()))
     if actor.user_id is None: raise HTTPException(403,'Review permission required')
     if g is None: raise HTTPException(404,'Case unavailable')
     c = await db.get(GrievanceCategory,g.category_id)
