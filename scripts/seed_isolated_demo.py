@@ -17,6 +17,8 @@ from scripts.isolated_target import require_isolated_target
 async def seed(db,output):
     if not enabled(): raise ValueError('Isolated demo mode required')
     require_isolated_target(settings.database_url)
+    staff_password=os.getenv('JANSAHAYAK_DEMO_STAFF_PASSWORD','')
+    if staff_password and len(staff_password)<12: raise ValueError('Shared isolated staff password must contain at least 12 characters')
     await ingest(db,load_all_datasets())
     # Exclusive private output; never overwrite previous credentials.
     path=Path(output)
@@ -47,7 +49,7 @@ async def seed(db,output):
                 count=0
                 for email,portal,code,kind,name in account_specs():
                     if await db.scalar(select(User.id).where(User.email==email)): raise ValueError('Demo account already exists; refusing to overwrite')
-                    pwd=secrets.token_urlsafe(24)
+                    pwd=staff_password if portal!='citizen' and staff_password else secrets.token_urlsafe(24)
                     user=User(email=email,display_name=name,preferred_language='en');db.add(user);await db.flush()
                     dep=departments[code].id if code else None
                     db.add_all([ExternalIdentity(user_id=user.id,provider=PROVIDER,subject=str(user.id)),UserRole(user_id=user.id,role_id=roles[kind if kind in ('field','supervisor') else 'field' if kind=='officer' else portal].id,scope_department_id=dep)])
