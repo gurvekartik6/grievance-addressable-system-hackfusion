@@ -1,22 +1,21 @@
-# M38–M41 implementation and verification
+# M38–M41: implementation scope and separate acceptance
 ## M38 — Autonomous tools and integrations
-- Existing allowlisted agent tools, approval gates, outbox and Resend/WhatsApp/n8n adapters are retained.
-- Added opt-in real SMS transport with configuration checks, generic payload, provider acceptance validation and bounded explicit rate-limit retries.
-- Invalid n8n URLs fail closed. No new external credentials or real recipients are configured.
-- Remaining: signed inbound webhooks, verified channel binding/opt-out, final delivery callbacks, live provider receipt verification and further production tool acceptance.
+- Existing policy-gated tools and live outbound Resend, Meta WhatsApp, Twilio SMS and n8n adapters.
+- Provider-signed callbacks for email, WhatsApp and SMS; terminal delivery status correlated to existing live outbox receipts. Early callback observations are retained for racing send commits. No raw bodies stored.
+- Authenticated opt-in and withdrawal; keyed destination fingerprints, unique operator allowlist mapping, verified OIDC email and signed inbound phone possession proof. Recheck consent before claiming sends; in-flight sends cannot be recalled.
+- Signed SMS and WhatsApp inbound commands restricted to VERIFY and STOP; no free-text grievance submission or tracking via external channels. Signed Resend receiving events acknowledge only: email sender headers are not authentication.
+- n8n acknowledgement is acceptance, not actual civic work or completion. No automated closure.
+## M39 — Observability
+- Operations endpoint and localized integration evidence now distinguish provider acceptance, delivered, failed and ambiguous outcomes. Existing metadata-only Gemini/Langfuse observations remain.
+## M40 — Frontend
+- Account notification preferences with opt-in, challenge, revocation, loading/error and refresh controls. All five existing languages; responsive wrapping and keyboard focus.
+## M41 — Engineering
+- Reused existing idempotency, notification and outbox schema. No destructive migration or changes to existing grievance workflow.
+- Provider libraries added to project dependencies. Code-level change is not a release gate result.
+- Configuration and operational instructions in LIVE_COMMUNICATION.md.
+## Separate final acceptance (not part of this implementation pass)
+- Provision provider credentials, callback endpoints and service numbers; approve recipients and templates; configure consent secret.
+- Run six CI jobs, production smoke, provider receipt and Langfuse trace verification, responsive/accessibility review and end-to-end citizen/staff/judge workflows.
+- Full production acceptance remains unverified. Do not assert successful live deliveries or release readiness.
 
-## M39 — Observability and judge experience
-- Added administrator-only live integration evidence with 30-day counts, separate configuration and acceptance states, and no private payloads.
-- No fabricated successes or test delivery claims. Existing Langfuse diagnostics are preserved.
-- Remaining: deployed trace verification, real integration acceptance and full judge walkthrough.
-
-## M40 — Frontend and accessibility
-- Added accessible, localized integration evidence in all five existing languages. Keyboard-accessible table region and semantic headings.
-- Operations failure requests reject stale responses after session changes; operational health is cleared on token changes.
-- Remaining: full browser/mobile and assistive-technology validation.
-
-## M41 — Engineering stabilization
-- Added regression tests for SMS configuration, payload, provider response, malformed webhook URLs, authorization and redacted aggregate evidence.
-- No schema migration; existing outbox and notification records are reused.
-- Run the existing six-job Backend foundation workflow on main. It is configured for manual dispatch or pull requests, not pushes. Verify all six jobs and deployed smoke tests before declaring final release.
-- No CI or live delivery success is assumed. Keep live delivery disabled until explicitly verified.
+Phone verification requires configured signed webhook credentials and public service numbers; the UI displays the destination. Signed inbound email metadata is recorded without storing messages. No full external-channel grievance intake or arbitrary tool execution is implemented.

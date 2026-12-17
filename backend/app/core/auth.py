@@ -22,6 +22,7 @@ class Principal:
     grants: frozenset[tuple[str, UUID | None]]
 
     user_id: UUID | None = None
+    verified_email: str | None = None
 
     def allows(self, capability, department=None):
         return (capability, None) in self.grants or (department is not None and (capability, department) in self.grants)
@@ -103,7 +104,7 @@ async def principal(subject=Depends(verify_token)):
         from backend.app.services.demo_identity import PROVIDER, credential_current
         if provider==PROVIDER and not await credential_current(session,user_id,getattr(subject,'credential_version',None)):
             raise HTTPException(401,'Session expired; sign in again')
-        return Principal(frozenset(tuple(row) for row in (await session.execute(query.where(User.id == user_id))).all()), user_id)
+        return Principal(frozenset(tuple(row) for row in (await session.execute(query.where(User.id == user_id))).all()), user_id, getattr(subject, "email", None))
     raise HTTPException(503, 'Identity store unavailable')
 
 def require(capability):

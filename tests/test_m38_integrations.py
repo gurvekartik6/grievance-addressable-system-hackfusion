@@ -58,6 +58,6 @@ async def test_integration_evidence_has_no_provider_details(sms_config):
     actor=SimpleNamespace(user_id='admin',allows=lambda permission:permission=='intelligence:admin')
     result=await integrations(actor=actor,db=DB())
     sms=next(row for row in result['channels'] if row['channel']=='sms')
-    assert sms=={'channel':'sms','configured':True,'counts':{'pending':0,'provider_accepted':2,'delivery_unknown':1,'failed':0}}
+    assert sms=={'channel':'sms','configured':True,'counts':{'pending':0,'provider_accepted':2,'delivery_unknown':1,'failed':0,'delivered':0}}
     assert 'synthetic-key' not in repr(result)
     assert '+15555550100' not in repr(result)

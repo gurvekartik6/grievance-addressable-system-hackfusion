@@ -21,3 +21,61 @@ async def list_inbox(request:Request,response:Response,offset:int=Query(0,ge=0),
     local_only(request)
     response.headers['Cache-Control']='no-store'
     return await history(db,actor,offset,limit)
+
+
+from typing import Literal
+from pydantic import BaseModel,ConfigDict
+from fastapi.responses import PlainTextResponse
+from backend.app.services import channel_consent,provider_callbacks
+from backend.app.core.config import settings
+
+class ConsentChange(BaseModel):
+    model_config=ConfigDict(extra='forbid')
+    channel:Literal['email','sms','whatsapp']
+    enabled:bool
+
+@router.get('/workspace/channel-consent')
+async def consent_status(response:Response,actor=Depends(principal),db=Depends(get_db_session)):
+    if not actor.user_id:raise HTTPException(403,'Permission denied')
+    response.headers['Cache-Control']='no-store'
+    return await channel_consent.overview(db,actor.user_id)
+
+@router.post('/workspace/channel-consent')
+async def consent_change(data:ConsentChange,response:Response,actor=Depends(principal),db=Depends(get_db_session)):
+    response.headers['Cache-Control']='no-store'
+    from backend.app.core.rate_limits import take_quota
+    await take_quota(str(actor.user_id),'channel_consent',10)
+    return await channel_consent.change(db,actor,data.channel,data.enabled)
+
+@router.post('/webhooks/resend')
+async def resend_webhook(request:Request,db=Depends(get_db_session)):
+    event=provider_callbacks.verify_resend(await provider_callbacks.bounded_body(request),request.headers)
+    async with db.begin():
+        await provider_callbacks.resend_event(db,event)
+    return {'received':True}
+
+@router.get('/webhooks/whatsapp')
+async def whatsapp_challenge(request:Request):
+    import hmac
+    provider_callbacks.enabled(settings.whatsapp_verify_token)
+    q=request.query_params
+    challenge=q.get('hub.challenge','')
+    if q.get('hub.mode')!='subscribe' or not challenge.isascii() or not challenge.isdigit() or len(challenge)>100 or not hmac.compare_digest(q.get('hub.verify_token',''),settings.whatsapp_verify_token):
+        raise HTTPException(403,'Invalid webhook challenge')
+    return PlainTextResponse(challenge)
+
+@router.post('/webhooks/whatsapp')
+async def whatsapp_webhook(request:Request,db=Depends(get_db_session)):
+    event=provider_callbacks.verify_meta(await provider_callbacks.bounded_body(request),request.headers)
+    async with db.begin():
+        await provider_callbacks.meta_event(db,event)
+    return {'received':True}
+
+@router.post('/webhooks/twilio')
+async def twilio_webhook(request:Request,db=Depends(get_db_session)):
+    if request.headers.get('content-type','').split(';')[0].lower()!='application/x-www-form-urlencoded':
+        raise HTTPException(415,'Unsupported webhook content type')
+    event=provider_callbacks.verify_twilio(await provider_callbacks.bounded_body(request),request.headers)
+    async with db.begin():
+        inbound=await provider_callbacks.twilio_event(db,event)
+    return Response('<Response/>',media_type='application/xml') if inbound else Response(status_code=204)

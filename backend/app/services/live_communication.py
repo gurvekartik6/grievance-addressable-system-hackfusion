@@ -69,7 +69,8 @@ async def enqueue_live(db,event,g,c,*,citizen_id=None,user_id=None):
     user=await db.get(User,uid) if uid else None
     if not user or not user.is_active or user.is_service_account:return
     for channel in ('email','whatsapp','sms'):
-        if destination(uid,channel):
+        from backend.app.services.channel_consent import allowed
+        if destination(uid,channel) and await allowed(db,uid,channel):
             await enqueue(db,event,g,channel,citizen_id=citizen_id,user_id=user_id)
 
 async def enqueue_n8n(db,event,g,c):
@@ -107,8 +108,10 @@ def send(channel,target,event,nid,event_id):
             raise ValueError('SMS is not configured or authorized')
         auth=b64encode((settings.twilio_api_key_sid+':'+settings.twilio_api_key_secret).encode()).decode()
         url='https://api.twilio.com/2010-04-01/Accounts/'+settings.twilio_account_sid+'/Messages.json'
+        from backend.app.services.channel_consent import verification_ready
         body=urlencode({'To':target,'MessagingServiceSid':settings.twilio_messaging_service_sid,
-            'Body':'An update is available in your JanSahayak AI account. Sign in to view it.'}).encode()
+            'Body':'An update is available in your JanSahayak AI account. Sign in to view it.',
+            **({'StatusCallback':settings.twilio_webhook_url} if verification_ready('sms') else {})}).encode()
         result=post_body(url,{'Authorization':'Basic '+auth},body,'application/x-www-form-urlencoded')
         sid=result.get('sid')
         if not isinstance(sid,str) or not re.fullmatch(r'SM[0-9a-fA-F]{32}',sid) or result.get('status') not in ('accepted','queued','sending','sent','delivered'):
@@ -171,6 +174,9 @@ async def process_live_one(factory):
             uid=n.recipient_user_id or (citizen.user_id if citizen else None)
             user=await db.get(User,uid) if uid else None
             target=destination(uid,n.channel) if user and user.is_active and not user.is_service_account else None
+            if target:
+                from backend.app.services.channel_consent import allowed
+                if not await allowed(db,uid,n.channel,claim=True):target=None
             if n.citizen_id and (not g or g.citizen_id!=n.citizen_id or n.recipient_user_id is not None):target=None
             if n.recipient_user_id and (not g or not c or not await staff_delivery_allowed(db,uid,g,c,n.template_key)):target=None
             allowed=eligible(g,c) and n.template_key in EVENTS and payload.get('simulated') is False and ((n.channel=='n8n' and n.template_key in ASSIGNMENTS and n.citizen_id is None and n.recipient_user_id is None and n8n_ready()) or bool(target))
@@ -211,6 +217,9 @@ async def process_live_one(factory):
             if not e or not n:return True
             now=datetime.now(timezone.utc)
             n.status='provider_accepted';n.provider_reference=receipt;n.sent_at=now;n.last_error=None
+            if channel in ('email','sms','whatsapp'):
+                from backend.app.services.provider_callbacks import apply_early_observation
+                await apply_early_observation(db,n,channel,receipt)
             e.status='published';e.published_at=now;e.last_error=None
             db.add(AIActionLog(actor_type='AI_SYSTEM',action_name='communication.provider_accepted',subject_type='notification',subject_id=nid,policy_outcome='approved_channel',sanitized_summary='Provider accepted the request; final delivery not verified.',outcome='success'))
     return True

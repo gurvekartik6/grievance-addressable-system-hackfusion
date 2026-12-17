@@ -3,7 +3,7 @@ import {useEffect,useRef,useState} from 'react';
 import {request,ApiError,errorMessage} from '../lib/api';
 import {Feedback} from './feedback';
 
-type Counts=Record<'pending'|'provider_accepted'|'delivery_unknown'|'failed',number>;
+type Counts=Record<'pending'|'provider_accepted'|'delivery_unknown'|'failed'|'delivered',number>;
 type Evidence={live_enabled:boolean;period_start:string;period_end:string;channels:{channel:string;configured:boolean;counts:Counts}[]};
 const copy={
  en:['External integrations','Refresh','Live mode enabled','Live mode disabled','Configured','Not configured','Provider','Pending','Provider accepted','Outcome unknown','Failed','Last 30 days. Acceptance is not final delivery. Configuration alone does not verify connectivity.'],
@@ -12,6 +12,7 @@ const copy={
  gu:['બાહ્ય એકીકરણ','રીફ્રેશ કરો','લાઇવ મોડ ચાલુ','લાઇવ મોડ બંધ','ગોઠવેલ છે','ગોઠવેલ નથી','પ્રદાતા','બાકી','પ્રદાતાએ સ્વીકાર્યું','પરિણામ અજ્ઞાત','નિષ્ફળ','છેલ્લા 30 દિવસ. સ્વીકાર એટલે અંતિમ વિતરણ નહીં. ગોઠવણીથી જોડાણની ખાતરી થતી નથી.'],
  te:['బాహ్య అనుసంధానాలు','రిఫ్రెష్ చేయండి','లైవ్ మోడ్ ప్రారంభం','లైవ్ మోడ్ నిలిపివేత','కాన్ఫిగర్ చేయబడింది','కాన్ఫిగర్ చేయబడలేదు','ప్రదాత','పెండింగ్','ప్రదాత అంగీకరించారు','ఫలితం తెలియదు','విఫలమైంది','గత 30 రోజులు. అంగీకారం తుది డెలివరీ కాదు. కాన్ఫిగరేషన్ కనెక్టివిటీని నిర్ధారించదు.']
 };
+const deliveredLabels:Record<string,string>={en:'Provider reported delivered',hi:'प्रदाता के अनुसार वितरित',mr:'प्रदात्यानुसार वितरित',gu:'પ્રદાતા મુજબ વિતરિત',te:'ప్రదాత ప్రకారం డెలివరీ అయింది'};
 const names:Record<string,string>={email:'Resend (email)',whatsapp:'WhatsApp',sms:'Twilio (SMS)',n8n:'n8n'};
 export default function IntegrationEvidence({token,lang,logout}:{token:string;lang:string;logout:()=>void}){
  const labels=copy[lang as keyof typeof copy]||copy.en;
@@ -25,5 +26,5 @@ export default function IntegrationEvidence({token,lang,logout}:{token:string;la
   finally{if(n===generation.current){pending.current=false;B(false)}}
  }
  useEffect(()=>{generation.current++;pending.current=false;V(null);void load();return()=>{generation.current++;pending.current=false}},[token]);
- return <section aria-busy={busy}><h3>{labels[0]}</h3><p>{labels[11]}</p><button type="button" disabled={busy} onClick={()=>void load()}>{labels[1]}</button><Feedback busy={busy} message={error} error lang={lang}/>{value&&<><p role="status">{value.live_enabled?labels[2]:labels[3]}</p><div className="table-scroll" tabIndex={0} role="region" aria-label={labels[0]}><table><caption>{labels[0]}</caption><thead><tr><th scope="col">{labels[6]}</th><th scope="col">{labels[4]}</th>{labels.slice(7,11).map(label=><th key={label} scope="col">{label}</th>)}</tr></thead><tbody>{value.channels.map(row=><tr key={row.channel}><th scope="row">{names[row.channel]||row.channel}</th><td>{row.configured?labels[4]:labels[5]}</td><td>{row.counts.pending}</td><td>{row.counts.provider_accepted}</td><td>{row.counts.delivery_unknown}</td><td>{row.counts.failed}</td></tr>)}</tbody></table></div></>}</section>
+ return <section aria-busy={busy}><h3>{labels[0]}</h3><p>{labels[11]}</p><button type="button" disabled={busy} onClick={()=>void load()}>{labels[1]}</button><Feedback busy={busy} message={error} error lang={lang}/>{value&&<><p role="status">{value.live_enabled?labels[2]:labels[3]}</p><div className="table-scroll" tabIndex={0} role="region" aria-label={labels[0]}><table><caption>{labels[0]}</caption><thead><tr><th scope="col">{labels[6]}</th><th scope="col">{labels[4]}</th>{labels.slice(7,11).map(label=><th key={label} scope="col">{label}</th>)}<th scope="col">{deliveredLabels[lang]||deliveredLabels.en}</th></tr></thead><tbody>{value.channels.map(row=><tr key={row.channel}><th scope="row">{names[row.channel]||row.channel}</th><td>{row.configured?labels[4]:labels[5]}</td><td>{row.counts.pending}</td><td>{row.counts.provider_accepted}</td><td>{row.counts.delivery_unknown}</td><td>{row.counts.failed}</td><td>{row.counts.delivered??0}</td></tr>)}</tbody></table></div></>}</section>
 }
