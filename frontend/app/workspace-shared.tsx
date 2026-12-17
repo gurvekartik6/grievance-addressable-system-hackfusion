@@ -40,8 +40,17 @@ export function useWorkspaceController({token,lang,logout}:WorkspaceProps,initia
  const running=useRef(false),mounted=useRef(true),currentToken=useRef(token);currentToken.current=token;const toast=useToast();
  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false}},[]);
  const saved=useRef(false);
- const api=async<T,>(p:string,m='GET',b?:unknown,k?:string)=>{const value=await request<T>(token,p,m,b,k);if(running.current&&['POST','PUT','PATCH','DELETE'].includes(m.toUpperCase()))saved.current=true;return value};
- const run=async(fn:()=>Promise<void|false>,quiet=false)=>{if(running.current)return;running.current=true;saved.current=false;B(true);M('');Failed(false);try{const outcome=await fn();if(!quiet&&outcome!==false){M('Action completed successfully.');if(mounted.current)toast('Action completed successfully.',lang)}}catch(e){if(!mounted.current)return;if(e instanceof ApiError&&e.status===401&&currentToken.current===token)logout();Failed(true);const detail=saved.current?'An action was saved, but a later request failed. Refresh before retrying.'+(e instanceof ApiError&&e.status===409?' '+errorMessage(e):''):errorMessage(e);M(detail);if(!quiet&&mounted.current)toast(saved.current?detail:'Request failed.',lang,true)}finally{running.current=false;if(mounted.current)B(false)}};
+ const api=async<T,>(p:string,m='GET',b?:unknown,k?:string)=>{
+  if(!mounted.current)throw new Error('Workspace unavailable');
+  const used=currentToken.current;let value:T;
+  try{value=await request<T>(used,p,m,b,k)}catch(e){
+   // Only safe reads may retry after a token renewal. Never replay a mutation.
+   if(e instanceof ApiError&&e.status===401&&m.toUpperCase()==='GET'&&mounted.current&&used!==currentToken.current)value=await request<T>(currentToken.current,p,m,b,k);
+   else throw e;
+  }
+  if(running.current&&['POST','PUT','PATCH','DELETE'].includes(m.toUpperCase()))saved.current=true;return value;
+ };
+ const run=async(fn:()=>Promise<void|false>,quiet=false)=>{if(running.current||!mounted.current)return;running.current=true;saved.current=false;B(true);M('');Failed(false);try{const outcome=await fn();if(mounted.current&&!quiet&&outcome!==false){M('Action completed successfully.');toast('Action completed successfully.',lang)}}catch(e){if(!mounted.current)return;if(e instanceof ApiError&&e.status===401&&currentToken.current===token)logout();Failed(true);const detail=saved.current?'An action was saved, but a later request failed. Refresh before retrying.'+(e instanceof ApiError&&e.status===409?' '+errorMessage(e):''):errorMessage(e);M(detail);if(!quiet&&mounted.current)toast(saved.current?detail:'Request failed.',lang,true)}finally{running.current=false;if(mounted.current)B(false)}};
  const submit=(fn:()=>Promise<void|false>)=>(e:FormEvent)=>{e.preventDefault();void run(fn)};
  const show=(name:string)=>view===name;
  const matches=(value:string)=>value.toLowerCase().includes(search.trim().toLowerCase());

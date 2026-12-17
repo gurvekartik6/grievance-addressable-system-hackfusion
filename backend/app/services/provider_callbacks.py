@@ -94,16 +94,29 @@ async def observe(db,channel,receipt,state):
         db.add(IdempotencyRecord(scope=SCOPE,idempotency_key=key,request_hash=key,status=state,
             resource_type='provider_observation',response_snapshot={},expires_at=datetime.now(timezone.utc)+timedelta(days=30)))
     else:state=row.status
+    # Explicit flush is required because application sessions disable autoflush.
+    await db.flush()
     from backend.app.services.live_communication import EVENT
     n=await db.scalar(select(Notification).where(Notification.channel==channel,Notification.provider_reference==receipt,
         select(OutboxEvent.id).where(OutboxEvent.aggregate_id==Notification.id,
             OutboxEvent.aggregate_type=='notification',OutboxEvent.event_type==EVENT).exists()).limit(1).with_for_update())
-    if n and n.status in ('provider_accepted','delivered','failed'):apply_terminal(n,state)
+    if n and n.status in ('provider_accepted','delivered','failed'):
+        record_terminal(db,n,state)
+
+def record_terminal(db,n,state):
+    prior=n.status
+    apply_terminal(n,state)
+    if prior!=n.status:
+        from backend.app.models.registry import AIActionLog
+        db.add(AIActionLog(actor_type='AI_SYSTEM',action_name='communication.provider_'+n.status,
+            subject_type='notification',subject_id=n.id,policy_outcome='signed_provider_evidence',
+            sanitized_summary='Signed provider terminal delivery observation recorded; no citizen confirmation inferred.',
+            outcome='success' if n.status=='delivered' else 'failed'))
 
 async def apply_early_observation(db,n,channel,receipt):
     key=await receipt_lock(db,channel,receipt)
     row=await receipt_row(db,key)
-    if row:apply_terminal(n,row.status)
+    if row:record_terminal(db,n,row.status)
 
 async def inbound_once(db,channel,message_id,sender=None,body=None):
     if not isinstance(message_id,str) or not message_id or len(message_id)>180:return
@@ -123,6 +136,7 @@ async def resend_event(db,event):
     data=event.get('data')
     if not isinstance(data,dict):return
     kind=event.get('type')
+    if not isinstance(kind,str):return
     state={'email.delivered':'delivered','email.bounced':'failed','email.failed':'failed','email.suppressed':'failed'}.get(kind)
     if state:await observe(db,'email',data.get('email_id'),state)
     if kind=='email.received':
@@ -134,6 +148,7 @@ async def meta_event(db,event):
     if event.get('object')!='whatsapp_business_account':return
     entries=event.get('entry')
     if not isinstance(entries,list):return
+    observations=[];messages_to_process=[]
     for entry in entries[:50]:
         if not isinstance(entry,dict):continue
         changes=entry.get('changes',[])
@@ -148,13 +163,27 @@ async def meta_event(db,event):
             if isinstance(statuses,list):
                 for status in statuses[:100]:
                     if not isinstance(status,dict):continue
-                    state={'delivered':'delivered','read':'delivered','failed':'failed'}.get(status.get('status'))
-                    if state:await observe(db,'whatsapp',status.get('id'),state)
+                    raw_state=status.get('status');receipt=status.get('id')
+                    if not isinstance(raw_state,str) or not isinstance(receipt,str):continue
+                    state={'delivered':'delivered','read':'delivered','failed':'failed'}.get(raw_state)
+                    if state:observations.append((receipt,state))
             messages=value.get('messages',[])
             if isinstance(messages,list):
                 for msg in messages[:100]:
                     if not isinstance(msg,dict) or msg.get('type')!='text' or not isinstance(msg.get('text'),dict):continue
-                    await inbound_once(db,'whatsapp',msg.get('id'),msg.get('from'),msg['text'].get('body'))
+                    message_id=msg.get('id');sender=msg.get('from')
+                    if not isinstance(message_id,str) or not isinstance(sender,str):continue
+                    messages_to_process.append((sender,message_id,msg['text'].get('body')))
+    # A batch can hold multiple transaction locks. Acquire receipt locks in
+    # stable order, then account/channel locks in normalized account order.
+    from backend.app.services.channel_consent import unique_owner
+    for receipt,state in sorted(observations,key=lambda item:item[0]):
+        await observe(db,'whatsapp',receipt,state)
+    def owner_key(item):
+        sender=normalized('whatsapp',item[0])
+        return (str(unique_owner('whatsapp',sender) or ''),sender or '')
+    for sender,message_id,body in sorted(messages_to_process,key=owner_key):
+        await inbound_once(db,'whatsapp',message_id,sender,body)
 
 async def twilio_event(db,fields):
     if fields.get('Body') is not None:

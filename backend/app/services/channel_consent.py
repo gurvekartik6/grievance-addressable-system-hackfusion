@@ -100,6 +100,15 @@ async def overview(db,uid):
             'service_number':service_number(channel) if ready else None})
     return {'live_enabled':settings.live_channels,'channels':output}
 
+async def revoke_session(db,uid,channel):
+    # Call under consent lock. Preserve the draft reference but invalidate the capability.
+    from backend.app.services.external_intake import session_lock,get_session
+    await session_lock(db,uid,channel)
+    session=await get_session(db,uid,channel)
+    if session:
+        session.status='revoked';session.expires_at=None
+        session.request_hash=sha256(secrets.token_bytes(32)).hexdigest()
+
 async def change(db,actor,channel,enable):
     uid=actor.user_id
     if not uid or channel not in CHANNELS:raise HTTPException(403,'Permission denied')
@@ -112,11 +121,13 @@ async def change(db,actor,channel,enable):
         if not enable:
             if row:
                 row.status='revoked';row.response_snapshot={};row.expires_at=None
+            await revoke_session(db,uid,channel)
             return {'channel':channel,'state':'revoked'}
         from backend.app.services.live_communication import configured_channels
         if not settings.live_channels or not configured_channels()[channel] or not verification_ready(channel) or not digest or str(unique_owner(channel,target))!=str(uid):
             raise HTTPException(409,'Channel not available for this account')
         if state(row,digest)=='verified':return {'channel':channel,'state':'verified'}
+        await revoke_session(db,uid,channel)
         if channel=='email':
             if normalized(channel,getattr(actor,'verified_email',None))!=target:
                 raise HTTPException(403,'A matching verified sign-in email is required')
@@ -150,6 +161,7 @@ async def inbound_phone(db,channel,sender,body):
     command=body.strip()
     if command.upper() in ('STOP','UNSUBSCRIBE','CANCEL','END','QUIT'):
         row.status='revoked';row.response_snapshot={};row.expires_at=None
+        await revoke_session(db,uid,channel)
     elif command.startswith('VERIFY ') and state(row,digest)=='pending':
         supplied=sha256(command[7:].encode()).hexdigest()
         expected=(row.response_snapshot or {}).get('challenge_hash','')

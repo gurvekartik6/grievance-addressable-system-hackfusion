@@ -2,6 +2,22 @@
 from backend.app.services.enrichment import enrich
 from backend.app.services.demo_agents import auto_assign, simulate_delivery
 from backend.app.services.event_notifications import notify
+from fastapi import HTTPException
+
+async def optional_dispatch(db,event,action,stage):
+    """Stale approval must not block ordinary case-event notification fan-out."""
+    from backend.app.models.registry import AIActionLog
+    from backend.app.agents.tracing import trace_step
+    try:
+        async with db.begin_nested():
+            with trace_step(stage):
+                await action(db,event)
+            await db.flush()
+    except HTTPException as exc:
+        if exc.status_code not in (403,404,409):raise
+        db.add(AIActionLog(actor_type='AI_SYSTEM',action_name='execution.'+stage+'_blocked',
+            subject_type='grievance',subject_id=event.aggregate_id,policy_outcome='current_approval_required',
+            sanitized_summary='Optional automation blocked by current case or permission state; staff notification retained.',outcome='blocked'))
 
 async def enrich_and_notify(db,event):
     await enrich(db,event)
@@ -9,17 +25,13 @@ async def enrich_and_notify(db,event):
 
 
 async def approved_dispatch(db,event):
-    from backend.app.agents.tracing import trace_step
-    with trace_step('assignment_selection'):
-        await auto_assign(db,event)
+    await optional_dispatch(db,event,auto_assign,'assignment_selection')
     await notify(db,event)
 
 
 async def acknowledged_dispatch(db,event):
     from backend.app.services.routine_dispatch import dispatch
-    from backend.app.agents.tracing import trace_step
-    with trace_step('inspection_dispatch'):
-        await dispatch(db,event)
+    await optional_dispatch(db,event,dispatch,'inspection_dispatch')
     await notify(db,event)
 
 async def order_progress(db,event):

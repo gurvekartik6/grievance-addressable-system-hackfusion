@@ -95,17 +95,20 @@ async def status(db,actor):
         if row and (row.response_snapshot or {}).get('draft_id'):
             try:view=await CitizenService(db,actor.user_id).recover_draft(UUID(row.response_snapshot['draft_id']))
             except (ValueError,HTTPException):pass
+        if view and view.get('draft_fields',{}).get('category_candidate'):
+            category=await db.get(GrievanceCategory,UUID(view['draft_fields']['category_candidate']))
+            view['category_name']=category.name if category else None
         rows.append({'channel':channel,'available':available(channel) and await consent.allowed(db,actor.user_id,channel),
             'draft':view,'expires_at':row.expires_at if row else None})
     return rows
 
-async def queue_reply(db,uid,channel,code,lang,event_key):
+async def queue_reply(db,uid,channel,code,lang,event_key,session_hash):
     # Fixed prompts only. No raw message, token, tracking reference or complaint content.
     from backend.app.services.live_communication import EVENT
     nid=uuid5(NAMESPACE_URL,f'jansahayak:external-reply:{channel}:{event_key}')
     created=await db.scalar(insert(Notification).values(id=nid,recipient_user_id=uid,channel=channel,
         template_key='communication.intake_reply',status='pending',payload={'simulated':False,'external_reply':True,
-            'prompt':code,'language':lang,'event_id':str(event_key),'expires_at':(datetime.now(timezone.utc)+timedelta(minutes=30)).isoformat()})
+            'prompt':code,'language':lang,'event_id':str(event_key),'session_hash':session_hash,'expires_at':(datetime.now(timezone.utc)+timedelta(minutes=30)).isoformat()})
         .on_conflict_do_nothing(index_elements=['id']).returning(Notification.id))
     if created:db.add(OutboxEvent(aggregate_type='notification',aggregate_id=nid,event_type=EVENT,payload={'notification_id':str(nid)}))
 
@@ -121,6 +124,7 @@ async def reply_allowed(db,n):
     if not actor or not await consent.allowed(db,uid,n.channel,claim=True):return None
     current=await get_session(db,uid,n.channel)
     if not current or current.status!='active' or not current.expires_at or current.expires_at<=datetime.now(timezone.utc):return None
+    if current.request_hash!=p.get('session_hash') or (current.response_snapshot or {}).get('binding')!=consent.fingerprint(n.channel,consent.approved_target(uid,n.channel)):return None
     return destination(uid,n.channel)
 
 async def pick_category(db,value):
@@ -232,14 +236,15 @@ async def receive(db,channel,sender,body,event_key):
     # Re-read after a savepoint rollback, avoiding expired ORM attributes.
     user=await db.get(User,uid)
     lang=user.preferred_language
-    await queue_reply(db,uid,channel,code,lang,event_key)
+    await queue_reply(db,uid,channel,code,lang,event_key,digest(token))
     rid=uuid5(NAMESPACE_URL,f'jansahayak:external-turn:{event_key}')
     db.add(AgentRun(id=rid,agent_name='external_intake',agent_version='1',model_provider='local',
-        model_name='typed-conversation',status='completed',input_summary={'channel':channel,'command':command},
+        model_name='typed-conversation',status='failed' if code=='invalid' else 'completed',input_summary={'channel':channel,'command':command},
         output_summary={'outcome':code},started_at=now,completed_at=datetime.now(timezone.utc)))
     await db.flush()
     db.add_all([AgentToolCall(agent_run_id=rid,tool_name='external_'+command.lower(),tool_version='1',
-        status='completed',input_summary={},output_summary={'outcome':code}),
+        status='failed' if code=='invalid' else 'completed',input_summary={},output_summary={'outcome':code},
+        duration_ms=max(0,int((datetime.now(timezone.utc)-now).total_seconds()*1000))),
         AIActionLog(agent_run_id=rid,actor_type='AI_SYSTEM',action_name='external_intake.'+command.lower(),
         subject_type='communication',policy_outcome='verified_citizen_capability',
         sanitized_summary='Authorized typed external intake turn; no raw content in audit.',outcome='success' if code!='invalid' else 'rejected')])

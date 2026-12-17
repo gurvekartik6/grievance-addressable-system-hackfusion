@@ -153,6 +153,18 @@ async def staff_delivery_allowed(db, uid, g, c, event_type):
     return True
 
 
+def record_dispatch(db,n,stage,reason):
+    """Fixed metadata audit, atomically committed with delivery state."""
+    summaries={
+        'claimed':'Authorized provider dispatch claimed; outcome remains uncertain until evidence arrives.',
+        'blocked':'Provider dispatch blocked by current authorization or configuration.',
+        'rate_limited':'Provider explicitly rate limited dispatch; bounded retry policy applied.',
+        'provider_accepted':'Provider acknowledged dispatch; final delivery or workflow completion is not inferred.',
+    }
+    db.add(AIActionLog(actor_type='AI_SYSTEM',action_name='communication.'+stage,subject_type='notification',
+        subject_id=n.id,policy_outcome=reason,sanitized_summary=summaries[stage],
+        outcome={'claimed':'pending','blocked':'blocked','rate_limited':'failed','provider_accepted':'success'}[stage]))
+
 async def process_live_one(factory):
     if not settings.live_channels:return False
     async with factory() as db:
@@ -160,7 +172,7 @@ async def process_live_one(factory):
             event=await db.scalar(select(OutboxEvent).where(OutboxEvent.event_type==EVENT,OutboxEvent.status=='pending',OutboxEvent.available_at<=datetime.now(timezone.utc)).order_by(OutboxEvent.created_at,OutboxEvent.id).limit(1).with_for_update(skip_locked=True))
             if not event:return False
             n=await db.get(Notification,event.aggregate_id)
-            if not n:
+            if event.aggregate_type!='notification' or not n:
                 event.status='dead_letter';event.last_error='Notification missing';return True
             payload=n.payload or {}
             reply=None
@@ -176,7 +188,7 @@ async def process_live_one(factory):
                 except (ValueError,TypeError,KeyError):
                     n.status='failed';n.last_error='Invalid delivery metadata';event.status='dead_letter';event.last_error=n.last_error;return True
                 source_event=await db.get(OutboxEvent,source_event_id)
-                if not source_event or source_event.aggregate_id!=grievance_id or source_event.event_type!=n.template_key:
+                if not source_event or source_event.aggregate_type!='grievance' or source_event.aggregate_id!=grievance_id or source_event.event_type!=n.template_key:
                     n.status='failed';n.last_error='Delivery event mismatch';event.status='dead_letter';event.last_error=n.last_error;return True
                 g=await db.get(Grievance,grievance_id)
                 c=await db.get(GrievanceCategory,g.category_id) if g else None
@@ -191,9 +203,11 @@ async def process_live_one(factory):
                 if n.recipient_user_id and (not g or not c or not await staff_delivery_allowed(db,uid,g,c,n.template_key)):target=None
                 allowed=eligible(g,c) and n.template_key in EVENTS and payload.get('simulated') is False and ((n.channel=='n8n' and n.template_key in ASSIGNMENTS and n.citizen_id is None and n.recipient_user_id is None and n8n_ready()) or bool(target))
             if not allowed:
-                n.status='failed';n.last_error='Delivery not authorized or configured';event.status='dead_letter';event.last_error=n.last_error;return True
+                n.status='failed';n.last_error='Delivery not authorized or configured';event.status='dead_letter';event.last_error=n.last_error
+                record_dispatch(db,n,'blocked','authorization_or_configuration');return True
             # Commit uncertain state BEFORE network I/O. A crash cannot cause automatic duplicate sends.
             n.status='delivery_unknown';n.attempt_count+=1;event.attempt_count+=1
+            record_dispatch(db,n,'claimed','pending_provider_evidence')
             event.status='dead_letter';event.last_error='Delivery outcome unknown; reconcile with provider'
             eid,nid,channel,kind,event_id=event.id,n.id,n.channel,n.template_key,payload['event_id']
     try:
@@ -217,13 +231,18 @@ async def process_live_one(factory):
                     else:
                         n.status='failed'
                     e.last_error=n.last_error='Provider rate limit'
+                    record_dispatch(db,n,'rate_limited','provider_rate_limit')
         return True
     except Exception:
-        # Unknown is deliberately not labelled delivered or automatically retried.
+        # Durable claim already records uncertain outcome. Never retry ambiguous I/O.
         return True
     async with factory() as db:
         async with db.begin():
             e=await db.scalar(select(OutboxEvent).where(OutboxEvent.id==eid).with_for_update())
+            # Receipt callbacks acquire receipt lock BEFORE notification row lock.
+            if channel in ('email','sms','whatsapp'):
+                from backend.app.services.provider_callbacks import receipt_lock
+                await receipt_lock(db,channel,receipt)
             n=await db.scalar(select(Notification).where(Notification.id==nid).with_for_update())
             if not e or not n:return True
             if n.status in ('workflow_completed','workflow_failed'):return True
@@ -233,5 +252,5 @@ async def process_live_one(factory):
                 from backend.app.services.provider_callbacks import apply_early_observation
                 await apply_early_observation(db,n,channel,receipt)
             e.status='published';e.published_at=now;e.last_error=None
-            db.add(AIActionLog(actor_type='AI_SYSTEM',action_name='communication.provider_accepted',subject_type='notification',subject_id=nid,policy_outcome='approved_channel',sanitized_summary='Provider accepted the request; final delivery not verified.',outcome='success'))
+            record_dispatch(db,n,'provider_accepted','approved_channel')
     return True

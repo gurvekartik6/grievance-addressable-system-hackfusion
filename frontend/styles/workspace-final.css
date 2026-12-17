@@ -37,3 +37,12 @@
 .table-scroll:focus-visible,.channel-consent-panel button:focus-visible{outline:2px solid currentColor;outline-offset:3px}
 @media(max-width:480px){.channel-consent-row{grid-template-columns:minmax(0,1fr)}.channel-consent-row>div>button{flex:1 1 100%}}
 @media(prefers-reduced-motion:reduce){.channel-consent-panel *{scroll-behavior:auto;animation-duration:.01ms!important;transition-duration:.01ms!important}}
+
+/* M42: prevent long localized labels and external draft values expanding the grid. */
+.channel-consent-row > *{min-width:0;max-width:100%}
+.channel-consent-row > details{grid-column:1/-1}
+.channel-consent-row dl,.channel-consent-row dd{margin-inline:0;overflow-wrap:anywhere}
+.channel-consent-panel :is(code,strong,dd){overflow-wrap:anywhere;word-break:normal}
+.civic-workspace .table-scroll{min-width:0;max-width:100%;overscroll-behavior-inline:contain}
+.civic-workspace .service-navigation button[aria-pressed=true]:focus-visible{outline:3px solid var(--service-accent);outline-offset:2px}
+@media(max-width:480px){.channel-consent-panel{padding:.75rem}.channel-consent-row button{width:100%}.channel-consent-row>div{min-width:0}}

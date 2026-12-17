@@ -14,10 +14,10 @@ from backend.app.schemas.error import ErrorResponse
 
 logger = get_logger(__name__)
 
-STATUS_MESSAGES = {400:'Invalid request.',401:'Your session expired. Sign in again.',403:'Your account does not have permission for this action.',404:'This record is unavailable.',405:'This action is not supported.',408:'Request timed out. Refresh the record before retrying.',413:'Resolution evidence exceeds the upload limit.',409:'State changed. Reload the record before retrying.',422:'Check the required fields and try again.',429:'Too many requests. Try again shortly.',503:'Service temporarily unavailable. Try again later.'}
+STATUS_MESSAGES = {400:'Invalid request.',401:'Your session expired. Sign in again.',403:'Your account does not have permission for this action.',404:'This record is unavailable.',405:'This action is not supported.',408:'Request timed out. Refresh the record before retrying.',413:'Request exceeds the upload limit.',409:'State changed. Reload the record before retrying.',422:'Check the required fields and try again.',429:'Too many requests. Try again shortly.',503:'Service temporarily unavailable. Try again later.'}
 # Only fixed, reviewed business-rule strings reach the public API. Never echo database or provider errors.
 SAFE_RULES = frozenset({
-    'Incident relationship changed','Incident cases are no longer compatible','Incident group requires independent review',
+    'Resolution evidence exceeds the upload limit.','Channel not available for this account','A matching verified sign-in email is required','Verification already pending. Wait for expiry or withdraw consent to restart.','Verify channel first','External intake unavailable','Review current draft version first','Choose an exact category','Incident relationship changed','Incident cases are no longer compatible','Incident group requires independent review',
     "Before and after observations must be paired",
     "Before and after photos must be paired",
     "Before and after photos must differ",
@@ -62,7 +62,7 @@ async def http_exception_handler(request: Request, exc: HTTPException) -> JSONRe
     if status == 401 and exc.detail == 'Invalid credentials':
         detail = 'Incorrect email or password.'
     else:
-        detail=exc.detail if isinstance(exc.detail,str) and exc.detail in SAFE_RULES and status in (400,403,409,422) else STATUS_MESSAGES.get(status,'Service temporarily unavailable. Try again later.' if status>=500 else 'Request failed.')
+        detail=exc.detail if isinstance(exc.detail,str) and exc.detail in SAFE_RULES and status in (400,403,409,413,422) else STATUS_MESSAGES.get(status,'Service temporarily unavailable. Try again later.' if status>=500 else 'Request failed.')
     body=ErrorResponse(code=f'HTTP_{status}',message=detail,request_id=getattr(request.state,'request_id',None)).model_dump()
     # Keep the detail field for existing clients; never return raw exception objects.
     return JSONResponse(status_code=status,content={**body,'detail':detail},headers=exc.headers)
@@ -111,7 +111,7 @@ async def validation_exception_handler(
     response = ErrorResponse(
         code="REQUEST_VALIDATION_ERROR",
         message="The request contains invalid data.",
-        details={"errors": [{"loc": e["loc"], "type": e["type"]} for e in exc.errors()]},
+        details={"errors": [{"loc": e["loc"][:1] if e["type"] == "extra_forbidden" else e["loc"], "type": e["type"]} for e in exc.errors()[:50]]},
         request_id=request_id,
     )
 

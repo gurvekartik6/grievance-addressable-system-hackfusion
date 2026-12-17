@@ -82,6 +82,14 @@ class Settings(BaseSettings):
     def validate_security(self):
         if self.live_channels and (self.isolated_demo_mode or self.simulated_channels or self.environment!="production"):
             raise ValueError("Live delivery requires production and cannot mix with simulation")
+        if self.external_intake_enabled and not self.live_channels:
+            raise ValueError("External intake requires live channels")
+        if (self.production_auto_assignment or self.production_auto_inspection) and self.environment!="production":
+            raise ValueError("Production automation flags require production")
+        if self.live_channels and self.live_recipient_allowlist and len(self.communication_binding_secret)<32:
+            raise ValueError("Live recipient bindings require an independent secret of at least 32 characters")
+        if self.n8n_callback_secret and len(self.n8n_callback_secret)<32:
+            raise ValueError("n8n callback secret must contain at least 32 characters")
         if self.isolated_demo_mode:
             from sqlalchemy.engine import make_url
             host = make_url(self.database_url).host if self.database_url else None

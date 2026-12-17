@@ -24,10 +24,11 @@ export default function ChannelConsent({token,lang,logout}:{token:string;lang:st
    if(action){const value=await request<Change>(token,'/workspace/channel-consent','POST',action);if(n!==generation.current)return;C(value)}
    const value=await request<Overview>(token,'/workspace/channel-consent');
    if(n===generation.current){D(value);C(old=>old?.challenge&&value.channels.some(row=>row.channel===old.channel&&row.state==='pending')?old:null)}
-  }catch(e){if(n===generation.current){D(null);if(e instanceof ApiError&&e.status===401)logout();E(errorMessage(e))}}
+  }catch(e){if(n===generation.current){D(null);C(null);if(e instanceof ApiError&&e.status===401)logout();E(errorMessage(e))}}
   finally{if(n===generation.current){pending.current=false;B(false)}}
  }
  useEffect(()=>{generation.current++;pending.current=false;D(null);C(null);void load();return()=>{generation.current++;pending.current=false}},[token]);
+ useEffect(()=>{if(!change?.challenge||!change.expires_at)return;const timer=setTimeout(()=>C(null),Math.max(0,new Date(change.expires_at).getTime()-Date.now()));return()=>clearTimeout(timer)},[change]);
  const stateIndex:Record<string,number>={not_enabled:5,pending:6,verified:7,revoked:8};
  return <section className="channel-consent-panel" aria-busy={busy}><h3>{t[0]}</h3><p>{t[11]}</p><button type="button" onClick={()=>void load()} disabled={busy}>{t[1]}</button><Feedback busy={busy} message={error} error lang={lang}/>{data&&!data.live_enabled&&<p>{t[10]}</p>}{data?.channels.map(row=><article key={row.channel} className="channel-consent-row"><strong>{row.channel==='email'?'Email':row.channel==='sms'?'SMS':'WhatsApp'}</strong><span role="status">{row.available?t[stateIndex[row.state]??5]:t[4]}</span><div><button type="button" disabled={busy||!row.available||row.state==='verified'||row.state==='pending'} onClick={()=>void load({channel:row.channel,enabled:true})}>{t[2]}</button><button type="button" disabled={busy||!['verified','pending'].includes(row.state)} onClick={()=>void load({channel:row.channel,enabled:false})}>{t[3]}</button></div></article>)}{change?.challenge&&<div role="status"><p>{t[9]} {change.service_number&&<strong dir="ltr">{change.service_number}</strong>}</p><code className="break-text">{change.challenge}</code></div>}</section>
 }

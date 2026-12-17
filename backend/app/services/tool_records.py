@@ -22,7 +22,7 @@ async def record_tool(db, *, grievance_id, event_id, tool, policy_id=None, confi
     now=datetime.now(timezone.utc)
     started_at=started_at or now
     db.add(AgentRun(id=run_id,workflow_execution_id=workflow_id,agent_name=tool,agent_version='1',
-        model_provider='local',model_name='deterministic-policy',status='completed',
+        model_provider='local',model_name='deterministic-policy',status='completed',confidence=confidence,
         input_summary={},output_summary={'outcome':'completed'},started_at=started_at,completed_at=now))
     await db.flush()
     db.add_all([AgentToolCall(agent_run_id=run_id,tool_name=tool,tool_version='1',status='completed',

@@ -3,7 +3,7 @@ import {useEffect,useRef,useState} from 'react';
 import {request,ApiError,errorMessage} from '../lib/api';
 import {Feedback} from './feedback';
 type Channel='email'|'sms'|'whatsapp';
-type Row={channel:Channel;available:boolean;draft:{version:number;status:string;draft_fields:Record<string,unknown>}|null};
+type Row={channel:Channel;available:boolean;draft:{version:number;status:string;category_name?:string|null;draft_fields:Record<string,unknown>}|null};
 type Session={channel:Channel;prefix:string;destination:string;expires_at:string};
 const labels={
  en:['External grievance conversation','Refresh','Start secure session','Unavailable','Draft version','Review your draft in the portal before confirmation. Send each command prefixed by the temporary session text. Do not share the session text.','Session destination','Expires','Use START, DESC description, LOC locality, CAT category name or code, CONFIRM reviewed version, STATUS, RESET.'],
@@ -19,10 +19,11 @@ export default function ExternalIntake({token,lang,logout}:{token:string;lang:st
  async function load(channel?:Channel){
   if(pending.current)return;pending.current=true;const n=++generation.current;B(true);E('');
   try{if(channel){const s=await request<Session>(token,'/citizen/external-intake/session','POST',{channel});if(n===generation.current)S(s)}
-    const value=await request<Row[]>(token,'/citizen/external-intake');if(n===generation.current)R(value)
-  }catch(e){if(n===generation.current){if(e instanceof ApiError&&e.status===401)logout();E(errorMessage(e))}}
+    const value=await request<Row[]>(token,'/citizen/external-intake');if(n===generation.current){R(value);S(old=>old&&value.some(row=>row.channel===old.channel&&row.available)?old:null)}
+  }catch(e){if(n===generation.current){R([]);S(null);if(e instanceof ApiError&&e.status===401)logout();E(errorMessage(e))}}
   finally{if(n===generation.current){pending.current=false;B(false)}}
  }
  useEffect(()=>{generation.current++;pending.current=false;R([]);S(null);void load();return()=>{generation.current++;pending.current=false}},[token]);
- return <section className="channel-consent-panel" aria-busy={busy}><h3>{t[0]}</h3><p>{t[5]}</p><button type="button" disabled={busy} onClick={()=>void load()}>{t[1]}</button><Feedback busy={busy} message={error} error lang={lang}/>{rows.map(r=><article className="channel-consent-row" key={r.channel}><strong>{r.channel==='email'?'Email':r.channel==='sms'?'SMS':'WhatsApp'}</strong><button type="button" disabled={busy||!r.available} onClick={()=>void load(r.channel)}>{r.available?t[2]:t[3]}</button>{r.draft&&<details><summary>{t[4]} {r.draft.version}</summary><dl>{Object.entries(r.draft.draft_fields).map(([k,v])=><div key={k}><dt>{k.replaceAll('_',' ')}</dt><dd>{String(v??'—')}</dd></div>)}</dl></details>}</article>)}{session&&<div role="status"><p>{t[6]}: <strong dir="ltr">{session.destination}</strong></p><p>{t[7]}: {new Date(session.expires_at).toLocaleString(lang)}</p><code className="break-text">{session.prefix}</code><p>{t[8]}</p></div>}</section>
+ useEffect(()=>{if(!session)return;const delay=Math.max(0,new Date(session.expires_at).getTime()-Date.now());const timer=setTimeout(()=>S(null),delay);return()=>clearTimeout(timer)},[session]);
+ return <section className="channel-consent-panel" aria-busy={busy}><h3>{t[0]}</h3><p>{t[5]}</p><button type="button" disabled={busy} onClick={()=>void load()}>{t[1]}</button><Feedback busy={busy} message={error} error lang={lang}/>{rows.map(r=><article className="channel-consent-row" key={r.channel}><strong>{r.channel==='email'?'Email':r.channel==='sms'?'SMS':'WhatsApp'}</strong><button type="button" disabled={busy||!r.available} onClick={()=>void load(r.channel)}>{r.available?t[2]:t[3]}</button>{r.draft&&<details><summary>{t[4]} {r.draft.version}</summary><dl>{Object.entries(r.draft.draft_fields).map(([k,v])=><div key={k}><dt>{k.replaceAll('_',' ')}</dt><dd>{k==='category_candidate'?(r.draft?.category_name||'—'):String(v??'—')}</dd></div>)}</dl></details>}</article>)}{session&&<div role="status"><p>{t[6]}: <strong dir="ltr">{session.destination}</strong></p><p>{t[7]}: {new Date(session.expires_at).toLocaleString(lang)}</p><code className="break-text">{session.prefix}</code><p>{t[8]}</p></div>}</section>
 }

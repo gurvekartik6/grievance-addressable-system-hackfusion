@@ -86,7 +86,8 @@ The seed creates 21 scoped identities per department plus four global isolated i
 - Protected and uncertain grievances retain independent review and department-scoped access.
 - Routine autonomous fulfillment is restricted to authorized isolated synthetic cases with validated mock receipts. It does not represent real civic work.
 - Historical evidence, sentiment and predicted SLA warnings are advisory.
-- n8n, Resend and WhatsApp delivery code requires configured authorized providers. Simulation is explicitly distinguished from external delivery.
+- Resend, WhatsApp, Twilio SMS and n8n have opt-in live dispatch adapters and signed callbacks. External structured intake uses verified consent and expiring account-bound capabilities. Simulation is explicitly distinguished from external delivery; real provider provisioning is not claimed.
+- Production officer assignment and inspection dispatch are opt-in and require current approval, active real departments and eligible staff. A workflow callback never establishes actual civic completion.
 - Review, execution, resolution, dispute and audit records remain persistent.
 
 See [live communication configuration](docs/LIVE_COMMUNICATION.md) and [release operations](docs/08_release_runbook.md). Older milestone reports in `docs/` are historical records, not current installation instructions.
@@ -101,4 +102,4 @@ The predictive worker uses verified historical duration, elapsed case and stage 
 
 The full six-job GitHub Actions workflow remains available for manual dispatch and pull requests. Ordinary development pushes do not trigger it. All checks must pass on the intended release commit before the project is treated as verified.
 
-Current limitations include pending full end-to-end acceptance, live provider verification, reproducible frontend dependency locking and complete security audits. Never run acceptance tests or seed mock identities on production.
+M42 stabilization fixes are documented in [M42 stabilization](docs/M42_STABILIZATION.md). Full acceptance, live provider verification, reproducible frontend dependency locking and installed dependency vulnerability checks are still pending. Never run acceptance tests or seed mock identities on production.

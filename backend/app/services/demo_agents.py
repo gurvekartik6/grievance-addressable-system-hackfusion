@@ -108,7 +108,7 @@ async def auto_assign(db,event):
     from backend.app.services.governance import context
     g,c,d=await context(db,event.aggregate_id)
     if g.source_grievance_id is not None or g.status!='assignment_pending' or protected(g,c) or g.priority not in ('low','normal','medium'):return
-    if event.event_type=='review.decision_recorded' and (event.payload or {}).get('version')!=g.version:return
+    if event.event_type in ('review.decision_recorded','execution.assignment_unavailable') and (event.payload or {}).get('version')!=g.version:return
     master=(c.policy_metadata or {}).get('record')
     signal=policy_signal(g.description,c,master)
     if signal.get('protected') or signal.get('urgent') is not False:return

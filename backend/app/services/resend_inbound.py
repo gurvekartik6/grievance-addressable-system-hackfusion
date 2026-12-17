@@ -28,6 +28,10 @@ async def prepare(event):
     try:
         result=await asyncio.to_thread(fetch,str(data.get('email_id','')))
     except (ValueError,TypeError):return
+    except OSError:
+        # Retry a signed webhook on provider network errors; do not record an empty processed event.
+        from fastapi import HTTPException
+        raise HTTPException(503,'Receiving provider temporarily unavailable') from None
     if normalized('email',parseaddr(str(result.get('from','')))[1])!=sender:return
     fetched_recipients=result.get('to')
     if not isinstance(fetched_recipients,list) or settings.resend_receiving_address.lower() not in [str(x).lower() for x in fetched_recipients]:return

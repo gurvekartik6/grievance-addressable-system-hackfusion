@@ -76,7 +76,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: npm install
+      - name: Install dependencies from committed lockfile when available
+        run: if test -f package-lock.json; then npm ci; else npm install; fi
       - run: node --experimental-strip-types --test tests/i18n.test.cjs tests/pkce.test.cjs tests/api.test.cjs
       - run: npx tsc --noEmit
       - run: npm run audit:i18n -- --strict
@@ -97,6 +98,13 @@ jobs:
           fi
           node tests/browser.cjs
       - run: npm audit --omit=dev --audit-level=high --json
+      - name: Retain resolved dependency lockfile for review
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-resolved-lockfile
+          path: frontend/package-lock.json
+          if-no-files-found: warn
   dependency-security:
     runs-on: ubuntu-24.04
     timeout-minutes: 25

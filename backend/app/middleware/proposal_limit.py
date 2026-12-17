@@ -1,12 +1,24 @@
-"""Reject oversized resolution proposals before JSON parsing."""
+"""Bound request bodies before JSON parsing and retain the stricter photo proposal limit."""
 from starlette.responses import JSONResponse
 
 class ProposalLimitMiddleware:
     def __init__(self,app):
         self.app=app
     async def __call__(self,scope,receive,send):
-        if scope['type']!='http' or scope.get('method')!='POST' or not scope.get('path','').endswith('/resolution/propose'):
+        if scope['type']!='http' or scope.get('method') not in ('POST','PUT','PATCH','DELETE'):
             return await self.app(scope,receive,send)
+        path=scope.get('path','')
+        photo=path.endswith('/resolution/propose')
+        webhook='/webhooks/' in path
+        limit=600000 if photo else 131072 if webhook else 1048576
+        async def reject():
+            message='Resolution evidence exceeds the upload limit.' if photo else 'Request exceeds the upload limit.'
+            await JSONResponse({'code':'REQUEST_TOO_LARGE','message':message,'request_id':scope.get('state',{}).get('request_id'),'details':{}},status_code=413)(scope,receive,send)
+        headers=dict(scope.get('headers',[]))
+        try:
+            if int(headers.get(b'content-length',b'0'))>limit:return await reject()
+        except ValueError:
+            pass
         chunks=[]
         size=0
         while True:
@@ -14,9 +26,8 @@ class ProposalLimitMiddleware:
             if message['type']=='http.disconnect':return
             chunk=message.get('body',b'')
             size+=len(chunk)
-            if size>600000:
-                return await JSONResponse({'code':'REQUEST_TOO_LARGE','message':'Resolution evidence exceeds the upload limit.','request_id':scope.get('state',{}).get('request_id'),'details':{}},status_code=413)(scope,receive,send)
-            chunks.append(chunk)
+            if size>limit:return await reject()
+            if chunk:chunks.append(chunk)
             if not message.get('more_body',False):break
         delivered=False
         async def replay():

@@ -41,6 +41,10 @@ async def dispatch(db,event):
     assignment=await acknowledged_assignment(db,g.id,d)
     if str(assignment.id)!=(event.payload or {}).get('assignment_id'):
         return
+    from backend.app.services.live_communication import staff_delivery_allowed
+    assignee=await db.get(User,assignment.assignee_user_id)
+    if not assignee or not assignee.is_active or assignee.is_service_account:return
+    if not await staff_delivery_allowed(db,assignee.id,g,c,'execution.officer_designated'):return
     if await db.scalar(select(WorkOrder.id).where(WorkOrder.grievance_id==g.id,cycle_order_filter(assignment)).limit(1)):
         return
     if await db.scalar(select(GrievanceDepartment.id).where(GrievanceDepartment.grievance_id==g.id,
