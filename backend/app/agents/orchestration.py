@@ -77,7 +77,7 @@ async def preview_case(db, actor, case_id, datasets):
     from backend.app.agents.active_history import history_rows
     rows = [] if protected or not c.source_category_id else await history_rows(db,c.source_category_id)
     refs = [] if protected else retrieve(g.description,rows,c.source_category_id)
-    saved=await db.scalar(select(WorkflowExecution).where(WorkflowExecution.subject_id==g.id,WorkflowExecution.subject_type=='grievance',WorkflowExecution.workflow_type=='intake_advisory').order_by(WorkflowExecution.created_at.desc()).limit(1))
+    saved=await db.scalar(current_intake_query(g).order_by(WorkflowExecution.created_at.desc(),WorkflowExecution.id.desc()).limit(1))
     steps=[] if saved is None or protected else (await db.scalars(select(WorkflowStep).where(WorkflowStep.workflow_execution_id==saved.id).order_by(WorkflowStep.started_at,WorkflowStep.id).limit(50))).all()
     execution=workflow_metadata(saved,steps) if not protected else None
     tools=[]
@@ -144,3 +144,17 @@ def fuse_refs(semantic, lexical, source_id, limit=5):
                 raise ValueError('Conflicting evidence hashes')
             entry['fusion_score'] += 1 / (60 + rank)
     return sorted(merged.values(), key=lambda r:(-r['fusion_score'],r['source_reference']))[:limit]
+
+
+def current_intake_query(g):
+    """Historical decisions remain retained but are not current after a routing correction."""
+    query=select(WorkflowExecution).where(WorkflowExecution.subject_id==g.id,WorkflowExecution.subject_type=='grievance',WorkflowExecution.workflow_type=='intake_advisory')
+    extra=g.extra_data if isinstance(g.extra_data,dict) else {}
+    if extra.get('jurisdiction_transferred'):
+        try:
+            stamp=datetime.fromisoformat(extra['jurisdiction_transfer_at'])
+            if stamp.tzinfo is None:raise ValueError()
+        except (KeyError,ValueError,TypeError):
+            return query.where(False)
+        query=query.where(WorkflowExecution.created_at>=stamp)
+    return query

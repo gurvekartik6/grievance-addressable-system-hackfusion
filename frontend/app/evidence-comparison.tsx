@@ -4,7 +4,7 @@ import {tr} from '../lib/i18n';
 import {request,errorMessage} from '../lib/api';
 export type PhotoInput={before_photo?:string;after_photo?:string};
 export type Observation={order_id:string;observation:string;before_observation?:string;after_observation?:string;photo_pair?:{before_id:string;after_id:string}};
-async function compress(file:File):Promise<string>{
+export async function compress(file:File):Promise<string>{
  if(!['image/jpeg','image/png'].includes(file.type)||file.size>8*1024*1024)throw new Error('Invalid image');
  const image=await createImageBitmap(file);
  try{

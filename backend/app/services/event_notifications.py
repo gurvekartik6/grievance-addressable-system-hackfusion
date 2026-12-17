@@ -23,12 +23,21 @@ async def notify(db,event):
         if not protected_case and (settings.isolated_demo_mode or settings.simulated_channels):
             for channel in ('email','whatsapp','sms'):
                 await enqueue_simulated(db,event,channel,citizen_id=g.citizen_id)
+    from backend.app.services.community_incidents import notify_subscribers
+    try:
+        async with db.begin_nested():
+            await notify_subscribers(db,event)
+            await db.flush()
+    except Exception:
+        # Optional public updates must not prevent the owner's case notification.
+        from backend.app.core.logging import get_logger
+        get_logger(__name__).warning('Community update unavailable')
     if not g or not c or not c.responsible_department_id: return
     from backend.app.models.registry import User, UserRole, RolePermission, Permission
     from backend.app.core.auth import Principal
     d=c.responsible_department_id
     if settings.live_channels:await enqueue_n8n(db,event,g,c)
-    if event.event_type in ('review.requested','lifecycle.resolution_proposed','lifecycle.disputed','lifecycle.reopened','lifecycle.clarification_answered','enrichment.manual_triage'):
+    if event.event_type in ('jurisdiction.transferred','review.requested','lifecycle.resolution_proposed','lifecycle.disputed','lifecycle.reopened','lifecycle.clarification_answered','enrichment.manual_triage'):
         capabilities={'review:decide'}
     elif event.event_type in ('review.decision_recorded','execution.officer_designated','execution.officer_reassigned','execution.dependency_escalated','execution.support_confirmed','execution.support_requested','execution.support_cancelled'):
         capabilities={'execution:write'}

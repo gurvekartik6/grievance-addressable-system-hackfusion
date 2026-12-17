@@ -92,3 +92,18 @@ html[data-service-theme=dark] .devops-status.good{color:#8fdfb8}html[data-servic
 html[data-low-data=true] :is(.civic-service,.civic-workspace) *{animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}
 html[data-low-data=true] :is(.civic-illustration,.hero-illustration,.public-illustration){display:none}
 @media(max-width:480px){.pwa-notice,.pwa-draft-notice{padding:.65rem;gap:.4rem}.pwa-notice>*{max-width:100%}.pwa-draft-notice button{width:100%}.pwa-guide-link{text-align:start}}
+
+/* Citizen assistance and accountable routing: compact, responsive forms. */
+.civic-access-panel{display:grid;gap:.75rem;min-width:0;max-width:100%;overflow-wrap:anywhere}
+.civic-access-panel h3,.civic-access-panel p{margin:0}
+.civic-access-panel form,.civic-access-panel fieldset{display:grid;gap:.65rem;min-width:0}
+.civic-access-panel .civic-access-row{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center}
+.civic-access-panel .civic-access-row>*{min-width:0;max-width:100%}
+.civic-access-panel article{border:1px solid var(--service-line);border-radius:10px;padding:.85rem;display:grid;gap:.55rem;min-width:0}
+.civic-access-panel img{display:block;max-width:100%;max-height:300px;object-fit:contain;border-radius:8px}
+.civic-access-panel code{font-size:1rem;overflow-wrap:anywhere;user-select:all}
+.civic-access-panel button{max-width:100%;white-space:normal}
+.civic-access-panel .civic-access-coords{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.65rem}
+.civic-access-panel .civic-access-check{display:flex;align-items:flex-start;gap:.5rem}
+.civic-access-panel .civic-access-check input{width:1rem;flex:none;margin:.25rem 0 0}
+@media(max-width:480px){.civic-access-panel .civic-access-coords{grid-template-columns:minmax(0,1fr)}.civic-access-panel article{padding:.65rem}.civic-access-panel .civic-access-row>button{flex:1 1 100%}}

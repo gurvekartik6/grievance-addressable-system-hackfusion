@@ -39,4 +39,4 @@ async def take_quota(subject,scope,limit,window_seconds=60):
 
 async def cleanup_quotas(db):
     async with db.begin():
-        await db.execute(delete(IdempotencyRecord).where(or_(IdempotencyRecord.scope.like('rate_limit:%'),IdempotencyRecord.scope.like('communication:inbound:%'),IdempotencyRecord.scope.like('communication:turn:%'),IdempotencyRecord.scope=='communication:provider_status'),IdempotencyRecord.expires_at<datetime.now(timezone.utc)))
+        await db.execute(delete(IdempotencyRecord).where(or_(IdempotencyRecord.scope.like('rate_limit:%'),IdempotencyRecord.scope.like('communication:inbound:%'),IdempotencyRecord.scope.like('communication:turn:%'),IdempotencyRecord.scope=='communication:provider_status',IdempotencyRecord.scope=='civic:assisted_consent'),IdempotencyRecord.expires_at<datetime.now(timezone.utc)))

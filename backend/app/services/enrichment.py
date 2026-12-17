@@ -147,7 +147,7 @@ async def enrich(db,event):
     db.add(AIActionLog(agent_run_id=agent_id,workflow_execution_id=workflow.id,actor_type='AI_SYSTEM',action_name='intake_advisory',subject_type='grievance',subject_id=g.id,policy_version_id=p.id,policy_outcome='human_review_required',sanitized_summary='Local advisory workflow; no autonomous closure authorized.',outcome=workflow.status))
     from backend.app.services.routine_resolution import try_resolve
     resolution=None
-    if not protected_case and workflow.status=='completed':
+    if not protected_case and workflow.status=='completed' and not (g.extra_data or {}).get('jurisdiction_transferred'):
         try:
             async with db.begin_nested():
                 resolution=await try_resolve(db,g,c,d,p,result,workflow.id,agent_id)

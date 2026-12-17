@@ -61,3 +61,9 @@ router.include_router(communication.router,tags=['Isolated communication'])
 
 from backend.app.api.v1.endpoints import devops
 router.include_router(devops.router,tags=['DevOps'])
+
+from backend.app.api.v1.endpoints import civic_access
+router.include_router(civic_access.router,tags=['Civic access'])
+
+from backend.app.api.v1.endpoints import community
+router.include_router(community.router,tags=['Community incidents'])

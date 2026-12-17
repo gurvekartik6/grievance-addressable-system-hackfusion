@@ -69,7 +69,8 @@ async def citizen_progress(gid:UUID,response:Response,actor=Depends(principal),d
     g,c=row
     response.headers['Cache-Control']='no-store'
     protected=bool(g.is_sensitive or g.identity_hidden or c.sensitive or c.identity_hiding or protected_description(g.description))
-    saved=await db.scalar(select(WorkflowExecution).where(WorkflowExecution.subject_type=='grievance',WorkflowExecution.subject_id==gid,WorkflowExecution.workflow_type=='intake_advisory').order_by(WorkflowExecution.created_at.desc()).limit(1))
+    from backend.app.agents.orchestration import current_intake_query
+    saved=await db.scalar(current_intake_query(g).order_by(WorkflowExecution.created_at.desc(),WorkflowExecution.id.desc()).limit(1))
     steps=[] if not saved or protected else (await db.scalars(select(WorkflowStep).where(WorkflowStep.workflow_execution_id==saved.id).order_by(WorkflowStep.started_at,WorkflowStep.id).limit(50))).all()
     return {'reference':g.public_reference,'status':g.status,'version':g.version,'protected':protected,'sla':risk(g.due_at,datetime.now(timezone.utc)),'decision_receipt':decision_receipt(saved,protected),'workflow_execution':None if protected else workflow_metadata(saved,steps)}
 @router.get('/officer/grievances/{gid}/action-plan')

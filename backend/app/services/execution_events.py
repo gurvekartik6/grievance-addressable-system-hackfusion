@@ -70,6 +70,7 @@ HANDLERS = {
     'execution.order_created': order_progress,
     'execution.order_updated': order_progress,
     'grievance.submitted': enrich_and_notify,
+    'jurisdiction.transferred': enrich_and_notify,
     'review.decision_recorded': approved_dispatch,
     'communication.simulate': simulate_delivery,
     'execution.assignment_acknowledged': acknowledged_dispatch,

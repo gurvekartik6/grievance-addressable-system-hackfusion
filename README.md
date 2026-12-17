@@ -113,3 +113,6 @@ The default Docker image, Render and acceptance CI enforce the committed Linux x
 
 ## Offline-first citizen portal
 Installable PWA, offline public guidance in five languages, low data mode and in-memory citizen conversation preparation during connection loss. Private API calls and authentication remain network-only. Reconnection requires explicit online save/review and confirmation. See [PWA privacy and acceptance](docs/M42_3_PWA.md).
+
+## Citizen access and jurisdiction
+Consent-based assisted draft preparation, private site evidence, reviewer-approved community incident subscriptions and two-person pre-assignment jurisdiction correction. See [Civic access and routing](docs/M42_4_CIVIC_ACCESS.md) for safeguards and acceptance requirements.

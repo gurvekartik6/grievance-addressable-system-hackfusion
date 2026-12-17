@@ -1,0 +1,138 @@
+"""Explicitly approved public summaries; no personal or case identifiers leave this service."""
+from uuid import UUID,uuid4,uuid5,NAMESPACE_URL
+from datetime import timedelta
+from sqlalchemy import select,func
+from sqlalchemy.dialects.postgresql import insert
+from backend.app.models.registry import (Grievance,GrievanceCategory,GrievanceRelation,Department,IdempotencyRecord,Notification,User,Citizen)
+from backend.app.services.incident_coordination import eligible,compatible,OPEN_STATES,MAX_MEMBERS
+from backend.app.services.worker_isolation import case_filter,staff_filter
+from backend.app.services.governance import context
+from backend.app.services.civic_access import citizen,reviewer,audit,serialize,now,fail,active_citizen
+from backend.app.core.rate_limits import take_quota
+from hashlib import sha256
+from backend.app.agents.locality_catalog import locality_key,match_locality
+from backend.app.agents.active_history import history_rows
+
+PUBLIC='civic:community_incident'
+SUB='civic:community_subscription:'
+MAX_SUBSCRIBERS=200
+
+async def group(db,root,c):
+    if not eligible(root,c) or root.status not in OPEN_STATES or not root.citizen_id:return False
+    rows=(await db.scalars(select(Grievance).join(GrievanceRelation,GrievanceRelation.source_grievance_id==Grievance.id).where(
+        case_filter(),GrievanceRelation.target_grievance_id==root.id,GrievanceRelation.relation_type=='related_incident',
+        GrievanceRelation.confirmation_status=='confirmed',Grievance.category_id==root.category_id).limit(MAX_MEMBERS))).all()
+    # At least three different citizen records; multiple complaints by one person are insufficient.
+    ids={root.citizen_id,*[g.citizen_id for g in rows if g.citizen_id and compatible(g,root,c)]}
+    if len(ids)<3:return False
+    users=(await db.scalars(select(Citizen.user_id).join(User,User.id==Citizen.user_id).where(Citizen.id.in_(ids),User.is_active.is_(True),User.is_service_account.is_(False),staff_filter(User.id)))).all()
+    return len(set(users))>=3
+
+async def projection(db,row):
+    if row.status!='published' or not row.resource_id or not row.expires_at or row.expires_at<=now():return None
+    root=await db.scalar(select(Grievance).where(Grievance.id==row.resource_id,case_filter()))
+    if not root:return None
+    c=await db.get(GrievanceCategory,root.category_id)
+    if not c or not await group(db,root,c):return None
+    d=await db.get(Department,c.responsible_department_id)
+    if not d or not d.is_active:return None
+    snapshot=row.response_snapshot
+    if not isinstance(snapshot,dict) or snapshot.get('category_id')!=str(c.id) or snapshot.get('department_id')!=str(d.id):return None
+    # Category and department directory names only. Never expose raw locality, coordinates,
+    # complaint text, member counts, reference numbers or root IDs.
+    area=snapshot.get('area') if snapshot.get('locality_digest')==sha256(locality_key(root.locality_code).encode()).hexdigest() else None
+    return {'id':str(row.id),'category':c.name,'department':d.name,'area':area if isinstance(area,str) and len(area)<=100 else None,'status':'active','published_at':row.updated_at}
+
+async def publish(db,gid,actor,enabled):
+    await take_quota(str(actor.user_id),'community_publish',8)
+    async with db.begin():
+        g,c,d=await context(db,gid);reviewer(actor,d)
+        row=await db.scalar(select(IdempotencyRecord).where(IdempotencyRecord.scope==PUBLIC,IdempotencyRecord.idempotency_key==str(gid)).with_for_update())
+        if not enabled:
+            if row and row.status=='published':
+                row.status='withdrawn';audit(db,actor,'community.withdrawn','grievance',gid)
+                subs=(await db.scalars(select(IdempotencyRecord).where(IdempotencyRecord.scope==SUB+str(row.id),IdempotencyRecord.status=='subscribed').limit(MAX_SUBSCRIBERS))).all()
+                for sub in subs:
+                    if sub.resource_id and await active_citizen(db,sub.resource_id):
+                        db.add(Notification(recipient_user_id=sub.resource_id,channel='in_app',template_key='community.incident_unavailable',status='pending',payload={}))
+            return {'status':'withdrawn'}
+        if not await group(db,g,c):fail(409,'Three distinct confirmed citizens are required for publication')
+        dep=await db.get(Department,d)
+        if not dep or not dep.is_active:fail(409,'Department unavailable')
+        # Refresh a publication only by an explicit reviewer action.
+        snapshot={'category_id':str(c.id),'department_id':str(d),'locality_digest':sha256(locality_key(g.locality_code).encode()).hexdigest()}
+        # Only a broad taluka from an exact dataset match may be displayed, not raw reported locality.
+        if c.source_category_id:
+            match=match_locality(g.locality_code,await history_rows(db,c.source_category_id))
+            area=match.get('taluka')
+            if match.get('status')=='exact_dataset_match' and isinstance(area,str) and 0<len(area)<=100:snapshot['area']=area
+        if row:
+            row.status='published';row.response_snapshot=snapshot;row.expires_at=now()+timedelta(days=7)
+        else:
+            row=IdempotencyRecord(id=uuid4(),scope=PUBLIC,idempotency_key=str(gid),request_hash=sha256(str(gid).encode()).hexdigest(),resource_type='grievance',resource_id=gid,status='published',response_snapshot=snapshot,expires_at=now()+timedelta(days=7));db.add(row)
+        audit(db,actor,'community.published','grievance',gid,after={'public_id':str(row.id)})
+        return {'status':'published','id':str(row.id)}
+
+async def listing(db,actor,offset):
+    citizen(actor)
+    rows=(await db.scalars(select(IdempotencyRecord).where(IdempotencyRecord.scope==PUBLIC,IdempotencyRecord.status=='published',IdempotencyRecord.expires_at>now()).order_by(IdempotencyRecord.created_at.desc(),IdempotencyRecord.id).offset(offset).limit(30))).all()
+    result=[]
+    for row in rows:
+        view=await projection(db,row)
+        if not view:continue
+        sub=await db.scalar(select(IdempotencyRecord).where(IdempotencyRecord.scope==SUB+str(row.id),IdempotencyRecord.idempotency_key==str(actor.user_id)))
+        view['subscribed']=bool(sub and sub.status=='subscribed')
+        view['affected']=bool(sub and sub.status=='subscribed' and isinstance(sub.response_snapshot,dict) and sub.response_snapshot.get('affected') is True)
+        result.append(view)
+    # Users can unsubscribe even when a public summary is no longer visible.
+    subs=(await db.scalars(select(IdempotencyRecord).where(IdempotencyRecord.scope.like(SUB+'%'),IdempotencyRecord.resource_id==actor.user_id,IdempotencyRecord.status=='subscribed').limit(30))).all()
+    return {'incidents':result,'has_more':len(rows)==30,'subscriptions':[{'id':x.scope.removeprefix(SUB)} for x in subs]}
+
+async def subscribe(db,pid,actor,enabled,affected):
+    citizen(actor);await take_quota(str(actor.user_id),'community_subscription',15)
+    async with db.begin():
+        await serialize(db,'community-subscriber:'+str(actor.user_id))
+        row=await db.scalar(select(IdempotencyRecord).where(IdempotencyRecord.scope==PUBLIC,IdempotencyRecord.id==pid).with_for_update())
+        scope=SUB+str(pid)
+        sub=await db.scalar(select(IdempotencyRecord).where(IdempotencyRecord.scope==scope,IdempotencyRecord.idempotency_key==str(actor.user_id)).with_for_update())
+        if not enabled:
+            if sub:sub.status='unsubscribed';sub.response_snapshot={}
+            return {'status':'unsubscribed'}
+        if not row or not await projection(db,row):fail(404)
+        if not sub or sub.status!='subscribed':
+            count=await db.scalar(select(func.count()).select_from(IdempotencyRecord).where(IdempotencyRecord.scope==scope,IdempotencyRecord.status=='subscribed'))
+            own=await db.scalar(select(func.count()).select_from(IdempotencyRecord).where(IdempotencyRecord.scope.like(SUB+'%'),IdempotencyRecord.resource_id==actor.user_id,IdempotencyRecord.status=='subscribed'))
+            if count>=MAX_SUBSCRIBERS or own>=30:fail(409,'Subscription limit reached')
+        if sub:sub.status='subscribed';sub.response_snapshot={'affected':affected}
+        else:db.add(IdempotencyRecord(scope=scope,idempotency_key=str(actor.user_id),resource_type='user',resource_id=actor.user_id,request_hash=sha256(str(pid).encode()).hexdigest(),status='subscribed',response_snapshot={'affected':affected}))
+        return {'status':'subscribed'}
+
+async def notify_subscribers(db,event):
+    # Only real recorded events, no external deliveries. Recheck eligibility before fan-out.
+    if event.event_type not in ('execution.order_created','execution.order_updated','execution.started','lifecycle.resolved','lifecycle.closed','lifecycle.reopened','jurisdiction.transferred'):return
+    row=await db.scalar(select(IdempotencyRecord).where(IdempotencyRecord.scope==PUBLIC,IdempotencyRecord.resource_id==event.aggregate_id,IdempotencyRecord.status=='published').with_for_update())
+    if not row:return
+    visible=await projection(db,row)
+    # Withdraw automatically if the group is no longer eligible. Generic notification
+    # contains no category, grievance status, identifier or explanation of protection changes.
+    if not visible:row.status='withdrawn'
+    scope=SUB+str(row.id)
+    subscribers=(await db.scalars(select(IdempotencyRecord).where(IdempotencyRecord.scope==scope,IdempotencyRecord.status=='subscribed',IdempotencyRecord.created_at<=event.created_at).limit(MAX_SUBSCRIBERS))).all()
+    for sub in subscribers:
+        if not sub.resource_id or not await active_citizen(db,sub.resource_id):continue
+        nid=uuid5(NAMESPACE_URL,f'community:{event.id}:{sub.resource_id}')
+        await db.execute(insert(Notification).values(id=nid,recipient_user_id=sub.resource_id,channel='in_app',template_key='community.incident_updated' if visible else 'community.incident_unavailable',status='pending',payload={}).on_conflict_do_nothing(index_elements=['id']))
+
+async def publication_status(db,gid,actor):
+    async with db.begin():
+        g,c,d=await context(db,gid);reviewer(actor,d)
+        if not eligible(g,c):
+            return {'status':'unavailable','eligible':False,'subscribers':0,'affected':0}
+        allowed=await group(db,g,c)
+        row=await db.scalar(select(IdempotencyRecord).where(IdempotencyRecord.scope==PUBLIC,IdempotencyRecord.resource_id==gid))
+        if not row:return {'status':'not_published','eligible':allowed,'subscribers':0,'affected':0}
+        visible=await projection(db,row)
+        query=select(func.count()).select_from(IdempotencyRecord).where(IdempotencyRecord.scope==SUB+str(row.id),IdempotencyRecord.status=='subscribed')
+        total=await db.scalar(query)
+        affected=await db.scalar(query.where(IdempotencyRecord.response_snapshot['affected'].astext=='true'))
+        return {'status':'published' if visible else 'withdrawn' if row.status=='withdrawn' else 'unavailable','eligible':allowed,'subscribers':int(total or 0),'affected':int(affected or 0)}
