@@ -8,7 +8,7 @@ from urllib.request import Request,build_opener,HTTPRedirectHandler
 from backend.app.core.config import settings
 
 WORKFLOWS={'foundation':'foundation.yml','dependency_lock':'dependency-lock.yml','security':'security-scan.yml'}
-JOB_NAMES={'verify','postgres','frontend','dependency-security','isolated-acceptance','release-gate','resolve','commit-locks','python-dependencies','npm-dependencies','container-scan'}
+JOB_NAMES={'verify','postgres','frontend','dependency-security','isolated-acceptance','release-gate','resolve','resolve-frontend','resolve-production','resolve-development','resolve-semantic','commit-locks','python-dependencies','npm-dependencies','container-scan'}
 STATES={'queued','in_progress','completed','waiting','requested','pending'}
 RESULTS={'success','failure','cancelled','skipped','timed_out','neutral','action_required','stale','startup_failure'}
 _cache=None
