@@ -91,6 +91,12 @@ The seed creates 21 scoped identities per department plus four global isolated i
 
 See [live communication configuration](docs/LIVE_COMMUNICATION.md) and [release operations](docs/08_release_runbook.md). Older milestone reports in `docs/` are historical records, not current installation instructions.
 
+## Incident coordination and predictive SLA
+
+Independent reviewers can confirm or reject suggested relationships between currently eligible cases. Confirmed members retain their own tracking, permissions, work orders and resolution decisions. The worker may prefer an eligible officer already assigned to the lead case after independent approval. Lead-case work events produce replay-safe in-app progress notices to confirmed members, without copying evidence or closing their complaints. This is coordination, not automatic shared fulfillment.
+
+The predictive worker uses verified historical duration, elapsed case and stage time, scoped department capacity, blocked work orders and recurrence counts. Its estimates are uncalibrated advisories; deadlines, approvals and officer authority are unchanged. Supervisor and reviewer views show recommended interventions.
+
 ## Release checks
 
 The full six-job GitHub Actions workflow remains available for manual dispatch and pull requests. Ordinary development pushes do not trigger it. All checks must pass on the intended release commit before the project is treated as verified.

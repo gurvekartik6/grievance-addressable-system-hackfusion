@@ -20,6 +20,7 @@ PROGRESS_EVENTS={'execution.order_created':'incident.work_planned',
                  'execution.order_updated':'incident.work_progress'}
 
 def eligible(g,c):
+    if not g or not c:return False
     record=c.policy_metadata if isinstance(c.policy_metadata,dict) else {}
     master=record.get('record')
     return bool(g and g.source_grievance_id is None and g.locality_code and
@@ -35,7 +36,7 @@ def compatible(a,b,c):
         and abs(a.submitted_at-b.submitted_at)<=timedelta(days=3))
 
 async def decide_relation(db,gid,rid,actor,decision,expected):
-    if not actor.user_id or field_only(actor):
+    if decision not in ('confirmed','rejected') or not actor.user_id or field_only(actor):
         raise HTTPException(404,'Case unavailable')
     async with db.begin():
         rel=await db.get(GrievanceRelation,rid)
@@ -99,7 +100,7 @@ async def publish_progress(db,event):
 async def coordination_summary(db,g,c,visible_ids,links):
     """Only count currently visible confirmed cases; never share order contents."""
     if not eligible(g,c):return None
-    confirmed=[x for x in links if x.confirmation_status=='confirmed']
+    confirmed=[x for x in links if x.confirmation_status=='confirmed' and x.source_grievance_id in visible_ids and x.target_grievance_id in visible_ids]
     if not confirmed:return None
     ids={uid for x in confirmed for uid in (x.source_grievance_id,x.target_grievance_id) if uid in visible_ids}
     if g.id not in ids:return None

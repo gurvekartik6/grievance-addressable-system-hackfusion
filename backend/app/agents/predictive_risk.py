@@ -1,6 +1,5 @@
 """Conservative workload-aware SLA advisory, not a calibrated probability model."""
 from datetime import datetime
-from statistics import median
 from backend.app.agents.locality_catalog import locality_key
 
 def recurrence(rows,locality):
@@ -17,7 +16,7 @@ def recurrence(rows,locality):
 def assess_delay(*,typical,sample,remaining,age,stage_age,active,capacity,blocked,recurrence_days):
     reasons=[]
     suggestions=[]
-    if capacity<=0 and active>0:
+    if capacity<=0:
         reasons.append('no_available_capacity');suggestions.append('review_officer_availability')
     elif capacity>0 and active>=capacity:
         reasons.append('capacity_pressure');suggestions.append('review_workload_distribution')
@@ -32,7 +31,7 @@ def assess_delay(*,typical,sample,remaining,age,stage_age,active,capacity,blocke
         if stage_age>=max(1,typical*0.5):
             reasons.append('stage_delay')
             suggestions.append('review_stalled_case')
-        if capacity<=0 and active>0:estimate*=1.5
+        if capacity<=0:estimate*=1.5
         elif capacity>0 and active>=capacity:estimate*=1.25
         if blocked:estimate+=1
         if estimate>=remaining:
