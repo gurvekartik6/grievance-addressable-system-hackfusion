@@ -5,7 +5,8 @@ from sqlalchemy import select,func,text,cast,String
 from sqlalchemy.dialects.postgresql import insert
 from backend.app.core.config import settings
 from backend.app.models.registry import (Grievance,GrievanceCategory,GrievanceRelation,Assignment,User,UserRole,RolePermission,Permission,OfficerProfile,DepartmentMembership,Department,Notification,OutboxEvent,AuditLog,GrievanceDepartment,GrievanceStatusHistory,SLARecord,Citizen)
-from backend.app.agents.local_intelligence import source,policy_signal,similarity,historical_duration
+from backend.app.agents.local_intelligence import policy_signal,similarity
+from backend.app.agents.active_history import historical_duration
 from backend.app.models.registry import AIActionLog
 from backend.app.agents.incident_matching import locality_key,lexical_scores,semantic_scores
 
@@ -81,7 +82,7 @@ async def auto_assign(db,event):
     from backend.app.services.governance import context
     g,c,d=await context(db,event.aggregate_id)
     if g.status!='assignment_pending' or protected(g,c) or g.priority=='critical':return
-    master=next((r for r in source()['grievance_category_master.csv'] if r['category_id']==c.source_category_id),None)
+    master=(c.policy_metadata or {}).get('record')
     if not policy_signal(g.description,c,master)['automatic_routing_candidate']:return
     p=await approved(db,g,c,d)
     dep=await db.get(Department,d)
@@ -121,7 +122,7 @@ async def predictive_monitor(db):
         rows=(await db.execute(select(Grievance,SLARecord,GrievanceCategory).join(SLARecord,SLARecord.grievance_id==Grievance.id).join(GrievanceCategory,GrievanceCategory.id==Grievance.category_id).where(Grievance.status.in_(['submitted','enrichment_pending','triage','human_review','assignment_pending','assigned','in_progress','awaiting_dependency']),SLARecord.status=='on_track',SLARecord.target_at>now+timedelta(hours=24),Grievance.is_sensitive.is_(False),Grievance.identity_hidden.is_(False),GrievanceCategory.sensitive.is_(False),GrievanceCategory.identity_hiding.is_(False)).where(func.coalesce(SLARecord.calculation_snapshot['predictive_checked_at'].astext,'')<(now-timedelta(minutes=5)).isoformat()).order_by(func.coalesce(SLARecord.calculation_snapshot['predictive_checked_at'].astext,''),SLARecord.target_at).limit(50).with_for_update(skip_locked=True,of=Grievance))).all()
         for g,s,c in rows:
             s.calculation_snapshot={**(s.calculation_snapshot or {}),'predictive_checked_at':now.isoformat()}
-            typical,n=historical_duration(c.source_category_id)
+            typical,n=await historical_duration(db,c.source_category_id)
             if typical is None:continue
             remaining=(s.target_at-now).total_seconds()/86400
             if typical<remaining:continue
