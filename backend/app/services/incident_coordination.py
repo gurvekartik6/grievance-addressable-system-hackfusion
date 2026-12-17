@@ -1,6 +1,6 @@
 """Confirmed incident coordination without merging citizens, permissions or case states."""
 from datetime import datetime, timezone, timedelta
-from uuid import uuid5, NAMESPACE_URL
+from uuid import UUID, uuid5, NAMESPACE_URL
 from fastapi import HTTPException
 from sqlalchemy import select, or_, func
 from sqlalchemy.dialects.postgresql import insert
@@ -23,7 +23,7 @@ def eligible(g,c):
     if not g or not c:return False
     record=c.policy_metadata if isinstance(c.policy_metadata,dict) else {}
     master=record.get('record')
-    return bool(g and g.source_grievance_id is None and g.locality_code and
+    return bool(g and g.source_grievance_id is None and normalized(g.locality_code) and
         isinstance(master,dict) and master.get('sensitive')==master.get('identity_hiding')=='FALSE'
         and not (g.is_sensitive or g.identity_hidden or c.sensitive or c.identity_hiding
                  or protected_description(g.description)))
@@ -83,6 +83,13 @@ async def publish_progress(db,event):
     root=await db.scalar(select(Grievance).where(Grievance.id==event.aggregate_id,case_filter()))
     c=await db.get(GrievanceCategory,root.category_id) if root else None
     if not c or not eligible(root,c) or root.status not in OPEN_STATES:return
+    try: order_id=UUID(str((event.payload or {}).get('order_id')))
+    except (ValueError,TypeError):return
+    # A replay from an earlier assignment cycle cannot produce new incident updates.
+    order=await db.scalar(select(WorkOrder.id).join(Assignment,Assignment.id==WorkOrder.assignment_id).where(
+        WorkOrder.id==order_id,WorkOrder.grievance_id==root.id,WorkOrder.department_id==c.responsible_department_id,
+        Assignment.grievance_id==root.id,Assignment.status=='assigned',WorkOrder.created_at>=Assignment.assigned_at))
+    if not order:return
     rows=(await db.execute(select(Grievance,GrievanceRelation).join(GrievanceRelation,GrievanceRelation.source_grievance_id==Grievance.id).where(case_filter(),
         GrievanceRelation.target_grievance_id==root.id,GrievanceRelation.relation_type=='related_incident',
         GrievanceRelation.confirmation_status=='confirmed',Grievance.category_id==root.category_id,

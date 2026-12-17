@@ -76,19 +76,19 @@ async def incident_relationships(gid:UUID,response:Response,mode:str=Query(...,p
     selected=(await db.execute(select(Grievance,GrievanceCategory).join(GrievanceCategory,Grievance.category_id==GrievanceCategory.id).where(Grievance.id==gid,Grievance.id.in_(visible)))).first()
     if not selected: raise HTTPException(404,'Case unavailable')
     g,c=selected
-    from backend.app.services.incident_coordination import eligible,coordination_summary
-    if not eligible(g,c):
+    from backend.app.services.incident_coordination import eligible as incident_eligible,coordination_summary
+    if not incident_eligible(g,c):
         return {'selected_reference':g.public_reference,'protected':True,'members':[],'relationships':[],'limit':50}
     from backend.app.agents.incident_matching import locality_key
     eligible=visible.where(~protected,Grievance.category_id==g.category_id,locality_key(Grievance.locality_code)==locality_key(g.locality_code))
     dept_id=c.responsible_department_id
     relation=GrievanceRelation
-    root=await db.scalar(select(relation.target_grievance_id).where(relation.source_grievance_id==gid,relation.relation_type=='related_incident',relation.confirmation_status.in_(['suggested','confirmed']),relation.target_grievance_id.in_(eligible)).order_by(relation.created_at,relation.id).limit(1))
+    root=await db.scalar(select(relation.target_grievance_id).where(relation.source_grievance_id==gid,relation.relation_type=='related_incident',relation.confirmation_status.in_(['suggested','confirmed']),relation.target_grievance_id.in_(eligible)).order_by((relation.confirmation_status=='confirmed').desc(),relation.created_at,relation.id).limit(1))
     root=root or gid
-    links=(await db.scalars(select(relation).where(relation.target_grievance_id==root,relation.relation_type=='related_incident',relation.confirmation_status.in_(['suggested','confirmed']),relation.source_grievance_id.in_(eligible),relation.target_grievance_id.in_(eligible)).order_by((relation.source_grievance_id==gid).desc(),relation.created_at,relation.id).limit(49))).all()
+    links=(await db.scalars(select(relation).where(relation.target_grievance_id==root,relation.relation_type=='related_incident',relation.confirmation_status.in_(['suggested','confirmed']),relation.source_grievance_id.in_(eligible),relation.target_grievance_id.in_(eligible)).order_by((relation.source_grievance_id==gid).desc(),(relation.confirmation_status=='confirmed').desc(),relation.created_at,relation.id).limit(49))).all()
     ids={root,gid,*[x.source_grievance_id for x in links]}
     rows=(await db.scalars(select(Grievance).where(Grievance.id.in_(ids),Grievance.id.in_(eligible)).order_by(Grievance.submitted_at,Grievance.id))).all()
-    rows=[x for x in rows if eligible(x,c)]
+    rows=[x for x in rows if incident_eligible(x,c)]
     refs={x.id:x.public_reference for x in rows}
     coordination=await coordination_summary(db,g,c,set(refs),links)
     from backend.app.models.registry import SLARecord
