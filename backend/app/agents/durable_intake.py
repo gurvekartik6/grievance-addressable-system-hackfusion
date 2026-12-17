@@ -14,11 +14,11 @@ def checkpoint_connection():
     base,params=value.split('?',1)
     return base+'?'+params.replace('+','%20')
 
-def resume_intake(datasets,local_state,thread):
+def resume_intake(datasets,local_state,thread, *, active_snapshot=False):
     from langgraph.checkpoint.postgres import PostgresSaver
     config={'configurable':{'thread_id':thread}}
     with PostgresSaver.from_conn_string(checkpoint_connection()) as saver:
-        graph=build_intake_graph(datasets,checkpointer=saver,local_context=local_state)
+        graph=build_intake_graph(datasets,checkpointer=saver,local_context=local_state,active_snapshot=active_snapshot)
         saved=graph.get_state(config)
         if saved.values:
             result=graph.invoke(None,config) if saved.next else saved.values
