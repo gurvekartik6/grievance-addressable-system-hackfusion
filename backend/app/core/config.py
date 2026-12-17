@@ -14,6 +14,7 @@ class Settings(BaseSettings):
         env_file_encoding="utf-8",
         case_sensitive=False,
         extra="ignore",
+        hide_input_in_errors=True,
     )
 
     app_name: str = "JanSahayak AI"
@@ -25,53 +26,53 @@ class Settings(BaseSettings):
     debug: bool = False
     log_level: str = "INFO"
 
-    database_url: str | None = None
+    database_url: str | None = Field(default=None,repr=False)
 
     database_ssl: Literal["require", "verify-full", "disable"] = "require"
     oidc_issuer: str = ""
     oidc_audience: str = ""
-    oidc_public_key: str = ""
+    oidc_public_key: str = Field(default="",repr=False)
     oidc_jwks_url: str = ""
     oidc_provider: str = "oidc"
     oidc_email_claim: str = "email"
     oidc_email_verified_claim: str = "email_verified"
     oidc_auto_provision_citizens: bool = False
-    staff_bootstrap_sha256: str = ""
+    staff_bootstrap_sha256: str = Field(default="",repr=False)
     durable_intake_checkpoints: bool = False
     distributed_rate_limits: bool = True
     embedded_worker: bool = True
     isolated_demo_mode: bool = False
-    demo_signing_key: str = ""
+    demo_signing_key: str = Field(default="",repr=False)
     demo_remote_test_opt_in: bool = False
     simulated_channels: bool = False
     live_channels: bool = False
-    live_recipient_allowlist: dict[str, dict[str,str]] = Field(default_factory=dict)
-    resend_api_key: str = ""
+    live_recipient_allowlist: dict[str, dict[str,str]] = Field(default_factory=dict,repr=False)
+    resend_api_key: str = Field(default="",repr=False)
     resend_from_email: str = ""
-    whatsapp_access_token: str = ""
+    whatsapp_access_token: str = Field(default="",repr=False)
     whatsapp_phone_number_id: str = ""
     whatsapp_graph_version: str = ""
     whatsapp_template_name: str = ""
     whatsapp_template_language: str = "en"
     twilio_account_sid: str = ""
     twilio_api_key_sid: str = ""
-    twilio_api_key_secret: str = ""
+    twilio_api_key_secret: str = Field(default="",repr=False)
     twilio_messaging_service_sid: str = ""
     external_intake_enabled: bool = False
     resend_receiving_address: str = ""
     production_auto_assignment: bool = False
     production_auto_inspection: bool = False
-    communication_binding_secret: str = ""
-    resend_webhook_secret: str = ""
-    whatsapp_app_secret: str = ""
-    whatsapp_verify_token: str = ""
+    communication_binding_secret: str = Field(default="",repr=False)
+    resend_webhook_secret: str = Field(default="",repr=False)
+    whatsapp_app_secret: str = Field(default="",repr=False)
+    whatsapp_verify_token: str = Field(default="",repr=False)
     whatsapp_service_number: str = ""
     sms_service_number: str = ""
-    twilio_auth_token: str = ""
+    twilio_auth_token: str = Field(default="",repr=False)
     twilio_webhook_url: str = ""
     n8n_webhook_url: str = ""
-    n8n_webhook_token: str = ""
-    n8n_callback_secret: str = ""
+    n8n_webhook_token: str = Field(default="",repr=False)
+    n8n_callback_secret: str = Field(default="",repr=False)
     local_embedding_model_path: str = ""
     predictive_sla_enabled: bool = True
     incident_grouping_enabled: bool = True

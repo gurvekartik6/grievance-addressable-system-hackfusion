@@ -30,6 +30,8 @@ class Principal:
 async def verify_token(credentials: HTTPAuthorizationCredentials | None = Depends(bearer)):
     if not credentials:
         raise HTTPException(401, 'Bearer token required', headers={'WWW-Authenticate': 'Bearer'})
+    if len(credentials.credentials)>8192:
+        raise HTTPException(401,'Invalid access token',headers={'WWW-Authenticate':'Bearer'})
     from backend.app.services.demo_identity import enabled,verified_claims,ISSUER,PROVIDER
     if enabled():
         try:
@@ -43,7 +45,7 @@ async def verify_token(credentials: HTTPAuthorizationCredentials | None = Depend
         raise HTTPException(503, 'Identity provider not configured')
     try:
         claims = await asyncio.to_thread(decode_access, credentials.credentials, settings)
-        if not isinstance(claims['sub'], str) or not claims['sub']:
+        if not isinstance(claims['sub'], str) or not claims['sub'] or len(claims['sub'])>255:
             raise jwt.InvalidTokenError('Invalid subject')
         from backend.app.services.staff_email import verified_email
         return VerifiedSubject(claims['sub'],verified_email(claims,settings))

@@ -24,7 +24,9 @@ def eligible(g,c):
     return bool(g and c and not (g.is_sensitive or g.identity_hidden or c.sensitive or c.identity_hiding or protected_description(getattr(g,'description',''))))
 
 def destination(uid,channel):
-    raw=settings.live_recipient_allowlist.get(str(uid),{}).get(channel,'')
+    from backend.app.services.channel_consent import normalized
+    raw=normalized(channel,settings.live_recipient_allowlist.get(str(uid),{}).get(channel,''))
+    if not raw:return None
     if channel=='email':
         if not re.fullmatch(r'[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+',raw):return None
         if raw.lower().endswith(('.invalid','.example','.test','.localhost','@example.com','@example.org','@example.net')):return None
@@ -94,7 +96,9 @@ def post_body(url,headers,body,content_type):
     with build_opener(NoRedirect()).open(req,timeout=10) as response:
         raw=response.read(65537)
         if len(raw)>65536:raise ValueError('Oversized provider response')
-        return json.loads(raw)
+        result=json.loads(raw)
+        if not isinstance(result,dict):raise ValueError('Invalid provider response')
+        return result
 
 def send(channel,target,event,nid,event_id,reply=None):
     if channel=='email':

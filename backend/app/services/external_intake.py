@@ -151,8 +151,11 @@ async def step(db,actor,user,row,command,value,event_key):
         row.response_snapshot={**data,'draft_id':None};return 'start'
     if command=='START':
         if draft_id:
+            draft=await service.owned_draft(draft_id)
+            if draft.draft_status=='submitted':return 'submitted'
+            if draft.expires_at and draft.expires_at<=datetime.now(timezone.utc):return 'portal'
             view=await service.recover_draft(draft_id)
-            return 'submitted' if view['status']=='submitted' else next_prompt(view)
+            return next_prompt(view)
         view=await service.create_draft(DraftCreate(language=user.preferred_language if user.preferred_language in ('en','hi','mr','gu','te') else 'en',
             input_mode='text',draft_fields=DraftFields()),transaction=False)
         row.response_snapshot={**data,'draft_id':view['draft_id']};return 'start'
@@ -172,7 +175,7 @@ async def step(db,actor,user,row,command,value,event_key):
         from backend.app.services.live_communication import eligible
         if not eligible(g,c):return 'portal'
         from backend.app.services.lifecycle import clarify
-        await clarify(db,g.id,int(version),answer,actor,respond=True,transaction=False)
+        await clarify(db,g.id,int(version),answer,actor,respond=True,transaction=False,external=True)
         return 'clarified'
     if not draft_id:return 'start'
     view=await service.recover_draft(draft_id)
@@ -186,7 +189,7 @@ async def step(db,actor,user,row,command,value,event_key):
         if not c or c.sensitive or c.identity_hiding or protected_description(fields['description']):
             return 'portal'
         await service.confirm(draft_id,Confirm(expected_draft_version=view['version'],citizen_confirmed=True,
-            confirmed_fields=DraftFields()),'external:'+str(event_key),transaction=False)
+            confirmed_fields=DraftFields()),'external:'+str(event_key),transaction=False,external=True)
         return 'submitted'
     fields={}
     if command=='DESC' and 0<len(value)<=5000:
@@ -229,8 +232,9 @@ async def receive(db,channel,sender,body,event_key):
         async with db.begin_nested():
             code=await step(db,actor,user,row,command,value,event_key)
             await db.flush()
-    except HTTPException:
-        code='invalid'
+    except HTTPException as exc:
+        if exc.status_code>=500:raise
+        code='portal' if exc.detail=='Continue securely in the portal' else 'invalid'
     except ValueError:
         code='invalid'
     # Re-read after a savepoint rollback, avoiding expired ORM attributes.

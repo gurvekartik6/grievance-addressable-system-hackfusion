@@ -17,7 +17,7 @@ export default function PublicSite({page='home'}:{page?:string}){
  const {session,loginError,checking}=useSession();const [signing,Signing]=useState(false);const pending=useRef(false);const [error,E]=useState(''),[selecting,Selecting]=useState(false),[signup,Signup]=useState(false);
  const [lang,L]=useState<'en'|'hi'|'mr'|'gu'|'te'>('en');
  
- useEffect(()=>{const saved=localStorage.getItem('jansahayak.language');if(saved==='en'||saved==='hi'||saved==='mr'||saved==='gu'||saved==='te')L(saved)},[]);
+ useEffect(()=>{try{const saved=localStorage.getItem('jansahayak.language');if(saved==='en'||saved==='hi'||saved==='mr'||saved==='gu'||saved==='te')L(saved)}catch{}},[]);
  useEffect(()=>{document.documentElement.lang=lang},[lang]);
  const translate=(key:string)=>tr(lang,key);
  async function signIn(id:Portal){if(pending.current)return;pending.current=true;Signing(true);E('');try{await beginLogin(id,signup)}catch{E('Sign-in unavailable. Try again later.');Signing(false);pending.current=false}}

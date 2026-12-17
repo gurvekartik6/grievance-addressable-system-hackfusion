@@ -17,7 +17,7 @@ logger = get_logger(__name__)
 STATUS_MESSAGES = {400:'Invalid request.',401:'Your session expired. Sign in again.',403:'Your account does not have permission for this action.',404:'This record is unavailable.',405:'This action is not supported.',408:'Request timed out. Refresh the record before retrying.',413:'Request exceeds the upload limit.',409:'State changed. Reload the record before retrying.',422:'Check the required fields and try again.',429:'Too many requests. Try again shortly.',503:'Service temporarily unavailable. Try again later.'}
 # Only fixed, reviewed business-rule strings reach the public API. Never echo database or provider errors.
 SAFE_RULES = frozenset({
-    'Resolution evidence exceeds the upload limit.','Channel not available for this account','A matching verified sign-in email is required','Verification already pending. Wait for expiry or withdraw consent to restart.','Verify channel first','External intake unavailable','Review current draft version first','Choose an exact category','Incident relationship changed','Incident cases are no longer compatible','Incident group requires independent review',
+    'Resolution evidence exceeds the upload limit.','Continue securely in the portal','Channel not available for this account','A matching verified sign-in email is required','Verification already pending. Wait for expiry or withdraw consent to restart.','Verify channel first','External intake unavailable','Review current draft version first','Choose an exact category','Incident relationship changed','Incident cases are no longer compatible','Incident group requires independent review',
     "Before and after observations must be paired",
     "Before and after photos must be paired",
     "Before and after photos must differ",

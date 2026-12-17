@@ -32,9 +32,9 @@ export default function Home({route}:{route?:number}){
  const RoleWorkspace=controllers[route??0];
  const paths=['citizen','officer','department','admin'];const router=useRouter();
  useEffect(()=>{if(session&&route===undefined){const target=['admin','department','officer','citizen'].find(p=>access[p]);if(target)router.replace('/'+target)}},[session,access,route,router]);
- useEffect(()=>{const saved=localStorage.getItem('jansahayak.language');if(saved==='en'||saved==='hi'||saved==='mr'||saved==='gu'||saved==='te')L(saved)},[]);
+ useEffect(()=>{try{const saved=localStorage.getItem('jansahayak.language');if(saved==='en'||saved==='hi'||saved==='mr'||saved==='gu'||saved==='te')L(saved)}catch{}},[]);
  useEffect(()=>{document.documentElement.lang=lang},[lang]);
- useEffect(()=>{if(route===0){const v=new URLSearchParams(window.location.search).get('view');if(v==='tracking'||v==='register'||v==='chat')sessionStorage.setItem('jansahayak.citizen-view',v)}},[route]);
+ useEffect(()=>{if(route===0){const v=new URLSearchParams(window.location.search).get('view');if(v==='tracking'||v==='register'||v==='chat'){try{sessionStorage.setItem('jansahayak.citizen-view',v)}catch{}}}},[route]);
  const logout=()=>{T('');const clearing=endSession();try{localStorage.setItem('jansahayak.logout',crypto.randomUUID())}catch{}return clearing};
  async function signIn(signup=false,renewal=false){if(authPending.current)return;authPending.current=true;Signing(true);ERR('');try{await beginLogin((paths[route??0]||'citizen') as Portal,signup,renewal)}catch{ERR(signup?'Registration unavailable':'Login unavailable');Signing(false);authPending.current=false}}
 

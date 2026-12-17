@@ -16,7 +16,8 @@ export default function CitizenConversation({token,lang,categories,profileName,l
  const t=(key:string)=>tr(lang,key);
  const [stage,Stage]=useState<Stage>('issue'),[fields,Fields]=useState<Fields>(empty),[name,Name]=useState(''),[answer,Answer]=useState(''),[candidates,Candidates]=useState<Candidate[]>([]),[busy,Busy]=useState(false),[message,Message]=useState(''),[saved,Saved]=useState<Draft|null>(null),[receipt,Receipt]=useState<Receipt|null>(null),[voice,Voice]=useState(false);
  const [advisory,AdvisoryState]=useState<Advisory|null>(null),[assistanceUnavailable,AssistanceUnavailable]=useState(false);
- const pending=useRef(false);
+ const pending=useRef(false),mounted=useRef(true),latestToken=useRef(token);latestToken.current=token;
+ useEffect(()=>{mounted.current=true;return()=>{mounted.current=false}},[]);
  const answerRef=useRef<HTMLInputElement|HTMLTextAreaElement|null>(null);
  const historyRef=useRef<HTMLDivElement|null>(null);
  useEffect(()=>{const area=historyRef.current;if(area)area.scrollTop=area.scrollHeight},[stage]);
@@ -32,7 +33,7 @@ export default function CitizenConversation({token,lang,categories,profileName,l
  const suggestion=candidates.find(c=>c.id===fields.category_candidate);
  async function run(fn:()=>Promise<void>){
   if(pending.current)return;pending.current=true;Busy(true);Message('');
-  try{await fn()}catch(e){if(e instanceof ApiError&&e.status===401)logout();Message(errorMessage(e))}finally{pending.current=false;Busy(false)}
+  try{await fn()}catch(e){if(!mounted.current)return;if(e instanceof ApiError&&e.status===401&&latestToken.current===token)logout();Message(errorMessage(e))}finally{pending.current=false;if(mounted.current)Busy(false)}
  }
  // Assistance is read-only. If it is unavailable, manual entry and submission remain possible.
  async function analyze(next:Fields):Promise<Advisory|null>{
@@ -83,11 +84,13 @@ export default function CitizenConversation({token,lang,categories,profileName,l
   if(stage!=='review'||!fields.category_candidate||!fields.description.trim()||!fields.locality_reference.trim()||!name.trim())return;
   await run(async()=>{
    await request(token,'/citizen/profile','PUT',{full_name:name,preferred_language:lang});
+   if(!mounted.current||latestToken.current!==token)return;
    let draft=saved;
    if(!draft||(['description','locality_reference','category_candidate'] as (keyof Fields)[]).some(k=>draft!.draft_fields[k]!==fields[k]))draft=await persist();
+   if(!mounted.current||latestToken.current!==token)return;
    if(draft.missing_fields.length){Message('Required grievance fields missing');return}
    const result=await request<Receipt>(token,'/citizen/drafts/'+encodeURIComponent(draft.draft_id)+'/confirm','POST',{expected_draft_version:draft.version,citizen_confirmed:true,confirmed_fields:draft.draft_fields},'draft-confirm:'+draft.draft_id+':'+draft.version);
-   Receipt(result);Stage('done');
+   if(mounted.current){Receipt(result);Stage('done')}
   });
  }
  function reset(){

@@ -1,0 +1,29 @@
+name: Resolve frontend dependency lock
+# Dependency preparation only; no application builds or tests.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: dependency-lock-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  resolve:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Resolve npm lockfile without lifecycle scripts
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+      - name: Retain lockfile for an explicit main-branch commit
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-dependency-lock
+          path: frontend/package-lock.json
+          if-no-files-found: error

@@ -102,4 +102,4 @@ The predictive worker uses verified historical duration, elapsed case and stage 
 
 The full six-job GitHub Actions workflow remains available for manual dispatch and pull requests. Ordinary development pushes do not trigger it. All checks must pass on the intended release commit before the project is treated as verified.
 
-M42 stabilization fixes are documented in [M42 stabilization](docs/M42_STABILIZATION.md). Full acceptance, live provider verification, reproducible frontend dependency locking and installed dependency vulnerability checks are still pending. Never run acceptance tests or seed mock identities on production.
+M42 stabilization fixes are documented in [M42 stabilization](docs/M42_STABILIZATION.md). The manual dependency-lock workflow resolves the current frontend manifest without running tests; commit its registry-generated lockfile before release. Full acceptance, live provider verification, reproducible frontend dependency locking and installed dependency vulnerability checks are still pending. Never run acceptance tests or seed mock identities on production.
