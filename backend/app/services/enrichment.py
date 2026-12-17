@@ -112,6 +112,14 @@ async def enrich(db,event):
     # Persist the parent before inserting its foreign-key dependent audit record.
     await db.flush()
     db.add(AIActionLog(agent_run_id=agent_id,workflow_execution_id=workflow.id,actor_type='AI_SYSTEM',action_name='intake_advisory',subject_type='grievance',subject_id=g.id,policy_version_id=p.id,policy_outcome='human_review_required',sanitized_summary='Local advisory workflow; no autonomous closure authorized.',outcome=workflow.status))
+    from backend.app.services.routine_resolution import try_resolve
+    resolution=await try_resolve(db,g,c,d,p,result,workflow.id,agent_id)
+    if resolution:
+        result['routine_resolution']=resolution
+        result['outcome']='routine_simulated_resolved'
+        result['execution_authorized']=True
+        run=await db.get(AgentRun,agent_id)
+        run.output_summary={'outcome':result['outcome'],'execution_authorized':True,'simulated':True}
     workflow.checkpoint={**result,'version':g.version,'policy_id':str(p.id),'policy_version':p.version}
     workflow.completed_at=datetime.now(timezone.utc)
     db.add(WorkflowStep(workflow_execution_id=workflow.id,step_key='advisory',
