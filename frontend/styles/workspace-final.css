@@ -23,3 +23,5 @@
  .civic-workspace .civic-header-tools {flex-wrap:wrap;min-width:0}
 }
 @media(max-width:380px){.civic-workspace .service-navigation button {font-size:.83rem}.civic-workspace .service-task-heading h2 {font-size:1.08rem}}
+
+.intake-review .details{display:grid;gap:10px;min-width:0}.intake-review dd{white-space:pre-wrap;overflow-wrap:anywhere;margin:3px 0}.intake-review .actions{display:flex;flex-wrap:wrap;gap:8px}.intake-review .actions button{max-width:100%}

@@ -27,8 +27,22 @@ async def intake(data:Intake,response:Response,actor=Depends(principal),db=Depen
     from backend.app.agents.local_intelligence import urgency,master_priority
     selected=next((c for c,_ in rows if c.id==data.category_candidate),None)
     from backend.app.agents.intake_hints import hints,review_priority
-    extracted=hints(data.description,data.locality_reference)
-    return {'structured_draft':{'description':data.description,'locality':data.locality_reference,'category':str(selected.id) if selected else None,'priority':review_priority(master_priority(selected,data.description),data.description,protected=bool(selected.sensitive or selected.identity_hiding)) if selected else None,'urgency':urgency(data.description),**extracted,'missing_details':[k for k,v in [('description',data.description),('locality',data.locality_reference),('category',valid)] if not v]},'mode':'local_category_assistance','candidates':candidates,'next_prompt':next_citizen_step(data.description,data.locality_reference,valid),'external_processing':False,'submission_authorized':False}
+    from backend.app.agents.adaptive_intake import resolved_locality
+    locality,location_source=resolved_locality(data.description,data.locality_reference)
+    extracted=hints(data.description,locality)
+    protected=bool(protected_description(data.description) or (selected and (selected.sensitive or selected.identity_hiding)) or any(item['protected'] for item in candidates))
+    return {
+        'structured_draft': {
+            'description':data.description,'locality':locality,'locality_source':location_source,
+            'category':str(selected.id) if selected else None,
+            'priority':review_priority(master_priority(selected,data.description),data.description,protected=protected) if selected else None,
+            'urgency':urgency(data.description),'protected':protected,**extracted,
+            'missing_details':[k for k,v in [('description',data.description),('locality',locality),('category',valid)] if not v],
+        },
+        'mode':'local_adaptive_assistance','candidates':candidates,
+        'next_prompt':next_citizen_step(data.description,locality,valid),
+        'external_processing':False,'submission_authorized':False,
+    }
 @router.get('/citizen/grievances/{gid}/agent-progress')
 async def citizen_progress(gid:UUID,response:Response,actor=Depends(principal),db=Depends(get_db_session)):
     if not actor.user_id or not actor.allows('citizen:self'): raise HTTPException(404,'Case unavailable')

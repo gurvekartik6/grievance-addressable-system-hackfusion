@@ -104,7 +104,9 @@ def normalize_label(value):
 LABEL_ALIASES={normalize_label(label):TERMS[f'C{i:03}'] for i,label in enumerate(SERVICE_LABELS,1)}
 
 def imported_terms(category):
-    record=(getattr(category,'policy_metadata',None) or {}).get('record') or {}
+    metadata=getattr(category,'policy_metadata',None)
+    record=metadata.get('record') if isinstance(metadata,dict) else None
+    if not isinstance(record,dict):record={}
     label=normalize_label(record.get('subcategory') or getattr(category,'name',''))
     return tuple(dict.fromkeys([label,*[part.strip() for part in label.split('/') if len(part.strip())>=5],*LABEL_ALIASES.get(label,())]))
 

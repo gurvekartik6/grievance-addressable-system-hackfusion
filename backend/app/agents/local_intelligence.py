@@ -31,7 +31,7 @@ def master_priority(category,description):
 def urgency(description):
     from unicodedata import normalize
     value=normalize('NFKC',description or '').casefold()
-    terms=('urgent','immediately','emergency','तातडी','तात्काळ','तुरंत','आपातकाल','तत्काल')
+    terms=('urgent','immediately','emergency','तातडी','तात्काळ','तुरंत','आपातकाल','तत्काल','tatkal','turant','jaldi','તાત્કાલિક','તાત્કાળ','తక్షణం','అత్యవసరం')
     return 'urgent_review' if protected_description(description) or any(t in value for t in terms) else 'routine_review'
 
 def similarity(a,b):
