@@ -24,6 +24,19 @@ def locality_proposal(description):
             # Never infer a location from another labelled field.
             if ":" in place or "=" in place or "@" in place:
                 continue
+            if re.search(r'(?:ward|वार्ड|वॉर्ड|વોર્ડ|వార్డు)\s*(?:[:=：]\s*)?
+    for match in _WARD_NUMBER.finditer(value):
+        found.append("Ward "+match.group(1))
+    unique = {place.casefold(): place for place in found}
+    return next(iter(unique.values())) if len(unique)==1 else None
+
+def resolved_locality(description, explicit):
+    if explicit and explicit.strip():
+        return explicit.strip(), "citizen_entered"
+    proposal = locality_proposal(description)
+    return (proposal, "explicit_text_proposal") if proposal else ("", "missing")
+,match.group(0)[:match.start(1)-match.start()].strip(),re.I) and place.isdecimal():
+                place = 'Ward '+place
             found.append(place)
     for match in _WARD_NUMBER.finditer(value):
         found.append("Ward "+match.group(1))

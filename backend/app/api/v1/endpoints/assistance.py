@@ -35,6 +35,8 @@ async def intake(data:Intake,response:Response,actor=Depends(principal),db=Depen
         'structured_draft': {
             'description':data.description,'locality':locality,'locality_source':location_source,
             'category':str(selected.id) if selected else None,
+            'department':next((name for c,name in rows if c.id==data.category_candidate),None),
+            'sla_days':selected.sla_days if selected else None,
             'priority':review_priority(master_priority(selected,data.description),data.description,protected=protected) if selected else None,
             'urgency':urgency(data.description),'protected':protected,**extracted,
             'missing_details':[k for k,v in [('description',data.description),('locality',locality),('category',valid)] if not v],
