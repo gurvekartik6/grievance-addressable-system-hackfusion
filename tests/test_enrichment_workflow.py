@@ -32,7 +32,7 @@ def test_submitted_event_advances_once():
             async with AsyncSessionFactory() as db:
                 d,c,g,e=[uuid4() for _ in range(4)]
                 async with db.begin():
-                    db.add(Department(id=d,code=d.hex,name='Synthetic'))
+                    db.add(Department(id=d,code=d.hex,name=f'Synthetic {d.hex}'))
                     await db.flush()
                     db.add(GrievanceCategory(id=c,code=c.hex,name='Synthetic',responsible_department_id=d,sensitive=True))
                     await db.flush()

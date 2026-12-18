@@ -101,7 +101,9 @@ Department = _model("Department", "departments", [
     S("source_department_id", 80, unique=True), S("code", 80, nullable=False, unique=True),
     S("name", 180, nullable=False), T("description"), S("jurisdiction_code", 100, index=True),
     B("is_active", nullable=False, default=True), B("is_real_contact", nullable=False, default=False),
-])
+], [Index("uq_department_active_normalized_name",
+    text("lower(btrim(regexp_replace(name, '[[:space:]]+', ' ', 'g')))"),
+    unique=True, postgresql_where=text("is_active IS TRUE"))])
 OfficerProfile = _model("OfficerProfile", "officer_profiles", [
     _fk("user_id", "users.id", nullable=False, unique=True, ondelete="CASCADE"),
     S("employee_code", 80, unique=True), S("designation", 160),

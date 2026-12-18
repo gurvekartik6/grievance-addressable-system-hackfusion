@@ -2,7 +2,9 @@ from typing import Literal
 from uuid import UUID
 from fastapi import APIRouter,Depends,HTTPException,Response
 from pydantic import BaseModel,ConfigDict,Field
-from sqlalchemy import func,select
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from backend.app.core.department_names import normalize_department_name, normalized_department_name_sql
 from backend.app.core.auth import principal
 from backend.app.infrastructure.database.session import get_db_session
 from backend.app.api.v1.endpoints.enrollment import require_admin,enrollment_lock
@@ -66,11 +68,16 @@ class NewDepartment(BaseModel):
 @router.post('/admin/staff-departments',status_code=201)
 async def create_department(data:NewDepartment,actor=Depends(principal),db=Depends(get_db_session)):
     require_admin(actor)
-    async with db.begin():
-        await enrollment_lock(db)
-        if await db.scalar(select(Department.id).where(Department.code==data.code.upper())): raise HTTPException(409,'Department already exists')
-        if await db.scalar(select(Department.id).where(Department.is_active.is_(True),func.lower(func.trim(Department.name))==data.name.lower()).limit(1)): raise HTTPException(409,'A department with this name already exists. Select the existing department instead.')
-        d=Department(code=data.code.upper(),name=data.name,is_active=True,is_real_contact=False)
-        db.add(d);await db.flush()
-        db.add(AuditLog(actor_user_id=actor.user_id,actor_type='user',action='department.created',subject_type='department',subject_id=d.id,after_snapshot={'code':d.code}))
-        return {'id':str(d.id),'name':d.name,'code':d.code}
+    name=normalize_department_name(data.name)
+    if len(name)<2: raise HTTPException(422,'Department name is required')
+    try:
+        async with db.begin():
+            await enrollment_lock(db)
+            if await db.scalar(select(Department.id).where(Department.code==data.code.upper())): raise HTTPException(409,'Department already exists')
+            if await db.scalar(select(Department.id).where(Department.is_active.is_(True),normalized_department_name_sql(Department.name)==name.lower()).limit(1)): raise HTTPException(409,'A department with this name already exists. Select the existing department instead.')
+            d=Department(code=data.code.upper(),name=name,is_active=True,is_real_contact=False)
+            db.add(d);await db.flush()
+            db.add(AuditLog(actor_user_id=actor.user_id,actor_type='user',action='department.created',subject_type='department',subject_id=d.id,after_snapshot={'code':d.code}))
+            return {'id':str(d.id),'name':d.name,'code':d.code}
+    except IntegrityError as exc:
+        raise HTTPException(409,'Department conflicts with an existing record. Select the existing department instead.') from exc

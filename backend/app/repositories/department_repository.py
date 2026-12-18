@@ -4,6 +4,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.models.registry import Department
+from backend.app.core.department_names import normalized_department_name_sql, normalize_department_name
 
 
 class DepartmentRepository:
@@ -40,6 +41,15 @@ class DepartmentRepository:
         )
 
         return result.scalar_one_or_none()
+
+    async def get_active_by_name(self, name: str, *, exclude_id: UUID | None = None) -> Department | None:
+        query = select(Department).where(
+            Department.is_active.is_(True),
+            normalized_department_name_sql(Department.name) == normalize_department_name(name).lower(),
+        )
+        if exclude_id is not None:
+            query = query.where(Department.id != exclude_id)
+        return await self.session.scalar(query.limit(1))
 
     async def list_departments(
         self,

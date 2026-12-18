@@ -41,7 +41,7 @@ def test_staff_invitation_transaction():
                             db.add(perm)
                             await db.flush()
                         db.add(RolePermission(role_id=role.id,permission_id=perm.id))
-                    db.add(Department(id=department,code=department.hex,name='Synthetic staff department'))
+                    db.add(Department(id=department,code=department.hex,name=f'Synthetic staff department {department.hex}'))
                     db.add_all([User(id=u,display_name='Synthetic') for u in (user,other,existing)])
                     await db.flush()
                     db.add_all([UserRole(user_id=u,role_id=bootstrap.id) for u in (user,other,existing)])

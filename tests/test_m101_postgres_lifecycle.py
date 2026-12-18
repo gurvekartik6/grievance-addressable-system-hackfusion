@@ -23,7 +23,7 @@ def test_resolution_reopening_cycle():
             async with AsyncSessionFactory() as db:
                 d,c,g,owner,worker,reviewer,arbiter,cit,p=[uuid4() for _ in range(9)]
                 async with db.begin():
-                    db.add_all([Department(id=d,code=d.hex,name="Synthetic"),*[User(id=u,display_name="Synthetic") for u in (owner,worker,reviewer,arbiter)]])
+                    db.add_all([Department(id=d,code=d.hex,name=f"Synthetic {d.hex}"),*[User(id=u,display_name="Synthetic") for u in (owner,worker,reviewer,arbiter)]])
                     await db.flush()
                     db.add_all([Citizen(id=cit,user_id=owner),GrievanceCategory(id=c,code=c.hex,name="Synthetic",responsible_department_id=d)])
                     await db.flush()

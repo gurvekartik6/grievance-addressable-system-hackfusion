@@ -2,6 +2,7 @@
 from datetime import datetime
 import json
 from scripts.data_validation.loader import load_all_datasets, DatasetLoadError
+from backend.app.core.department_names import normalize_department_name
 
 
 def validate(datasets):
@@ -28,7 +29,11 @@ def validate(datasets):
             require(int(row['sla_days']) > 0, f'{label}: invalid SLA')
         except ValueError:
             errors.append(f'{label}: invalid SLA')
+    department_names = set()
     for key, row in departments.items():
+        name = normalize_department_name(row['department_name']).lower()
+        require(bool(name) and name not in department_names, f'{key}: duplicate or empty department name')
+        department_names.add(name)
         require(row['is_real_contact'] == 'FALSE', f'{key}: non-synthetic contact')
         require(row['contact_email_demo'].endswith('.invalid'), f'{key}: unsafe demo email')
     for key, row in categories.items():

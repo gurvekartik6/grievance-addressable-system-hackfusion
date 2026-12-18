@@ -10,6 +10,7 @@ from backend.app.core.exceptions import (
     ResourceNotFoundException,
 )
 from backend.app.models.registry import Department
+from backend.app.core.department_names import normalize_department_name
 from backend.app.repositories.department_repository import DepartmentRepository
 from backend.app.schemas.department import (
     DepartmentCreate,
@@ -31,7 +32,7 @@ class DepartmentService:
         """Create a department with business-rule enforcement."""
 
         normalized_code = department_data.code.strip().upper()
-        normalized_name = department_data.name.strip()
+        normalized_name = normalize_department_name(department_data.name)
 
         if not normalized_code or not normalized_name:
             raise BusinessRuleViolationException(
@@ -48,6 +49,9 @@ class DepartmentService:
                     raise ConflictException(
                         "A department with this code already exists."
                     )
+
+                if await self.repository.get_active_by_name(normalized_name):
+                    raise ConflictException("A department with this name already exists. Select the existing department instead.")
 
                 payload = department_data.model_dump()
 
@@ -130,7 +134,7 @@ class DepartmentService:
                     message="Department name cannot be empty."
                 )
 
-            changes["name"] = changes["name"].strip()
+            changes["name"] = normalize_department_name(changes["name"])
 
         if "is_active" in changes and changes["is_active"] is None:
             raise BusinessRuleViolationException(
@@ -148,6 +152,11 @@ class DepartmentService:
                         resource="Department",
                         resource_id=str(department_id),
                     )
+
+                if changes.get('is_active', department.is_active) and await self.repository.get_active_by_name(
+                    changes.get('name', department.name), exclude_id=department_id
+                ):
+                    raise ConflictException("A department with this name already exists. Select the existing department instead.")
 
                 department = await self.repository.update(
                     department,

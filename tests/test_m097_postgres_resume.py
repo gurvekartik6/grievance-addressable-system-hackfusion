@@ -25,7 +25,7 @@ def test_persistent_authorized_resume():
             async with AsyncSessionFactory() as db:
                 d,c,g,u,p=[uuid4() for _ in range(5)]
                 async with db.begin():
-                    db.add_all([Department(id=d,code=d.hex,name="Test"),User(id=u,display_name="Test")])
+                    db.add_all([Department(id=d,code=d.hex,name=f"Test {d.hex}"),User(id=u,display_name="Test")])
                     await db.flush()
                     db.add(GrievanceCategory(id=c,code=c.hex,name="Test",responsible_department_id=d))
                     await db.flush()

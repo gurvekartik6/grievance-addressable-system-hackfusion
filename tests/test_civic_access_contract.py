@@ -53,7 +53,7 @@ def test_assisted_draft_is_owned_and_consent_is_single_use():
                     permission=await db.scalar(select(Permission).where(Permission.code=='citizen:self'))
                     if not permission:
                         permission=Permission(id=uuid4(),code='citizen:self');db.add(permission)
-                    db.add_all([User(id=owner,display_name='Assisted test citizen'),User(id=admin,display_name='Assisted test operator'),Department(id=dept,code='dept-'+dept.hex,name='Test department'),Role(id=role,code='role-'+role.hex,name='Test citizen')])
+                    db.add_all([User(id=owner,display_name='Assisted test citizen'),User(id=admin,display_name='Assisted test operator'),Department(id=dept,code='dept-'+dept.hex,name=f'Test department {dept.hex}'),Role(id=role,code='role-'+role.hex,name='Test citizen')])
                     await db.flush()
                     db.add_all([RolePermission(role_id=role,permission_id=permission.id),UserRole(user_id=owner,role_id=role),GrievanceCategory(id=cat,code='cat-'+cat.hex,name='Streetlight',responsible_department_id=dept,sla_days=3,policy_metadata={'record':{'sensitive':'FALSE','identity_hiding':'FALSE'}})])
                 owner_actor=Principal(frozenset({('citizen:self',None)}),owner)
@@ -85,7 +85,7 @@ def test_jurisdiction_preserves_reference_deadline_and_requires_second_reviewer(
         try:
             async with AsyncSessionFactory() as db:
                 async with db.begin():
-                    db.add_all([User(id=a,display_name='Source reviewer'),User(id=b,display_name='Receiver reviewer'),Department(id=d1,code='d'+d1.hex,name='Source'),Department(id=d2,code='d'+d2.hex,name='Target')]);await db.flush()
+                    db.add_all([User(id=a,display_name='Source reviewer'),User(id=b,display_name='Receiver reviewer'),Department(id=d1,code='d'+d1.hex,name=f'Source {d1.hex}'),Department(id=d2,code='d'+d2.hex,name=f'Target {d2.hex}')]);await db.flush()
                     db.add_all([GrievanceCategory(id=c1,code='c'+c1.hex,name='Street services',responsible_department_id=d1,sla_days=2),GrievanceCategory(id=c2,code='c'+c2.hex,name='Road service',responsible_department_id=d2,sla_days=5)]);await db.flush()
                     db.add_all([Grievance(id=gid,public_reference=gid.hex,category_id=c1,title='Road issue',description='Sample public road issue',status='triage',submitted_at=submitted,due_at=deadline),PolicyVersion(policy_key='category:'+str(c2),version=1,status='active',rules=LEGACY,effective_from=submitted-timedelta(minutes=1))]);await db.flush()
                     db.add_all([GrievanceDepartment(grievance_id=gid,department_id=d1,involvement_type='primary'),SLARecord(grievance_id=gid,target_at=deadline)])

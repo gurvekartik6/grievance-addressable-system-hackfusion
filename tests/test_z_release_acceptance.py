@@ -36,7 +36,7 @@ def test_signed_identity_multi_role_grievance_lifecycle(monkeypatch):
         try:
             async with AsyncSessionFactory() as db:
                 async with db.begin():
-                    db.add_all([Department(id=d,code=d.hex,name="Synthetic primary"),Department(id=s,code=s.hex,name="Synthetic support"),User(id=a,display_name="Synthetic admin")])
+                    db.add_all([Department(id=d,code=d.hex,name=f"Synthetic primary {d.hex}"),Department(id=s,code=s.hex,name=f"Synthetic support {s.hex}"),User(id=a,display_name="Synthetic admin")])
                     await db.flush()
                     db.add(GrievanceCategory(id=c,code=c.hex,name="Synthetic category",responsible_department_id=d,sla_days=5))
                     await db.flush()
