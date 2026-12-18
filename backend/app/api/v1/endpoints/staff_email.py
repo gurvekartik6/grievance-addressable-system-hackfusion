@@ -2,7 +2,7 @@ from typing import Literal
 from uuid import UUID
 from fastapi import APIRouter,Depends,HTTPException,Response
 from pydantic import BaseModel,ConfigDict,Field
-from sqlalchemy import select
+from sqlalchemy import func,select
 from backend.app.core.auth import principal
 from backend.app.infrastructure.database.session import get_db_session
 from backend.app.api.v1.endpoints.enrollment import require_admin,enrollment_lock
@@ -69,7 +69,8 @@ async def create_department(data:NewDepartment,actor=Depends(principal),db=Depen
     async with db.begin():
         await enrollment_lock(db)
         if await db.scalar(select(Department.id).where(Department.code==data.code.upper())): raise HTTPException(409,'Department already exists')
+        if await db.scalar(select(Department.id).where(Department.is_active.is_(True),func.lower(func.trim(Department.name))==data.name.lower()).limit(1)): raise HTTPException(409,'A department with this name already exists. Select the existing department instead.')
         d=Department(code=data.code.upper(),name=data.name,is_active=True,is_real_contact=False)
         db.add(d);await db.flush()
         db.add(AuditLog(actor_user_id=actor.user_id,actor_type='user',action='department.created',subject_type='department',subject_id=d.id,after_snapshot={'code':d.code}))
-        return {'id':str(d.id),'name':d.name}
+        return {'id':str(d.id),'name':d.name,'code':d.code}

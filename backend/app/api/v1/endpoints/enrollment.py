@@ -164,8 +164,8 @@ def require_admin(actor):
 @router.get('/admin/staff-departments')
 async def staff_departments(actor=Depends(principal),db=Depends(get_db_session)):
     require_admin(actor)
-    rows=(await db.scalars(select(Department).where(Department.is_active.is_(True)).order_by(Department.name))).all()
-    return [{'id':str(d.id),'name':d.name} for d in rows]
+    rows=(await db.scalars(select(Department).where(Department.is_active.is_(True)).order_by(Department.name,Department.code))).all()
+    return [{'id':str(d.id),'name':d.name,'code':d.code} for d in rows]
 
 
 @router.get('/admin/staff-invitations')
