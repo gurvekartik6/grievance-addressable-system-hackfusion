@@ -55,6 +55,15 @@ jobs:
           cache: pip
           cache-dependency-path: pyproject.toml
       - run: python scripts/install_dependencies.py --profile development --require-lock
+      - name: Validate n8n workflow contract
+        run: python integrations/n8n/test_workflow.py
+      - name: Test n8n journal in a separate disposable PostgreSQL database
+        env:
+          PG_SERVICE_ID: ${{ job.services.postgres.id }}
+        run: |
+          docker exec "$PG_SERVICE_ID" createdb -U test jansahayak_n8n
+          docker exec -i "$PG_SERVICE_ID" psql -U test -d jansahayak_n8n -v ON_ERROR_STOP=1 < integrations/n8n/setup.sql
+          docker exec -i "$PG_SERVICE_ID" psql -U test -d jansahayak_n8n -v ON_ERROR_STOP=1 < integrations/n8n/test_isolated.sql
       - run: alembic upgrade head
       - run: python verify_schema.py
       - run: pytest -q

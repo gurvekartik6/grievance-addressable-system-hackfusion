@@ -120,3 +120,7 @@ Consent-based assisted draft preparation, private site evidence, reviewer-approv
 Final pre-acceptance source corrections are recorded in [M42 final integration review](docs/M42_FINAL_INTEGRATION_REVIEW.md). Application, browser, provider and deployment acceptance are tracked separately in M43.
 
 Pre-acceptance deployment configuration and safe defaults are recorded in [the deployment environment audit](docs/M42_ENVIRONMENT_AUDIT.md).
+
+## n8n workflow integration
+
+Import the [assignment event workflow](integrations/n8n/JanSahayak_Assignment_Workflow.json) and follow the [isolated journal, credential and callback setup](integrations/n8n/README.md). The export remains inactive and carries no secrets. Actual grievance assignment, SLA escalation and delivery authorization stay in the backend.
