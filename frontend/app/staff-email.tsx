@@ -48,6 +48,7 @@ export default function StaffEmail(props: WorkspaceProps) {
     [invites, setInvites] = useState<Slot[]>([]),
     [contacts, setContacts] = useState<DepartmentContact[]>([]);
   const [edit, setEdit] = useState(''),
+    [inviteRole, setInviteRole] = useState<'officer' | 'department'>('officer'),
     [contactEdit, setContactEdit] = useState(''),
     [query, search] = useState('');
   const [generated, setGenerated] = useState<{
@@ -283,10 +284,23 @@ export default function StaffEmail(props: WorkspaceProps) {
                       if (generated && !window.confirm(t('Hide the previous invitation code?')))
                         return;
                       setGenerated(null);
-                      setEdit(edit === d.id ? '' : d.id);
+                      setInviteRole('officer');
+                      setEdit(edit === d.id && inviteRole === 'officer' ? '' : d.id);
                     }}
                   >
-                    {t(edit === d.id ? 'Cancel' : 'Add staff email')}
+                    {t(edit === d.id && inviteRole === 'officer' ? 'Cancel' : 'Invite officer')}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={Boolean(assigned || adminInvite || legacyApproval)}
+                    onClick={() => {
+                      if (generated && !window.confirm(t('Hide the previous invitation code?'))) return;
+                      setGenerated(null);
+                      setInviteRole('department');
+                      setEdit(edit === d.id && inviteRole === 'department' ? '' : d.id);
+                    }}
+                  >
+                    {t(edit === d.id && inviteRole === 'department' ? 'Cancel' : 'Invite department administrator')}
                   </button>
                 </div>
                 {assigned && (
@@ -344,7 +358,7 @@ export default function StaffEmail(props: WorkspaceProps) {
                           '/admin/staff-invitations',
                           'POST',
                           {
-                            portal: data.get('portal'),
+                            portal: inviteRole,
                             department_id: d.id,
                             email: data.get('email'),
                             expires_hours: Number(data.get('expires_hours')),
@@ -366,15 +380,7 @@ export default function StaffEmail(props: WorkspaceProps) {
                     </label>
                     <label>
                       {t('Staff role')}
-                      <select name="portal" defaultValue="officer" required>
-                        <option value="officer">{t('Officer')}</option>
-                        <option
-                          value="department"
-                          disabled={Boolean(assigned || adminInvite || legacyApproval)}
-                        >
-                          {t('Department administrator')}
-                        </option>
-                      </select>
+                      <input readOnly value={t(inviteRole === 'department' ? 'Department administrator' : 'Officer')} />
                     </label>
                     <label>
                       {t('Expires in hours')}
@@ -387,7 +393,7 @@ export default function StaffEmail(props: WorkspaceProps) {
                         required
                       />
                     </label>
-                    <button>{t('Generate invitation')}</button>
+                    <button disabled={inviteRole === 'department' && Boolean(assigned || adminInvite || legacyApproval)}>{t('Generate invitation')}</button>
                   </form>
                 )}
                 {generated?.departmentId === d.id && (
