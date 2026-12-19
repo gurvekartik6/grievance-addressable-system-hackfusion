@@ -55,6 +55,11 @@ def test_staff_invitation_transaction():
                 with pytest.raises(HTTPException) as unscoped:
                     await issue_invitation(InvitationRequest(portal='department'),Response(),admin,db)
                 assert unscoped.value.status_code==422
+                first_officer=await issue_invitation(InvitationRequest(
+                    portal='officer',department_id=department,email='first@staff.local.org'),Response(),admin,db)
+                second_officer=await issue_invitation(InvitationRequest(
+                    portal='officer',department_id=department,email='second@staff.local.org'),Response(),admin,db)
+                assert first_officer['portal']==second_officer['portal']=='officer'
                 issued=await issue_invitation(InvitationRequest(portal='department',department_id=department,email='invited@staff.local.org'),Response(),admin,db)
                 assert issued['portal']=='department'
                 assert len(issued['invitation'])>=24

@@ -64,8 +64,57 @@ async def revoke(approval_id:UUID,actor=Depends(principal),db=Depends(get_db_ses
 @router.get('/admin/department-contact-directory')
 async def directory(response:Response,actor=Depends(principal),db=Depends(get_db_session)):
     require_admin(actor);response.headers['Cache-Control']='no-store'
-    rows=(await db.execute(select(IdempotencyRecord,Department.name).join(Department,Department.id==IdempotencyRecord.resource_id).where(IdempotencyRecord.scope==DIRECTORY_SCOPE).order_by(Department.name).limit(200))).all()
-    return [{'department':name,**(row.response_snapshot or {})} for row,name in rows]
+    rows=(await db.execute(select(IdempotencyRecord,Department.id,Department.name).join(Department,Department.id==IdempotencyRecord.resource_id).where(IdempotencyRecord.scope==DIRECTORY_SCOPE).order_by(Department.name).limit(200))).all()
+    return [{'department_id':str(department_id),'department':name,**(row.response_snapshot or {})} for row,department_id,name in rows]
+
+class DepartmentContactEmail(BaseModel):
+    model_config=ConfigDict(extra='forbid',str_strip_whitespace=True)
+    email:str=Field(min_length=3,max_length=254)
+
+@router.put('/admin/staff-departments/{department_id}/contact-email')
+async def set_department_contact_email(department_id:UUID,data:DepartmentContactEmail,actor=Depends(principal),db=Depends(get_db_session)):
+    require_admin(actor)
+    email=normalize_email(data.email)
+    if not email: raise HTTPException(422,'Valid operational email required')
+    async with db.begin():
+        await enrollment_lock(db)
+        department=await db.get(Department,department_id)
+        if not department or not department.is_active: raise HTTPException(404,'Department unavailable')
+        row=await db.scalar(select(IdempotencyRecord).where(
+            IdempotencyRecord.scope==DIRECTORY_SCOPE,
+            IdempotencyRecord.resource_id==department_id,
+        ).order_by(IdempotencyRecord.created_at.desc()).limit(1).with_for_update())
+        snapshot=dict(row.response_snapshot or {}) if row else {}
+        snapshot.update({
+            'email':email,
+            'source_id':department.source_department_id,
+            'operational':True,
+        })
+        if row:
+            row.status='configured'
+            row.response_snapshot=snapshot
+        else:
+            digest=key('department-contact:'+str(department_id))
+            row=IdempotencyRecord(
+                scope=DIRECTORY_SCOPE,
+                idempotency_key=digest,
+                request_hash=key(email),
+                status='configured',
+                resource_type='department',
+                resource_id=department_id,
+                response_snapshot=snapshot,
+            )
+            db.add(row)
+            await db.flush()
+        db.add(AuditLog(
+            actor_user_id=actor.user_id,
+            actor_type='user',
+            action='department.contact_email_updated',
+            subject_type='department',
+            subject_id=department_id,
+            after_snapshot={'email':email},
+        ))
+    return {'department_id':str(department_id),'email':email,'operational':True}
 
 class NewDepartment(BaseModel):
     model_config=ConfigDict(extra='forbid',str_strip_whitespace=True)

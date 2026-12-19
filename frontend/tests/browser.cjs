@@ -249,7 +249,7 @@ const assert = require('node:assert/strict');
    const context=await browser.newContext();
    try{
     const staffPage=await context.newPage();
-    let enrolled=false;
+    let enrolled=false,issuedStaffInvitations=[],departmentContactEmail=null;
     await staffPage.route('https://identity.example.test/authorize**',route=>route.fulfill({body:'Synthetic identity provider'}));
     await staffPage.route('https://identity.example.test/oauth/token',route=>route.fulfill({json:{access_token:token,token_type:'Bearer'}}));
     await staffPage.route('https://api.example.test/api/v1/**',async route=>{
@@ -274,7 +274,10 @@ const assert = require('node:assert/strict');
      if(path.endsWith('/intelligence'))return route.fulfill({json:{case_summary:{reference:'TEST-STAFF-001',description:'Synthetic complaint',category:'Water',locality:'Demo',language:'en',status:'triage'},outcome:'human_review_required',sla:'within_sla',policy_version:1,version:2,workflow_execution:{type:'intake_advisory',status:'completed',started_at:null,completed_at:null,steps:[{key:'advisory',type:'langgraph',status:'completed',attempts:1,started_at:null,completed_at:null}]},evidence:[],duplicate_candidates:[]}});
      if(path.endsWith('/admin/civic-intelligence'))return route.fulfill({json:{hotspots:[],graph:[],limitations:[],historical_unresolved_workload:{},recommendations:[]}});
      if(path.endsWith('/admin/staff-departments'))return route.fulfill({json:Array.from({length:20},(_,i)=>({id:i===0?'synthetic-department':'dept-'+i,name:'Synthetic department '+(i+1),code:'D'+String(i+1).padStart(3,'0')}))});
-     if(path.endsWith('/admin/staff-invitations')&&route.request().method()==='POST'){const body=route.request().postDataJSON();assert.equal(body.department_id,'synthetic-department');assert.equal(body.portal,'department');assert.equal(body.email,'dept@staff.invalid');return route.fulfill({status:201,json:{id:'synthetic-invitation-id',invitation:'synthetic-generated-invitation-123',portal:'department',expires_at:'2026-12-01T00:00:00Z'}})}
+     if(path.endsWith('/admin/department-contact-directory'))return route.fulfill({json:departmentContactEmail?[{department_id:'synthetic-department',email:departmentContactEmail,operational:true}]:[]});
+     if(path.endsWith('/admin/staff-departments/synthetic-department/contact-email')&&route.request().method()==='PUT'){departmentContactEmail=route.request().postDataJSON().email;assert.equal(departmentContactEmail,'water@department.gov.in');return route.fulfill({json:{department_id:'synthetic-department',email:departmentContactEmail,operational:true}})}
+     if(path.endsWith('/admin/staff-invitations')&&route.request().method()==='GET')return route.fulfill({json:issuedStaffInvitations});
+     if(path.endsWith('/admin/staff-invitations')&&route.request().method()==='POST'){const body=route.request().postDataJSON();assert.equal(body.department_id,'synthetic-department');assert.equal(body.portal,'officer');assert.match(body.email,/^staff\d*@staff\.invalid$/);const invitation={id:'synthetic-invitation-'+issuedStaffInvitations.length,email:body.email,portal:'officer',department_id:'synthetic-department',status:'pending',model:43,expires_at:'2026-12-01T00:00:00Z'};issuedStaffInvitations.push(invitation);return route.fulfill({status:201,json:{id:invitation.id,invitation:'synthetic-generated-invitation-'+issuedStaffInvitations.length,portal:'officer',expires_at:'2026-12-01T00:00:00Z'}})}
      if(path.endsWith('/admin/operations'))return route.fulfill({json:{period_start:'2026-01-01T00:00:00Z',period_end:'2026-01-30T00:00:00Z',minimum_sample:5,grievance_statuses:{},sla_statuses:{},work_orders:{},workflow_health:{completed:1},outbox_health:{published:1},audit_activity:{},stage_durations:[],policies:[],limitations:[]}});
      return route.fulfill({json:[]});
     });
@@ -297,12 +300,32 @@ const assert = require('node:assert/strict');
     await staffPage.getByRole('button',{name:'User guide',exact:true}).click();
     await staffPage.locator('.user-guide').getByRole('heading',{name:'User guide',exact:true}).waitFor();
     await staffPage.getByRole('button',{name:menu,exact:true}).click();
-    if(portal==='admin'){await staffPage.getByRole('heading',{name:'Live operational intelligence'}).waitFor();await staffPage.getByRole('button',{name:'Staff accounts',exact:true}).click();await staffPage.getByRole('heading',{name:'Department administrators · 0/20'}).waitFor();
+    if(portal==='admin'){
+      await staffPage.getByRole('heading',{name:'Live operational intelligence'}).waitFor();
+      await staffPage.getByRole('button',{name:'Staff accounts',exact:true}).click();
+      await staffPage.getByRole('heading',{name:'Department administrators · 0/20'}).waitFor();
       assert.equal(await staffPage.getByRole('button',{name:'Add staff email',exact:true}).count(),20);
+      assert.equal(await staffPage.getByRole('button',{name:'Add department email',exact:true}).count(),20);
+      await staffPage.getByRole('button',{name:'Add department email',exact:true}).first().click();
+      await staffPage.getByLabel('Department contact email',{exact:true}).fill('water@department.gov.in');
+      await staffPage.getByRole('button',{name:'Save department email',exact:true}).click();
+      await staffPage.getByText('Department email: water@department.gov.in',{exact:true}).waitFor();
       await staffPage.getByRole('button',{name:'Add staff email',exact:true}).first().click();
-      await staffPage.getByLabel('Staff email',{exact:true}).fill('dept@staff.invalid');
-      await staffPage.getByRole('button',{name:'Cancel',exact:true}).click();
-      await staffPage.getByRole('button',{name:'Add staff email',exact:true}).first().click();await staffPage.getByLabel('Staff email',{exact:true}).fill('dept@staff.invalid');await staffPage.getByRole('button',{name:'Generate invitation',exact:true}).click();await staffPage.getByLabel('Generated invitation code').waitFor();assert.equal(await staffPage.getByLabel('Generated invitation code').inputValue(),'synthetic-generated-invitation-123');assert.equal(await staffPage.getByText('Advanced staff administration',{exact:true}).count(),0);await staffPage.getByRole('button',{name:'Hide code'}).click();assert.equal(await staffPage.getByLabel('Generated invitation code').count(),0);}
+      await staffPage.getByLabel('Staff email',{exact:true}).fill('staff@staff.invalid');
+      await staffPage.getByRole('button',{name:'Generate invitation',exact:true}).click();
+      await staffPage.getByLabel('Generated invitation code').waitFor();
+      assert.equal(await staffPage.getByLabel('Generated invitation code').inputValue(),'synthetic-generated-invitation-1');
+      await staffPage.getByRole('button',{name:'Hide code'}).click();
+      await staffPage.getByRole('button',{name:'Add staff email',exact:true}).first().click();
+      await staffPage.getByLabel('Staff email',{exact:true}).fill('staff2@staff.invalid');
+      await staffPage.getByRole('button',{name:'Generate invitation',exact:true}).click();
+      await staffPage.getByLabel('Generated invitation code').waitFor();
+      assert.equal(issuedStaffInvitations.length,2);
+      assert.equal(await staffPage.getByLabel('Generated invitation code').inputValue(),'synthetic-generated-invitation-2');
+      assert.equal(await staffPage.getByText('Advanced staff administration',{exact:true}).count(),0);
+      await staffPage.getByRole('button',{name:'Hide code'}).click();
+      assert.equal(await staffPage.getByLabel('Generated invitation code').count(),0);
+    }
     if(portal!=='admin'){await staffPage.getByRole('button',{name:'Queue',exact:true}).click();await staffPage.getByText('TEST-STAFF-001',{exact:true}).waitFor();await staffPage.getByLabel('Search cases').fill('not-a-case');await staffPage.getByText('No matching cases.',{exact:true}).waitFor();await staffPage.getByLabel('Search cases').fill('TEST-STAFF');await staffPage.getByRole('button',{name:'Open case',exact:true}).click();
      await staffPage.getByText('Incident relationship map',{exact:true}).first().click();
      const incident=staffPage.getByTestId('incident-map-'+portal);await incident.waitFor();assert.equal(await incident.count(),1);await incident.locator(':scope > h3').waitFor();assert.equal(await incident.locator(':scope > h3').textContent(),'Incident relationship map');await incident.locator('.incident-members').getByText('TEST-RELATED-002',{exact:true}).waitFor();

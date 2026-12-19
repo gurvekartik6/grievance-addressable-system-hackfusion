@@ -62,6 +62,55 @@ def test_department_admin_email_requires_single_use_invitation():
             actor=actor,db=None))
     assert exc.value.status_code==409
 
+def test_department_contact_email_is_operational_and_separate_from_staff_accounts(monkeypatch):
+    import asyncio
+    from contextlib import asynccontextmanager
+    from unittest.mock import AsyncMock, MagicMock
+    from uuid import uuid4
+    from backend.app.api.v1.endpoints import staff_email
+
+    department_id=uuid4()
+    department=SimpleNamespace(id=department_id,is_active=True,source_department_id='SRC-1')
+    actor=SimpleNamespace(user_id=uuid4(),allows=lambda _:True)
+    class Database:
+        def __init__(self):
+            self.scalar=AsyncMock(return_value=None)
+            self.get=AsyncMock(return_value=department)
+            self.flush=AsyncMock()
+            self.add=MagicMock()
+        @asynccontextmanager
+        async def begin(self):
+            yield
+    db=Database()
+    monkeypatch.setattr(staff_email,'enrollment_lock',AsyncMock())
+    result=asyncio.run(staff_email.set_department_contact_email(
+        department_id,
+        staff_email.DepartmentContactEmail(email='water@department.gov.in'),
+        actor=actor,
+        db=db,
+    ))
+    record=next(item for item in db.add.call_args_list[0].args if item is not None)
+    assert result=={'department_id':str(department_id),'email':'water@department.gov.in','operational':True}
+    assert record.scope==staff_email.DIRECTORY_SCOPE
+    assert record.resource_id==department_id
+    assert record.response_snapshot['email']=='water@department.gov.in'
+    assert record.response_snapshot['operational'] is True
+
+def test_officer_staff_slots_allow_multiple_accounts_per_department():
+    import asyncio
+    from unittest.mock import AsyncMock
+    from uuid import uuid4
+    from backend.app.services.staff_roles import check_slot
+
+    department_id=uuid4()
+    db=SimpleNamespace(
+        get=AsyncMock(return_value=SimpleNamespace(id=department_id,is_active=True)),
+        scalar=AsyncMock(),
+    )
+    asyncio.run(check_slot(db,'officer',department_id))
+    asyncio.run(check_slot(db,'officer',department_id))
+    assert db.scalar.await_count==0
+
 @pytest.mark.parametrize('email',[None,'different@staff.example.org'])
 def test_department_invitation_rejects_nonmatching_verified_email(email):
     import asyncio
