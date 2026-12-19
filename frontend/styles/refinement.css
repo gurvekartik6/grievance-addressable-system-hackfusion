@@ -93,3 +93,8 @@ html:not([data-service-theme=dark]){
  .civic-workspace .district-board .m45-kpis button{padding:10px}
  .district-grid>article{padding:10px}
 }
+
+/* Keep the public tracking action readable on its white background. */
+.civic-service .service-landing .actions a.secondary-link,
+.civic-service .service-landing .actions a.secondary-link:hover,
+.civic-service .service-landing .actions a.secondary-link:focus-visible{color:#000;background:#fff}
