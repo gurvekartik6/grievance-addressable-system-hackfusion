@@ -1,0 +1,17 @@
+'use client';
+import {useEffect,useState} from 'react';
+import {tr} from '../lib/i18n';
+import {request,errorMessage,ApiError} from '../lib/api';
+import {Feedback} from './feedback';
+import type {WorkspaceProps} from './workspace-shared';
+type Counts=Record<string,number|null>;
+type Overview={grievance_statuses:Counts;sla_statuses:Counts;department_workload:{department:string;status:string;count:number|null}[];department_sla:{department:string;status:string;count:number|null}[]};
+export default function DistrictOverview({token,lang,logout,onChange}:WorkspaceProps&{onChange:(view:string)=>void}){
+ const [data,D]=useState<Overview|null>(null),[busy,B]=useState(true),[error,E]=useState(''),[updated,U]=useState<Date|null>(null),[revision,R]=useState(0);
+ useEffect(()=>{let active=true;B(true);E('');request<Overview>(token,'/admin/operations').then(d=>{if(active){D(d);U(new Date())}}).catch(e=>{if(active){E(errorMessage(e));if(e instanceof ApiError&&e.status===401)logout()}}).finally(()=>{if(active)B(false)});return()=>{active=false}},[token,revision]);
+ const t=(s:string)=>tr(lang,s);
+ const sum=(counts:Counts|undefined,keep:(s:string)=>boolean)=>{if(!counts)return null;const selected=Object.entries(counts).filter(([k])=>keep(k));return selected.some(([,v])=>v===null)?null:selected.reduce((a,[,v])=>a+(v??0),0)};
+ const statuses=data?.grievance_statuses,closed=(s:string)=>s==='closed';
+ const items:[string,number|null,string][]=[['Total complaints',sum(statuses,()=>true),'analytics'],['Pending complaints',sum(statuses,s=>!closed(s)),'analytics'],['Resolved complaints',sum(statuses,closed),'analytics'],['Overdue complaints',sum(data?.sla_statuses,s=>s==='breached'),'analytics']];
+ return <section className="m45-overview"><div className="desk-title"><h3>{t('District overview')}</h3><button disabled={busy} type="button" onClick={()=>R(n=>n+1)}>{t('Refresh')}</button></div><Feedback busy={busy} message={error} error lang={lang}/>{updated&&<small>{t('Last updated')} · {updated.toLocaleString(lang)}</small>}<div className="m45-kpis">{items.map(([label,value,target])=><button type="button" key={label} onClick={()=>onChange(target)}><small>{t(label)}</small><strong>{value?.toLocaleString(lang)??'—'}</strong></button>)}</div><p>{t('Operational data; protected cases excluded from civic metrics.')}</p><p>{t('Null means fewer than five observations.')}</p><details className="workspace-detail"><summary>{t('Department performance')}</summary><div className="table-scroll"><table><thead><tr><th>{t('Department')}</th><th>{t('Status')}</th><th>{t('Total complaints')}</th></tr></thead><tbody>{data?.department_workload?.map(row=><tr key={row.department+row.status}><td>{t(row.department)}</td><td>{t(row.status.replaceAll('_',' '))}</td><td>{row.count??'—'}</td></tr>)}</tbody></table></div><h4>{t('SLA')}</h4><div className="table-scroll"><table><thead><tr><th>{t('Department')}</th><th>{t('Status')}</th><th>{t('Total complaints')}</th></tr></thead><tbody>{data?.department_sla?.map(row=><tr key={row.department+row.status}><td>{t(row.department)}</td><td>{t(row.status.replaceAll('_',' '))}</td><td>{row.count??'—'}</td></tr>)}</tbody></table></div></details><div className="m45-kpis">{[['Department performance','analytics'],['Disputes','disputes'],['Staff accounts','invitations'],['System health','devops'],['AI monitoring','operations'],['Simulation','simulation']].map(([label,target])=><button key={target} onClick={()=>onChange(target)}>{t(label)} →</button>)}</div></section>
+}

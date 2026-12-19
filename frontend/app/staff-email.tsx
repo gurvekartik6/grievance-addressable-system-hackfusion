@@ -51,6 +51,9 @@ export default function StaffEmail(props: WorkspaceProps) {
     [inviteRole, setInviteRole] = useState<'officer' | 'department'>('officer'),
     [contactEdit, setContactEdit] = useState(''),
     [query, search] = useState('');
+  const [tab,setTab]=useState<'departments'|'staff'|'invitations'>('departments');
+  const [page,setPage]=useState(0);
+  useEffect(()=>setPage(0),[tab,query]);
   const [generated, setGenerated] = useState<{
     departmentId: string;
     recipient: string;
@@ -111,6 +114,12 @@ export default function StaffEmail(props: WorkspaceProps) {
   const admin = (id: string) =>
     people.find((p) => p.active && p.portal === 'department' && p.department_id === id);
   const match = (text: string) => text.toLowerCase().includes(query.toLowerCase().trim());
+  const departmentRows=departments.filter(d=>generated?.departmentId===d.id||match([d.name,d.code,contacts.find(c=>c.department_id===d.id)?.email||'',...people.filter(p=>p.department_id===d.id).map(p=>p.email||''),...pending.filter(i=>i.department_id===d.id).map(i=>i.email||''),...invites.filter(i=>i.department_id===d.id).map(i=>i.email||'')].join(' ')));
+  const staffRows=people.filter(p=>match(p.name+' '+(p.email||'')+' '+(departments.find(d=>d.id===p.department_id)?.name||''))).sort((a,b)=>Number(b.legacy)-Number(a.legacy));
+  const inviteRows=invites.filter(i=>match([i.email||'',departments.find(d=>d.id===i.department_id)?.name||'',departments.find(d=>d.id===i.department_id)?.code||''].join(' ')));
+  const count=tab==='departments'?departmentRows.length:tab==='staff'?staffRows.length:inviteRows.length;
+  const pageSize=10;
+  const currentPage=Math.min(page,Math.max(0,Math.ceil(count/pageSize)-1));
   async function copyInvitation(code: string) {
     c.Failed(false);
     try {
@@ -144,6 +153,9 @@ export default function StaffEmail(props: WorkspaceProps) {
       <Feedback lang={lang} busy={c.busy} message={c.message} error={c.failed} />
       {c.initialLoaded && (
         <fieldset disabled={c.busy}>
+          <div className="m45-tabs">{(["departments","staff","invitations"] as const).map((key,i)=><button key={key} type="button" aria-pressed={key===tab} onClick={()=>{if(generated&&!window.confirm(t("Hide the previous invitation code?")))return;setGenerated(null);setTab(key);setPage(0)}}>{t(["Departments","Staff accounts","Invitations"][i])}</button>)}</div>
+          <label>{t("Search")}<input type="search" value={query} onChange={e=>search(e.target.value)}/></label>
+          {tab==="departments"&&<>
           <p>
             {t(
               'Set one contact email for each department, then add staff accounts separately. You can invite multiple officers; each invitation is bound to that staff member email and department.',
@@ -185,11 +197,7 @@ export default function StaffEmail(props: WorkspaceProps) {
               <button>{t('Add department')}</button>
             </form>
           </details>
-          <label>
-            {t('Search')}
-            <input type="search" value={query} onChange={(e) => search(e.target.value)} />
-          </label>
-          {departments.map((d) => {
+          {departmentRows.slice(currentPage*pageSize,(currentPage+1)*pageSize).map((d) => {
             const assigned = admin(d.id);
             const legacyApproval = pending.find(
               (p) => p.model === 43 && p.department_id === d.id && p.portal === 'department',
@@ -203,22 +211,6 @@ export default function StaffEmail(props: WorkspaceProps) {
               (invite) => invite.department_id === d.id && invite.status === 'pending',
             );
             const departmentEmail = departmentContact?.operational ? departmentContact.email : '';
-            if (
-              generated?.departmentId !== d.id &&
-              !match(
-                [
-                  d.name,
-                  d.code,
-                  departmentEmail,
-                  legacyApproval?.email || '',
-                  ...people
-                    .filter((person) => person.department_id === d.id)
-                    .map((person) => person.email || ''),
-                  ...staffInvites.map((invite) => invite.email || ''),
-                ].join(' '),
-              )
-            )
-              return null;
             return (
               <article className="desk-card" key={d.id}>
                 <div className="desk-title">
@@ -429,10 +421,10 @@ export default function StaffEmail(props: WorkspaceProps) {
               </article>
             );
           })}
+          </>}
+          {tab==='staff'&&<>
           <h3>{t('Staff accounts')}</h3>
-          {people
-            .filter((p) => match(p.name + ' ' + (p.email || '')))
-            .sort((a, b) => Number(b.legacy) - Number(a.legacy))
+          {staffRows.slice(currentPage*pageSize,(currentPage+1)*pageSize)
             .map((p) => (
               <details
                 key={[p.id, p.portal, p.active, p.department_id, p.protected].join('-')}
@@ -520,6 +512,8 @@ export default function StaffEmail(props: WorkspaceProps) {
                 )}
               </details>
             ))}
+          </>}
+          {tab==='invitations'&&<>
           <h3>{t('Approved staff emails')}</h3>
           {pending
             .filter(
@@ -555,16 +549,7 @@ export default function StaffEmail(props: WorkspaceProps) {
               </article>
             ))}
           <h3>{t('Invitation history')}</h3>
-          {invites
-            .filter((invite) =>
-              match(
-                [
-                  invite.email || '',
-                  departments.find((d) => d.id === invite.department_id)?.name || '',
-                  departments.find((d) => d.id === invite.department_id)?.code || '',
-                ].join(' '),
-              ),
-            )
+          {inviteRows.slice(currentPage*pageSize,(currentPage+1)*pageSize)
             .map((invite) => (
               <article key={invite.id} className="desk-row">
                 <div>
@@ -610,6 +595,8 @@ export default function StaffEmail(props: WorkspaceProps) {
                 )}
               </article>
             ))}
+          </>}
+          <div className="m45-pagination"><button type="button" disabled={currentPage===0} onClick={()=>setPage(currentPage-1)}>{t("Previous page")}</button><span>{t("Page")} {currentPage+1} / {Math.max(1,Math.ceil(count/pageSize))}</span><button type="button" disabled={(currentPage+1)*pageSize>=count} onClick={()=>setPage(currentPage+1)}>{t("Next page")}</button></div>
         </fieldset>
       )}
     </section>

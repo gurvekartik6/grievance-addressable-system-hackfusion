@@ -64,6 +64,7 @@ export default function CaseActions({
   const [photos, update] = useState<PhotoInput>({}),
     [photoBusy, setPhotoBusy] = useState(false);
   const [more, setMore] = useState(false);
+  const [officerQuery,setOfficerQuery]=useState('');
   const { version, status, assignment, life } = g;
   const active = ['assigned', 'in_progress'].includes(status);
   const orders = (g.order_summaries || []).filter((o) => o.current_cycle);
@@ -144,17 +145,18 @@ export default function CaseActions({
                     {t('No eligible officer. Check availability and clearance in Officers.')}
                   </p>
                 )}
+                <label>{t('Search officers')}<input type="search" value={officerQuery} onChange={e=>setOfficerQuery(e.target.value)}/></label>
                 <label>
                   {t('Assigned officer')}
                   <select required value={officer} onChange={(e) => setOfficer(e.target.value)}>
                     <option value="">{t('Choose officer')}</option>
-                    {g.people.map((p) => (
+                    {g.people.filter(p=>p.id===officer||[p.name,p.email].some(v=>(v||"").toLowerCase().includes(officerQuery.trim().toLowerCase()))).map((p) => (
                       <option
                         key={p.id}
                         disabled={!p.available || p.email === g.assignee_email}
                         value={p.id}
                       >
-                        {p.email || p.name} ·{' '}
+                        {p.name || p.email} {p.name&&p.email?' · '+p.email:''} ·{' '}
                         {t(!p.active ? 'Inactive' : !p.available ? 'Unavailable' : 'Active')} ·{' '}
                         {p.active_workload}/{p.capacity}
                       </option>

@@ -7,6 +7,7 @@ import '../styles/control-density.css';
 import '../styles/workspace-final.css';
 import '../styles/staff-desk.css';
 import '../styles/insights.css';
+import '../styles/m45.css';
 import {SessionProvider} from './session';
 import {ToastProvider} from './toast';
 import {PwaProvider} from './pwa-provider';

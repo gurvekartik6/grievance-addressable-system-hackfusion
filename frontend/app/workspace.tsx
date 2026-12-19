@@ -196,12 +196,7 @@ export default function Home({ route }: { route?: number }) {
           </span>
         </Link>
         <div className="civic-header-tools">
-          <Link prefetch={false} href="/how-it-works#portal-guides">
-            {tr(lang, 'User guide')}
-          </Link>
-          <Link prefetch={false} href="/faq">
-            {tr(lang, 'Help & FAQ')}
-          </Link>
+
           <select
             aria-label={tr(lang, 'Language')}
             value={lang}
@@ -218,7 +213,7 @@ export default function Home({ route }: { route?: number }) {
             <option value="gu">ગુજરાતી</option>
             <option value="te">తెలుగు</option>
           </select>
-          <Preferences lang={lang} />
+          <details className="m45-account-menu"><summary>{tr(lang, "Menu")}</summary><div className="m45-menu-panel"><Link href="/how-it-works#portal-guides">{tr(lang,"User guide")}</Link><Link href="/faq">{tr(lang,"Help & FAQ")}</Link><Preferences lang={lang} />
           {session && loginEnabled && process.env.NEXT_PUBLIC_ISOLATED_DEMO !== 'true' && (
             <button
               type="button"
@@ -241,6 +236,7 @@ export default function Home({ route }: { route?: number }) {
               {tr(lang, 'Sign out')}
             </button>
           )}
+          </div></details>
         </div>
       </header>
       <PwaNotice lang={lang} />
@@ -276,12 +272,12 @@ export default function Home({ route }: { route?: number }) {
             <DemoLogin lang={lang} />
             {loginEnabled && (
               <button disabled={!online || checking || signing} onClick={() => void signIn()}>
-                {tr(lang, 'Sign in with identity provider')}
+                {tr(lang, 'Sign in')}
               </button>
             )}
             {loginEnabled && (
               <button disabled={!online || checking || signing} onClick={() => void signIn(true)}>
-                {tr(lang, 'Register')}
+                {tr(lang, 'Create account')}
               </button>
             )}
             {process.env.NODE_ENV !== 'production' && (

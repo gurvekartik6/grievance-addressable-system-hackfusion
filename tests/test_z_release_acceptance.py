@@ -321,6 +321,9 @@ def test_signed_identity_multi_role_grievance_lifecycle(monkeypatch):
                 resolved=await call("reviewer","POST",base+"/resolution/approve",{"version":proposed["version"]})
                 closed=await call("citizen","POST",citizen+"/resolution/accept",{"version":resolved["version"]})
                 assert closed["status"]=="closed"
+                assert (await call("primary","GET","/workspace/completed-work"))["count"]==1
+                await call("citizen","GET","/workspace/completed-work",status=403)
+                assert not any(row["id"]==str(gid) for row in await call("primary","GET","/workspace/grievances?mode=officer"))
                 timeline=await call("citizen","GET","/citizen/grievances/"+receipt["tracking_reference"]+"/timeline")
                 assert timeline[-1]["status"]=="closed"
                 await call("citizen","GET","/admin/operations",status=403)

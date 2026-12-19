@@ -4,6 +4,7 @@ import { tr } from '../lib/i18n';
 import type { StaffCase, Lang } from './workspace-shared';
 export type CaseRow = StaffCase & {
   category: string;
+  priority?: string;
   locality: string;
   due_at: string | null;
   dispute: boolean;
@@ -39,6 +40,7 @@ export default function StaffQueue({
   const t = (k: string) => tr(lang, k);
   const [input, setInput] = useState(filter.query);
   const states = [
+    'due_today','overdue',
     ...(department
       ? [
           'unassigned',
@@ -58,15 +60,8 @@ export default function StaffQueue({
     'awaiting_dependency',
     'resolution_proposed',
   ];
-  const term = input.trim().toLowerCase();
-  const visible =
-    term && input !== filter.query
-      ? cases.filter((row) =>
-          [row.reference, row.department_name, row.locality, row.category].some((v) =>
-            v?.toLowerCase().includes(term),
-          ),
-        )
-      : cases;
+  const term = filter.query.trim().toLowerCase();
+  const visible = cases;
   return (
     <section className="desk">
       <div className="desk-title">
@@ -82,6 +77,7 @@ export default function StaffQueue({
           {t('Refresh cases')}
         </button>
       </div>
+      <div className="m45-tabs">{(department?['unassigned','overdue','resolution_proposed']:['due_today','overdue','in_progress']).map(state=><button type="button" aria-pressed={filter.state===state} key={state} onClick={()=>search({query:input.trim(),state,offset:0})}>{t(state.replaceAll('_',' '))}</button>)}</div>
       <form
         className="desk-filter"
         onSubmit={(e) => {
@@ -130,7 +126,7 @@ export default function StaffQueue({
             <p>
               {row.locality} · {t(row.department_name)}
             </p>
-            <small>{row.reference}</small>
+            <small>{row.reference}</small>{row.priority&&<p>{t("Priority")} · {t(row.priority)}</p>}
           </div>
           <div>
             <span className="desk-tag">

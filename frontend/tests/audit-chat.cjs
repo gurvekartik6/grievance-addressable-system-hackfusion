@@ -33,7 +33,7 @@ for(const [role,id] of [['citizen','citizen']]){
   if(await input.isVisible()){
    let label=await p.locator('label[for="conversation-answer"]').allTextContents();
    await input.fill(k===0?'Water pipeline is leaking near the main market in Mudkhed for three days.':/name/i.test(label.join(' '))?'Example Tester':'Mudkhed');
-   await p.getByRole('button',{name:'Send answer'}).click();
+   await p.getByRole('button',{name:'Next'}).click();
   }else if(await p.locator('.conversation-choices').isVisible()){
    const option=p.locator('.conversation-choices button').first();
    if(await option.count())await option.click();else await p.locator('.conversation-choices select').selectOption({index:1});

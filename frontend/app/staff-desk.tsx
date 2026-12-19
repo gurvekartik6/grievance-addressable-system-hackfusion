@@ -24,6 +24,7 @@ export default function StaffDesk({ department, ...props }: WorkspaceProps & { d
   const [selected, select] = useState<Detail | null>(null);
   const [compatible, setCompatible] = useState(false);
   const [focus, setFocus] = useState('');
+  const [completed, setCompleted] = useState<number|null>(null);
   const mode = department ? 'department' : 'officer';
   const t = (s: string) => tr(lang, s);
   async function load(f: Filter) {
@@ -32,6 +33,7 @@ export default function StaffDesk({ department, ...props }: WorkspaceProps & { d
     if (f.state) params.set('state', f.state);
     const rows = await api<CaseRow[]>('/workspace/grievances?' + params);
     setCases(rows);
+    if(!department){try{const result=await api<{count:number}>('/workspace/completed-work');setCompleted(typeof result.count==='number'?result.count:null)}catch{setCompleted(null)}}
     setFilter(f);
     InitialLoaded(true);
   }
@@ -121,28 +123,18 @@ export default function StaffDesk({ department, ...props }: WorkspaceProps & { d
         show('queue') &&
         (!initialLoaded && !controller.busy ? (
           <button onClick={refresh}>{t('Refresh cases')}</button>
-        ) : selected ? (
-          <CaseActions
-            key={selected.id + selected.version}
-            {...props}
-            item={selected}
-            department={department}
-            back={back}
-            refresh={() => open(selected.id)}
-            act={act}
-            intelligence={() => change('intelligence')}
-          />
-        ) : (
-          initialLoaded && (
-            <StaffQueue
-              lang={lang}
-              department={department}
-              cases={cases}
-              open={open}
-              filter={filter}
-              search={(f) => void run(() => load(f), true)}
-            />
-          )
+        ) : initialLoaded && (
+          <div className={department ? 'm45-case-split'+(selected?' has-selection':'') : ''}>
+            <div className={selected&&!department?'m45-officer-list-hidden':'m45-case-list'}>
+              {!department&&<div className="m45-kpis"><article><small>{t('Completed work')}</small><strong>{completed??'—'}</strong></article></div>}
+              <StaffQueue lang={lang} department={department} cases={cases} open={open}
+                filter={filter} search={(f) => void run(() => load(f), true)} />
+            </div>
+            {selected && <div className="m45-case-detail"><CaseActions
+              key={selected.id + selected.version} {...props} item={selected} department={department}
+              back={back} refresh={() => open(selected.id)} act={act}
+              intelligence={() => change('intelligence')} /></div>}
+          </div>
         ))}
       {department && show('team') && <Team {...props} />}
       {department && show('coordination') && (

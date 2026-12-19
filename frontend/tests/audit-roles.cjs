@@ -22,15 +22,15 @@ for(const [role,id] of [['admin','admin'],['citizen','citizen'],['department','w
  const nav=p.locator('.service-navigation');
  await nav.waitFor();
  await p.addScriptTag({path:require.resolve('axe-core/axe.min.js')});
- const names=await nav.locator('button').allTextContents();
+ await p.setViewportSize({width:1366,height:768});const menuButtons=nav.locator('.m45-primary button,.m45-desktop button');const names=await menuButtons.allTextContents();
  for(let i=0;i<names.length;i++){
-  const button=nav.locator('button').nth(i);
-  if(!await button.isVisible())await nav.locator('summary').click();
+  await p.setViewportSize({width:1366,height:768});const button=menuButtons.nth(i);
+  if(!await button.isVisible())await nav.locator('.workspace-advanced summary').click();
   await button.click();
   await p.waitForLoadState('networkidle');
   await p.waitForTimeout(200);
   const task=names[i];
-  if(task.includes('Analytics')){
+  if(task.includes('Department performance')){
    await p.locator('select[name=category] option').nth(1).waitFor({state:'attached'});
    await p.locator('select[name=category]').selectOption('C003');
    await p.getByRole('button',{name:'Apply filters'}).click();
@@ -47,7 +47,7 @@ for(const [role,id] of [['admin','admin'],['citizen','citizen'],['department','w
     await p.getByText('Projected backlog after 7 days').waitFor();
     assert.match(await p.locator('body').innerText(),/176/);
   }
-  if(task.includes('Operations'))await p.getByText('Resolution follow-up',{exact:true}).waitFor();
+  if(task.includes('AI monitoring'))await p.getByText('Resolution follow-up',{exact:true}).waitFor();
   const overflow=[],issues=[];
   for(const [width,height] of [[320,568],[375,667],[430,932],[768,1024],[1024,1366],[1280,720],[1366,768],[1440,900],[1920,1080]]){
    await p.setViewportSize({width,height});await p.evaluate(()=>new Promise(r=>requestAnimationFrame(r)));

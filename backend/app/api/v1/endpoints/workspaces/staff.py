@@ -1,7 +1,7 @@
 """Staff queue and incident projections, scoped to authorized cases."""
 from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from sqlalchemy import select, or_, and_
+from sqlalchemy import select, or_, and_, func
 from pydantic import BaseModel, ConfigDict
 from typing import Literal
 from sqlalchemy.orm import aliased
@@ -57,11 +57,33 @@ async def staff_grievances(mode: str=Query(...,pattern='^(officer|department|dis
         term=search.strip()
         q=q.where(or_(Grievance.public_reference.icontains(term,autoescape=True),Department.name.icontains(term,autoescape=True),GrievanceCategory.name.icontains(term,autoescape=True),Grievance.locality_code.icontains(term,autoescape=True)))
     if isinstance(state,str) and state:
-        if state=='unassigned':
+        if state in ('due_today','overdue'):
+            from datetime import datetime, timezone, timedelta
+            now=datetime.now(timezone.utc)
+            if state=='overdue': q=q.where(Grievance.due_at<now)
+            else:
+                ist=timezone(timedelta(hours=5,minutes=30))
+                tomorrow=(now.astimezone(ist)+timedelta(days=1)).replace(hour=0,minute=0,second=0,microsecond=0)
+                q=q.where(Grievance.due_at>=now,Grievance.due_at<tomorrow)
+        elif state=='unassigned':
             q=q.where(~assigned,Grievance.status.in_(['triage','reopened','human_review','assignment_pending','assigned','in_progress']),~dispute)
         else: q=q.where(Grievance.status==state)
     q=q.order_by(Grievance.due_at.asc().nulls_last(),Grievance.created_at,Grievance.id).offset(offset).limit(limit)
-    return [{'id':str(g.id),'reference':g.public_reference,'status':g.status,'version':g.version,'department_id':str(did),'department_name':name,'category':category,'locality':g.locality_code,'due_at':g.due_at,'dispute':pending,'designated':designated} for g,name,did,category,pending,designated in (await db.execute(q)).all()]
+    return [{'id':str(g.id),'reference':g.public_reference,'status':g.status,'version':g.version,'department_id':str(did),'department_name':name,'category':category,'priority':g.priority,'locality':g.locality_code,'due_at':g.due_at,'dispute':pending,'designated':designated} for g,name,did,category,pending,designated in (await db.execute(q)).all()]
+
+@router.get('/workspace/completed-work')
+async def completed_work(actor=Depends(principal),db=Depends(get_db_session)):
+    """Count completed personal assignments, without expanding historical case access."""
+    if not actor.user_id or not capabilities(actor)['officer']:
+        raise HTTPException(403,'Forbidden')
+    from backend.app.models.registry import Assignment
+    dept=GrievanceCategory.responsible_department_id
+    q=select(func.count(func.distinct(Grievance.id))).select_from(Grievance).join(Assignment,Assignment.grievance_id==Grievance.id).join(GrievanceCategory,Grievance.category_id==GrievanceCategory.id).where(
+        case_filter(),Assignment.assignee_user_id==actor.user_id,Assignment.status=='completed',
+        Assignment.department_id==dept,department_scope(actor,'execution:write',dept),
+        Grievance.status.in_(['resolved','closed']),
+        or_(and_(Grievance.is_sensitive.is_(False),Grievance.identity_hidden.is_(False),GrievanceCategory.sensitive.is_(False),GrievanceCategory.identity_hiding.is_(False)),department_scope(actor,'review:sensitive',dept)))
+    return {'count':int(await db.scalar(q) or 0)}
 
 @router.get('/workspace/department-options')
 async def department_options(actor=Depends(principal),db=Depends(get_db_session)):

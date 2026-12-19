@@ -2,6 +2,14 @@ const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
 (async () => {
  const browser = await chromium.launch({headless:true});
+ async function navTo(page,name){
+   const nav=page.locator('.service-navigation');
+   const mobile=await nav.locator('.m45-more summary').isVisible();
+   const direct=nav.locator('.m45-primary').getByRole('button',{name,exact:true});
+   if(await direct.count()){await direct.click();return}
+   if(mobile){const more=nav.locator('.m45-more');if(!await more.evaluate(x=>x.open))await more.locator('summary').click();await more.getByRole('button',{name,exact:true}).click();if(await more.evaluate(x=>x.open))await more.locator('summary').click()}
+   else {const advanced=nav.locator('.workspace-advanced');const target=nav.locator('.m45-desktop button').filter({has:page.getByText(name,{exact:true})});if(!await target.isVisible()&&await advanced.count())await advanced.locator('summary').click();await target.click()}
+ }
  async function assertControlDensity(page,selector,label){
   await page.setViewportSize({width:1280,height:844});
   const desktop=page.locator(selector).first();await desktop.waitFor({state:'visible'});
@@ -24,13 +32,15 @@ const assert = require('node:assert/strict');
   await page.goto('http://127.0.0.1:3000/');
   await page.getByRole('heading',{name:'Public grievance services'}).waitFor();
   assert.equal(await page.getByRole('button',{name:'Sign out'}).count(),0);
-  await page.getByRole('heading',{name:'Your concerns. Our shared responsibility.'}).waitFor();
-  await page.getByRole('heading',{name:'Quick services'}).waitFor();
+  await page.getByRole('link',{name:'Report a problem'}).waitFor();
+  await page.getByRole('link',{name:'Track my complaint'}).waitFor();
+  await page.locator('.m45-public-menu summary').click();
   await assertControlDensity(page,'.public-header .experience-preferences button','Public preferences');
   await page.getByRole('button',{name:'Dark theme',exact:true}).click();
   await page.waitForFunction(()=>document.documentElement.dataset.serviceTheme==='dark');
   await page.reload();
   await page.waitForFunction(()=>document.documentElement.dataset.serviceTheme==='dark');
+  await page.locator('.m45-public-menu summary').click();
   await page.getByRole('button',{name:'Light theme',exact:true}).click();
   await page.getByRole('button',{name:'Large text',exact:true}).click();
   await page.waitForFunction(()=>document.documentElement.dataset.serviceText==='large');
@@ -39,14 +49,14 @@ const assert = require('node:assert/strict');
   assert.equal(await page.locator('.m13-node').count(),0);
   assert.equal(await page.locator('.demo-strip').count(),0);
   await page.getByRole('combobox',{name:'Language'}).selectOption('gu');
-  await page.getByRole('heading',{name:'ઝડપી સેવાઓ',exact:true}).waitFor();
+  await page.getByRole('link',{name:'સમસ્યા જણાવો',exact:true}).waitFor();
   await page.getByRole('combobox',{name:'ભાષા'}).selectOption('te');
-  await page.getByRole('heading',{name:'త్వరిత సేవలు',exact:true}).waitFor();
+  await page.getByRole('link',{name:'సమస్యను నివేదించండి',exact:true}).waitFor();
   await page.getByRole('combobox',{name:'భాష'}).selectOption('mr');
   await page.getByRole('heading',{name:'सार्वजनिक तक्रार सेवा',exact:true}).waitFor();
-  await page.getByRole('heading',{name:'जलद सेवा',exact:true}).waitFor();
+  await page.getByRole('link',{name:'समस्या नोंदवा',exact:true}).waitFor();
   await page.getByRole('combobox',{name:'भाषा'}).selectOption('hi');
-  await page.getByRole('heading',{name:'त्वरित सेवाएँ',exact:true}).waitFor();
+  await page.getByRole('link',{name:'समस्या बताएं',exact:true}).waitFor();
   await page.getByRole('combobox',{name:'भाषा'}).selectOption('mr');
   await page.goto('http://127.0.0.1:3000/faq');
   await page.getByRole('heading',{name:'वारंवार विचारले जाणारे प्रश्न',exact:true}).waitFor();
@@ -79,6 +89,7 @@ const assert = require('node:assert/strict');
   await page.getByRole('heading',{name:'Public grievance services'}).waitFor();
   await assertResponsive(page,'Homepage');
   await page.setViewportSize({width:320,height:844});
+  await page.locator('.m45-public-menu summary').click();
   await page.getByRole('navigation',{name:'Main navigation'}).getByRole('link',{name:'FAQ',exact:true}).waitFor();
   for(const path of ['features','how-it-works','about','faq','contact','track','privacy']){
    await page.goto('http://127.0.0.1:3000/'+path);
@@ -111,6 +122,7 @@ const assert = require('node:assert/strict');
    if(path.endsWith('/categories')) return route.fulfill({json:[{id:'synthetic-category',code:'TEST',name:'Synthetic category'}]});
    if(path.endsWith('/chat-draft')&&route.request().method()==='PATCH'){chatWrites++;const body=route.request().postDataJSON();assert.equal(body.expected_draft_version,chatDraft.version);chatDraft={...chatDraft,version:chatDraft.version+1,status:'awaiting_citizen_confirmation',draft_fields:body.draft_fields,missing_fields:[]};return route.fulfill({json:chatDraft})}
    if(path.endsWith('/chat-draft/confirm')){chatConfirms++;assert.equal(route.request().postDataJSON().citizen_confirmed,true);assert.ok(route.request().headers()['idempotency-key']);return route.fulfill({json:{grievance_id:'pwa-grievance',tracking_reference:'PWA-TEST-1',status:'submitted'}})}
+   if(path.endsWith('/citizen/drafts')&&route.request().method()==='GET')return route.fulfill({json:[]});
    if(path.endsWith('/citizen/drafts')&&route.request().method()==='POST'){if(route.request().postDataJSON().draft_fields.description==='Sample issue'){chatWrites++;assert.ok(route.request().headers()['idempotency-key']);chatDraft={draft_id:'chat-draft',version:1,status:'needs_clarification',draft_fields:route.request().postDataJSON().draft_fields,missing_fields:['locality_reference','category_candidate']};return route.fulfill({json:chatDraft})}draftAttempts++;if(draftAttempts===1)return route.fulfill({status:409,headers:{'X-Request-ID':'12345678-1234-1234-1234-123456789abc'},json:{detail:'Case state or version conflict'}});return route.fulfill({json:{draft_id:'demo-draft',version:1,status:'awaiting_confirmation',draft_fields:route.request().postDataJSON().draft_fields,missing_fields:[]}});}
    if(path.endsWith('/demo-draft/confirm')){assert.equal(route.request().postDataJSON().citizen_confirmed,true);assert.ok(route.request().headers()['idempotency-key']);return route.fulfill({json:{tracking_reference:'TEST-NEW',status:'submitted'}})}
    if(path.endsWith('/citizen/grievances')) return route.fulfill({json:[syntheticCase()]});
@@ -130,17 +142,21 @@ const assert = require('node:assert/strict');
   await page.goto('http://127.0.0.1:3000/?code=synthetic&state='+state);
   await page.waitForURL('**/citizen');
   await page.getByRole('heading',{name:'Citizen portal',exact:true}).waitFor({state:'visible'});
+  await page.locator('.m45-account-menu summary').click();
   await page.getByRole('button',{name:'Sign out',exact:true}).waitFor({state:'visible'});
+  await page.locator('.m45-account-menu summary').click();
   await page.getByRole('heading',{name:'Start complaint',exact:true}).waitFor({state:'visible'});
   await page.getByText('What problem are you facing?',{exact:true}).waitFor();
   const savedCookie=(await page.context().cookies()).find(c=>c.name==='jansahayak_session');
   assert.ok(savedCookie?.httpOnly,'Session must be HttpOnly');
   assert.ok(!(await page.evaluate(()=>document.cookie)).includes('jansahayak_session'));
   await page.reload();
+  await page.locator('.m45-account-menu summary').click();
   await page.getByRole('button',{name:'Sign out',exact:true}).waitFor();
+  await page.locator('.m45-account-menu summary').click();
   await page.getByText('What problem are you facing?',{exact:true}).waitFor();
   await page.getByLabel('Your answer').fill('Sample issue');
-  await page.getByRole('button',{name:'Send answer',exact:true}).click();
+  await page.getByRole('button',{name:'Next',exact:true}).click();
   await page.getByText('Where did this happen? Enter your village, ward or locality.',{exact:true}).waitFor();
   await page.getByText('Conversation saved',{exact:true}).waitFor();
   await assertResponsive(page,'Citizen conversation');
@@ -148,16 +164,16 @@ const assert = require('node:assert/strict');
   await page.context().setOffline(true);
   await page.locator('.pwa-draft-notice').getByText('You are offline',{exact:true}).waitFor();
   await page.getByLabel('Your answer').fill('Offline test locality');
-  await page.getByRole('button',{name:'Send answer',exact:true}).click();
+  await page.getByRole('button',{name:'Next',exact:true}).click();
   await page.getByText('What name should we use for this complaint?',{exact:true}).waitFor();
   await page.getByLabel('Your answer').fill('Sample citizen');
-  await page.getByRole('button',{name:'Send answer',exact:true}).click();
+  await page.getByRole('button',{name:'Next',exact:true}).click();
   await page.getByLabel('Choose a category yourself').selectOption('synthetic-category');
   await page.getByRole('heading',{name:'Review your complaint',exact:true}).waitFor();
   assert.equal(chatWrites,1);assert.equal(chatConfirms,0);
   assert.equal(await page.getByRole('button',{name:'Yes, submit my complaint'}).isDisabled(),true);
-  await page.getByRole('navigation',{name:'Workspace menu'}).getByRole('button',{name:'User guide',exact:true}).click();
-  await page.getByRole('navigation',{name:'Workspace menu'}).getByRole('button',{name:'Chat',exact:true}).click();
+  await navTo(page,'User guide');
+  await navTo(page,'Report');
   await page.getByRole('heading',{name:'Review your complaint',exact:true}).waitFor();
   assert.ok((await page.locator('.intake-review').innerText()).includes('Offline test locality'));
   assert.equal(await page.evaluate(()=>[...Object.values(localStorage),...Object.values(sessionStorage)].some(v=>String(v).includes('Offline test locality'))),false);
@@ -172,16 +188,16 @@ const assert = require('node:assert/strict');
   await page.getByText('PWA-TEST-1',{exact:true}).waitFor();
   assert.equal(chatConfirms,1);
   await page.setViewportSize({width:320,height:844});
-  await page.getByRole('navigation',{name:'Workspace menu'}).getByRole('button',{name:'User guide',exact:true}).click();
+  await navTo(page,'User guide');
   await page.locator('.user-guide').waitFor();
   await assertResponsive(page,'Citizen guide',[320,390,768]);
   await page.setViewportSize({width:1280,height:800});
   assert.equal(await page.getByRole('link',{name:'Officer workspace'}).count(),0);
   assert.ok(await page.locator('.dashboard-layout').evaluate(el=>el.getBoundingClientRect().top<270),'Workspace starts too far down the screen');
 
-  await page.getByRole('button',{name:'User guide',exact:true}).click();
+  await navTo(page,'User guide');
   await page.locator('.user-guide').getByRole('heading',{name:'User guide',exact:true}).waitFor();
-  await page.getByRole('button',{name:'Register',exact:true}).click();
+  await navTo(page,'Register');
   await page.getByRole('option',{name:'TEST · Synthetic category'}).waitFor({state:'attached'});
   await page.getByLabel('Profile name',{exact:true}).fill('Demo Citizen');
   await page.getByLabel('Description',{exact:true}).fill('Synthetic road concern');
@@ -215,8 +231,9 @@ const assert = require('node:assert/strict');
   await page.getByRole('button',{name:'My grievances',exact:true}).waitFor();
   await page.getByRole('button',{name:'Open grievance details'}).click();
   await page.getByRole('heading',{name:'Case history',exact:true}).waitFor();
-  await page.locator('.experience-history').getByText('resolved',{exact:true}).waitFor();
+  await page.locator('.experience-history').getByText('Please review the solution',{exact:true}).waitFor();
   await page.locator('.m13-progress .m13-node[data-state=completed]').waitFor();
+  await page.locator('.m45-case-more summary').first().click();
   await page.getByRole('button',{name:'Hide progress details'}).click();
   await page.getByRole('button',{name:'View agent progress'}).click();
   await page.locator('.m13-progress .m13-node[data-state=completed]').waitFor();
@@ -225,7 +242,7 @@ const assert = require('node:assert/strict');
   await page.getByLabel('Response or decision reason').fill('Issue remains');
   page.once('dialog',dialog=>dialog.accept());
   await page.getByRole('button',{name:'Dispute resolution'}).click();
-  await page.getByText('reopened · Version 6',{exact:true}).waitFor();
+  await page.locator('.service-selected').filter({hasText:/^reopened$/i}).waitFor();assert.equal(lifecycleVersion,6);
   await page.locator('.service-toast').last().getByText('Action completed successfully.',{exact:true}).waitFor();
   await page.locator('.service-toast').last().getByRole('button',{name:'Dismiss notification'}).click();
   assert.equal(await page.getByRole('button',{name:'Accept and close'}).count(),0);
@@ -237,15 +254,15 @@ const assert = require('node:assert/strict');
   await page.getByRole('button',{name:'In-app · 1',exact:true}).click();
   await page.getByRole('button',{name:'Mark as read'}).waitFor();
   await page.getByRole('button',{name:'Refresh notifications'}).click();
-  await page.getByRole('button',{name:'Sign in with identity provider'}).waitFor();
+  await page.getByRole('button',{name:'Sign in',exact:true}).waitFor();
   await page.getByRole('button',{name:'Sign out'}).waitFor({state:'hidden'});
   await page.waitForFunction(async()=>{const r=await fetch('/api/session',{headers:{'X-JanSahayak-Session':'1'}});return (await r.json()).token===null});
   await page.reload();
-  await page.getByRole('button',{name:'Sign in with identity provider'}).waitFor();
+  await page.getByRole('button',{name:'Sign in',exact:true}).waitFor();
   assert.equal(await page.getByRole('button',{name:'Sign out'}).count(),0);
 
   // Each staff portal uses a separate account and only unlocks after enrollment.
-  for(const [portal,title,heading,menu] of [['officer','Officer','Officer workspace','Queue'],['department','Department administrator','Department coordination','Queue'],['admin','Administrator','District analytics','Operations']]){
+  for(const [portal,title,heading,menu] of [['officer','Officer','Officer workspace','My work'],['department','Department administrator','Department coordination','Department inbox'],['admin','Administrator','District analytics','AI monitoring']]){
    const context=await browser.newContext();
    try{
     const staffPage=await context.newPage();
@@ -263,7 +280,7 @@ const assert = require('node:assert/strict');
      }
      if(path.endsWith('/incidents'))return route.fulfill({json:{selected_reference:'TEST-STAFF-001',protected:false,limit:50,members:[{reference:'TEST-STAFF-001',status:'assigned',submitted_at:'2026-01-01T00:00:00Z',due_at:null},{reference:'TEST-RELATED-002',status:'assigned',submitted_at:'2026-01-02T00:00:00Z',due_at:null}],relationships:[{source_reference:'TEST-RELATED-002',target_reference:'TEST-STAFF-001',confidence:0.9,confirmation_status:'suggested'}]}});
      if(path.endsWith('/workspace/role-context'))return route.fulfill({json:{department_role:portal,workflow_version:43}});
-     if(path.endsWith('/workspace/grievances'))return route.fulfill({json:[{id:'synthetic-case',reference:'TEST-STAFF-001',status:portal==='department'?'triage':'assigned',category:'Road',locality:'Market',designated:portal==='officer',version:2,department_id:'synthetic-dept',department_name:'Synthetic department'}]});
+     if(path.endsWith('/workspace/grievances'))return route.fulfill({json:new URL(route.request().url()).searchParams.get('search')==='not-a-case'?[]:[{id:'synthetic-case',reference:'TEST-STAFF-001',status:portal==='department'?'triage':'assigned',category:'Road',locality:'Market',designated:portal==='officer',version:2,department_id:'synthetic-dept',department_name:'Synthetic department'}]});
      if(path.endsWith('/action-plan'))return route.fulfill({json:{reference:'TEST-STAFF-001',version:2,status:'assignment_pending',sla:'within_sla',steps:['Confirm approved assignment'],total:0,completed:0,support_blocked:false,proposal:null}});
      if(path.endsWith('/admin/civic-intelligence/early-warning'))return route.fulfill({json:{start:'2026-01-01',end:'2026-02-05',warnings:[],confirmed:null,disputed:null,reopened:null}});
      if(path.endsWith('/admin/service-health'))return route.fulfill({json:{gemini_configured:true,langfuse_configured:true,worker_status:'recent_activity',worker_last_success:null,worker_last_error:null,oldest_due_event:null}});
@@ -289,7 +306,7 @@ const assert = require('node:assert/strict');
      return route.fulfill({json:[]});
     });
     await staffPage.goto('http://127.0.0.1:3000/');
-    await staffPage.getByRole('button',{name:'Register',exact:true}).click();
+    await staffPage.getByRole('button',{name:'Create account',exact:true}).click();
     await staffPage.getByRole('button',{name:'Register as '+title,exact:true}).click();
     await staffPage.waitForURL('https://identity.example.test/authorize**');
     const auth=new URL(staffPage.url());
@@ -308,17 +325,17 @@ const assert = require('node:assert/strict');
       await staffPage.getByRole('button',{name:'Activate staff account'}).click();
     }
     await staffPage.getByRole('heading',{name:heading,exact:true}).waitFor();
-    await staffPage.getByRole('button',{name:'User guide',exact:true}).click();
+    await navTo(staffPage,'User guide');
     await staffPage.locator('.user-guide').getByRole('heading',{name:'User guide',exact:true}).waitFor();
-    await staffPage.getByRole('button',{name:menu,exact:true}).click();
+    await navTo(staffPage,menu);
     if(portal==='admin'){
       await staffPage.getByRole('heading',{name:'Live operational intelligence'}).waitFor();
       await staffPage.getByText('No qualifying spikes.',{exact:true}).waitFor();
       await staffPage.getByRole('button',{name:'Staff accounts',exact:true}).click();
       await staffPage.getByRole('heading',{name:'Department administrators · 0/20'}).waitFor();
-      assert.equal(await staffPage.getByRole('button',{name:'Invite officer',exact:true}).count(),20);
-      assert.equal(await staffPage.getByRole('button',{name:'Invite department administrator',exact:true}).count(),20);
-      assert.equal(await staffPage.getByRole('button',{name:'Add department email',exact:true}).count(),20);
+      assert.equal(await staffPage.getByRole('button',{name:'Invite officer',exact:true}).count(),10);
+      assert.equal(await staffPage.getByRole('button',{name:'Invite department administrator',exact:true}).count(),10);
+      assert.equal(await staffPage.getByRole('button',{name:'Add department email',exact:true}).count(),10);
       await staffPage.locator('summary').filter({hasText:'Add department'}).click();
       await staffPage.getByLabel('Department name',{exact:true}).fill('New Services');
       await staffPage.getByLabel('Department code',{exact:true}).fill('D001');
@@ -326,7 +343,7 @@ const assert = require('node:assert/strict');
       await staffPage.getByText('Department code already exists',{exact:true}).waitFor();
       await staffPage.getByLabel('Department code',{exact:true}).fill('QA-01');
       await staffPage.getByRole('button',{name:'Add department',exact:true}).click();
-      await staffPage.getByText('QA-01 · New Services',{exact:true}).waitFor();
+      await staffPage.getByRole('searchbox',{name:'Search',exact:true}).fill('QA-01');await staffPage.getByText('QA-01 · New Services',{exact:true}).waitFor();
       await staffPage.getByRole('searchbox',{name:'Search',exact:true}).fill('');
       await staffPage.getByRole('button',{name:'Add department email',exact:true}).first().click();
       await staffPage.getByLabel('Department contact email',{exact:true}).fill('water@department.gov.in');
@@ -351,7 +368,7 @@ const assert = require('node:assert/strict');
       await staffPage.getByRole('button',{name:'Hide code'}).click();
       assert.equal(await staffPage.getByLabel('Generated invitation code').count(),0);
     }
-    if(portal!=='admin'){await staffPage.getByRole('button',{name:'Queue',exact:true}).click();await staffPage.getByText('TEST-STAFF-001',{exact:true}).waitFor();await staffPage.getByLabel('Search cases').fill('not-a-case');await staffPage.getByText('No matching cases.',{exact:true}).waitFor();await staffPage.getByLabel('Search cases').fill('TEST-STAFF');await staffPage.getByRole('button',{name:'Open case',exact:true}).click();
+    if(portal!=='admin'){await navTo(staffPage,menu);await staffPage.getByText('TEST-STAFF-001',{exact:true}).waitFor();await staffPage.getByLabel('Search cases').fill('not-a-case');await staffPage.getByRole('button',{name:'Search',exact:true}).click();await staffPage.getByText('No matching cases.',{exact:true}).waitFor();await staffPage.getByLabel('Search cases').fill('TEST-STAFF');await staffPage.getByRole('button',{name:'Search',exact:true}).click();await staffPage.getByRole('button',{name:'Open case',exact:true}).click();
      await staffPage.getByText('Incident relationship map',{exact:true}).first().click();
      const incident=staffPage.getByTestId('incident-map-'+portal);await incident.waitFor();assert.equal(await incident.count(),1);await incident.locator(':scope > h3').waitFor();assert.equal(await incident.locator(':scope > h3').textContent(),'Incident relationship map');await incident.locator('.incident-members').getByText('TEST-RELATED-002',{exact:true}).waitFor();
      if(portal==='department'){
@@ -360,11 +377,11 @@ const assert = require('node:assert/strict');
        await picker.selectOption('off1');
        await staffPage.getByLabel('Assignment reason').fill('Reviewed the evidence');
        assert.equal(await staffPage.getByRole('button',{name:'Approve and assign'}).isEnabled(),true);
-       await staffPage.getByRole('button',{name:'Officers',exact:true}).click();
+       await navTo(staffPage,'Officers');
        await staffPage.getByText('assigned@staff.local.org',{exact:true}).waitFor();
        await staffPage.getByRole('button',{name:'Deactivate'}).waitFor();
-       await staffPage.getByText('Advanced tools',{exact:true}).click();
-       await staffPage.getByRole('button',{name:'Intelligence',exact:true}).click();await staffPage.getByRole('button',{name:'Load advisory intelligence',exact:true}).click();await staffPage.getByText('Recorded workflow execution',{exact:true}).waitFor();await staffPage.getByRole('heading',{name:'Six capability evidence',exact:true}).waitFor();await staffPage.getByText('Synthetic complaint',{exact:true}).waitFor();await staffPage.getByText('External AI · Synthetic data only',{exact:true}).click();await staffPage.getByLabel('Synthetic example',{exact:true}).selectOption('SYN-1');assert.equal(await staffPage.getByRole('button',{name:'Run Gemini assessment'}).isDisabled(),true);await staffPage.getByLabel('I agree to send the selected synthetic example to Gemini.').check();await staffPage.getByRole('button',{name:'Run Gemini assessment'}).click();await staffPage.getByRole('heading',{name:'Gemini assessment returned'}).waitFor();await staffPage.getByRole('button',{name:'Open case lifecycle',exact:true}).click();
+
+       await navTo(staffPage,'Intelligence');await staffPage.getByRole('button',{name:'Load advisory intelligence',exact:true}).click();await staffPage.getByText('Recorded workflow execution',{exact:true}).waitFor();await staffPage.getByRole('heading',{name:'Six capability evidence',exact:true}).waitFor();await staffPage.getByText('Synthetic complaint',{exact:true}).waitFor();await staffPage.getByText('External AI · Synthetic data only',{exact:true}).click();await staffPage.getByLabel('Synthetic example',{exact:true}).selectOption('SYN-1');assert.equal(await staffPage.getByRole('button',{name:'Run Gemini assessment'}).isDisabled(),true);await staffPage.getByLabel('I agree to send the selected synthetic example to Gemini.').check();await staffPage.getByRole('button',{name:'Run Gemini assessment'}).click();await staffPage.getByRole('heading',{name:'Gemini assessment returned'}).waitFor();await staffPage.getByRole('button',{name:'Open case lifecycle',exact:true}).click();
        await staffPage.getByRole('button',{name:'Approve and assign',exact:true}).waitFor()
      }else{
        await staffPage.getByRole('button',{name:'Accept complaint',exact:true}).waitFor();
@@ -375,11 +392,12 @@ const assert = require('node:assert/strict');
     await assertControlDensity(staffPage,'.service-navigation button','Workspace navigation '+portal);
     await assertResponsive(staffPage,'Staff portal '+portal);
     await staffPage.setViewportSize({width:390,height:844});
-    await staffPage.getByRole('navigation',{name:'Workspace menu'}).getByRole('button',{name:'User guide',exact:true}).click();
+    await navTo(staffPage,'User guide');
     await staffPage.locator('.user-guide').waitFor();
     await assertResponsive(staffPage,'Staff guide '+portal,[320,390,768]);
     await staffPage.setViewportSize({width:390,height:844});
     await staffPage.getByRole('combobox',{name:'Language'}).selectOption('gu');
+    await staffPage.locator('.m45-account-menu summary').click();
     await staffPage.getByRole('button',{name:'સાઇન આઉટ',exact:true}).waitFor({state:'visible'});
     await staffPage.getByRole('combobox',{name:'ભાષા'}).selectOption('te');
     await staffPage.getByRole('button',{name:'నిష్క్రమించండి',exact:true}).waitFor({state:'visible'});

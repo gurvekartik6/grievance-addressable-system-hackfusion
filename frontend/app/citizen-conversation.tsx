@@ -19,7 +19,7 @@ const uncertain=(e:unknown)=>!(e instanceof ApiError)||e.status>=500||[408,429].
 type CreateBody={language:string;input_mode:string;transcript:null;draft_fields:ReturnType<typeof payload>};
 type ConfirmAttempt={draft:Draft;body:{expected_draft_version:number;citizen_confirmed:true;confirmed_fields:Fields};key:string};
 
-export default function CitizenConversation({token,lang,categories,profileName,logout,onTrack,onForm,onReloadCategories}:{token:string;lang:string;categories:Category[];profileName:string;logout:()=>void;onTrack:()=>void;onForm:()=>void;onReloadCategories:()=>void}){
+export default function CitizenConversation({token,lang,categories,profileName,logout,onTrack,onForm,onReloadCategories,onEvidence}:{token:string;lang:string;categories:Category[];profileName:string;logout:()=>void;onTrack:()=>void;onForm:()=>void;onReloadCategories:()=>void;onEvidence:()=>void}){
  const t=(key:string)=>tr(lang,key);
  const [stage,Stage]=useState<Stage>('issue'),[fields,Fields]=useState<Fields>(empty),[name,Name]=useState(''),[answer,Answer]=useState(''),[candidates,Candidates]=useState<Candidate[]>([]),[busy,Busy]=useState(false),[message,Message]=useState(''),[saved,Saved]=useState<Draft|null>(null),[receipt,Receipt]=useState<Receipt|null>(null),[voice,Voice]=useState(false);
  const [advisory,AdvisoryState]=useState<Advisory|null>(null),[assistanceUnavailable,AssistanceUnavailable]=useState(false);
@@ -46,6 +46,9 @@ export default function CitizenConversation({token,lang,categories,profileName,l
  const lastStage=useRef(stage);
  useEffect(()=>{if(lastStage.current!==stage&&!busy&&['issue','place','name'].includes(stage)){answerRef.current?.focus({preventScroll:true});lastStage.current=stage}else if(!busy)lastStage.current=stage},[stage,busy]);
  const [recovery,Recovery]=useState<Draft[]|null>(null),[speech,Speech]=useState(false);
+ const [previous,Previous]=useState<Draft|null>(null);
+ useEffect(()=>{let active=true;if(online&&!savedRef.current)request<Draft[]>(token,'/citizen/drafts?limit=30').then(rows=>{if(active)Previous(rows.find(d=>['needs_clarification','awaiting_citizen_confirmation'].includes(d.status))||null)}).catch(()=>{});return()=>{active=false}},[token,online]);
+
  useEffect(()=>{Speech('speechSynthesis' in window);return()=>{if('speechSynthesis' in window)window.speechSynthesis.cancel()}},[]);
  function speak(text:string){if(!speech)return;window.speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t(text));u.lang=({en:'en-IN',hi:'hi-IN',mr:'mr-IN',gu:'gu-IN',te:'te-IN'} as Record<string,string>)[lang]||'en-IN';window.speechSynthesis.speak(u)}
  const questions={issue:'What problem are you facing?',place:'Where did this happen? Enter your village, ward or locality.',name:'What name should we use for this complaint?'};
@@ -191,15 +194,16 @@ export default function CitizenConversation({token,lang,categories,profileName,l
  function reset(){
   if(pending.current||submissionUnknown)return;
   if(stage!=='done'&&(fields.description||answer.trim())&&!window.confirm(t('Start a new conversation? Unsaved answers will be cleared.')))return;
-  Stage('issue');Fields(empty);Name('');Answer('');Candidates([]);AdvisoryState(null);AssistanceUnavailable(false);setSaved(null);creation.current=null;patch.current=null;confirmation.current=null;setUnknown(false);markLocal(!navigator.onLine);Receipt(null);Message('');Voice(false);
+  Previous(null);Stage('issue');Fields(empty);Name('');Answer('');Candidates([]);AdvisoryState(null);AssistanceUnavailable(false);setSaved(null);creation.current=null;patch.current=null;confirmation.current=null;setUnknown(false);markLocal(!navigator.onLine);Receipt(null);Message('');Voice(false);
  }
  const bubble=(question:string,value:string)=><><div className="conversation-bubble assistant">{t(question)}</div><div className="conversation-bubble citizen">{value}</div></>;
  return <div className="citizen-conversation">
-  <div className="conversation-heading"><span className="assistant-mark" aria-hidden="true"><svg viewBox="0 0 24 24" width="27" height="27" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="M3 4h18v12H9l-6 5zM7 9h10M7 12h7"/></svg></span><div><strong>{t('JanSahayak assistant')}</strong><p>{t('Tell me about your problem. I will guide you one step at a time.')}</p></div><span className="conversation-count">{t('Step')} {Math.min(index+1,5)}/5</span></div>
+  <div className="conversation-heading"><span className="assistant-mark" aria-hidden="true"><svg viewBox="0 0 24 24" width="27" height="27" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="M3 4h18v12H9l-6 5zM7 9h10M7 12h7"/></svg></span><div><strong>{t('JanSahayak assistant')}</strong></div><span className="conversation-count">{t('Step')} {Math.min(index+1,5)}/5</span></div>
   <progress aria-label={t('Registration progress')} max={5} value={Math.min(index+1,5)}/>
   <p className="civic-safety-note">{t('Use sample information only. For an emergency, contact local emergency services.')}</p>
   {saved&&stage!=='done'&&!localOnly&&!submissionUnknown&&sameFields(saved.draft_fields,fields)&&<p role="status">{t('Conversation saved')}</p>}
   {stage!=='done'&&(localOnly||!online||submissionUnknown)&&<section className="pwa-draft-notice" aria-live="polite"><strong>{t(submissionUnknown?'Submission status is uncertain. Check the existing draft before trying again.':!online?'You are offline':'Connection interrupted. Continue preparing your complaint.')}</strong><span>{t('Your answers are kept only in this open tab. Closing, reloading or signing out can lose unsaved answers.')}</span>{!submissionUnknown&&<><span>{t('Local answers are not saved to the server.')}</span><span>{t('No grievance has been submitted yet.')}</span>{!online?<span>{t('Reconnect to review and submit.')}</span>:<button type="button" disabled={busy||!fields.description.trim()} onClick={()=>void syncOnline()}>{t('Save and review online')}</button>}</>}{submissionUnknown&&<><button type="button" disabled={busy||!online} onClick={()=>void checkSubmission()}>{t('Check submission status')}</button>{retryAllowed&&<button type="button" disabled={busy||!online} onClick={()=>void retrySubmission()}>{t('Retry the same confirmed submission')}</button>}{recoverAllowed&&<button type="button" disabled={busy||!online} onClick={()=>void recoverConflictingDraft()}>{t('Resume draft')}</button>}</>}</section>}
+  {previous&&stage==='issue'&&!saved&&!fields.description&&!answer.trim()&&!submissionUnknown&&<button className="civic-outline" type="button" disabled={busy||!online} onClick={()=>void run(async()=>{await recover(previous.draft_id);Previous(null)})}>{t('Resume previous draft')}</button>}
   <div ref={historyRef} className="conversation-messages" role="log" aria-live="polite">
    {index>0&&bubble(questions.issue,fields.description)}
    {index>1&&fields.locality_reference&&bubble(questions.place,fields.locality_reference)}
@@ -218,7 +222,7 @@ export default function CitizenConversation({token,lang,categories,profileName,l
    <label htmlFor="conversation-answer">{t('Your answer')}</label>
    {stage==='issue'?<textarea ref={el=>{answerRef.current=el}} id="conversation-answer" rows={3} required maxLength={10000} value={answer} disabled={busy} onChange={e=>Answer(e.target.value)}/>:<input ref={el=>{answerRef.current=el}} id="conversation-answer" required maxLength={stage==='place'?100:180} value={answer} disabled={busy} onChange={e=>Answer(e.target.value)}/>}
    {online&&!lowData&&<VoiceInput key={stage} disabled={busy} lang={lang} onTranscript={value=>{Answer(value.slice(0,stage==='issue'?10000:stage==='place'?100:180));Voice(true)}}/>}
-   <button type="submit" disabled={busy||!answer.trim()}>{t('Send answer')}</button>
+   <button type="submit" disabled={busy||!answer.trim()}>{t('Next')}</button>
   </form>}
   {stage==='category'&&!submissionUnknown&&<div className="conversation-choices">
    {candidates.map(c=><button type="button" disabled={busy} key={c.id} onClick={()=>choose(c.id)}><strong>{t(c.name)}</strong><small>{t(c.department)}</small></button>)}
@@ -227,7 +231,7 @@ export default function CitizenConversation({token,lang,categories,profileName,l
   </div>}
   {stage==='review'&&<section className="workspace-detail intake-review"><h3>{t('Review your complaint')}</h3><dl className="details"><div><dt>{t('Description')}</dt><dd>{fields.description}</dd></div><div><dt>{t('Locality')}</dt><dd>{fields.locality_reference}</dd></div><div><dt>{t('Category')}</dt><dd>{t(selected?.name||suggestion?.name||'Category')}</dd></div>{(advisory?.department||suggestion?.department)&&<div><dt>{t('Department')}</dt><dd>{t(advisory?.department||suggestion?.department||'')}</dd></div>}{advisory?.sla_days!=null&&<div><dt>{t('SLA')}</dt><dd>{advisory.sla_days} {t('days')}</dd></div>}{advisory?.urgency&&<div><dt>{t('Urgency')}</dt><dd>{t(advisory.urgency.replaceAll('_',' '))}</dd></div>}{advisory?.priority&&<div><dt>{t('Priority')}</dt><dd>{t(advisory.priority)}</dd></div>}{advisory?.affected_population&&<div><dt>{t('Reported affected population')}</dt><dd>{advisory.affected_population.count} {advisory.affected_population.unit_as_reported}</dd></div>}{advisory?.duration_as_reported&&<div><dt>{t('Reported duration')}</dt><dd>{advisory.duration_as_reported}</dd></div>}</dl><p>{t('Extracted details are suggestions. Confirm or correct them before submission.')}</p><div className="actions"><button type="button" disabled={busy||submissionUnknown} onClick={()=>{Answer(fields.locality_reference);Stage('place')}}>{t('Edit locality')}</button><button type="button" disabled={busy||submissionUnknown} onClick={()=>Stage('category')}>{t('Change category')}</button><button type="button" disabled={busy||submissionUnknown} onClick={()=>{Answer(name);Stage('name')}}>{t('Edit name')}</button></div></section>}
   {stage==='review'&&<div className="conversation-actions"><button type="button" disabled={busy||!online||localOnly||submissionUnknown} onClick={()=>void confirm()}>{t('Yes, submit my complaint')}</button><button type="button" className="civic-outline" disabled={busy||submissionUnknown} onClick={()=>{Stage('issue');Answer(fields.description)}}>{t('Change my answers')}</button>{saved&&!localOnly&&!submissionUnknown&&sameFields(saved.draft_fields,fields)&&<p>{t('Your draft is saved. You can also recover it from the registration form.')}</p>}</div>}
-  {stage==='done'&&<button type="button" onClick={onTrack}>{t('Track your complaint')}</button>}
+  {stage==='done'&&<div className="actions"><button type="button" onClick={onTrack}>{t('Track your complaint')}</button><button type="button" className="civic-outline" onClick={onEvidence}>{t('Add site evidence')}</button></div>}
   <div className="conversation-actions secondary"><button type="button" className="civic-outline" disabled={busy||submissionUnknown} onClick={reset}>{t('Start new conversation')}</button><button type="button" className="civic-outline" disabled={busy||submissionUnknown} onClick={onForm}>{t('Use registration form instead')}</button></div>
  </div>
 }
