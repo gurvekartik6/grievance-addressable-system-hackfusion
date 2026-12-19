@@ -238,8 +238,9 @@ async def list_invitations(actor=Depends(principal),db=Depends(get_db_session)):
     r = IdempotencyRecord
     current = (r.status=='pending') & r.expires_at.is_not(None) & (r.expires_at>now)
     # Keep every active code manageable, even when expired history exceeds the page size.
-    recent = select(r.id).where(r.scope=='staff_enrollment').order_by(r.created_at.desc(), r.id).limit(500)
-    rows = (await db.scalars(select(r).where(r.scope=='staff_enrollment', current | r.id.in_(recent))
+    removed = select(AuditLog.subject_id).where(AuditLog.action=='identity.staff_invitation_hidden', AuditLog.subject_id.is_not(None))
+    recent = select(r.id).where(r.scope=='staff_enrollment', r.id.not_in(removed)).order_by(r.created_at.desc(), r.id).limit(500)
+    rows = (await db.scalars(select(r).where(r.scope=='staff_enrollment', r.id.not_in(removed), current | r.id.in_(recent))
             .order_by(current.desc(), r.created_at.desc(), r.id))).all()
     return [{'id':str(x.id),'model':(x.response_snapshot or {}).get('model'),'portal':(x.response_snapshot or {}).get('portal'),
         'department_id':(x.response_snapshot or {}).get('department_id'),
@@ -261,10 +262,26 @@ async def revoke_invitation(invitation_id:UUID,actor=Depends(principal),db=Depen
         return {'status':'revoked'}
 
 
+@router.post('/admin/staff-invitations/{invitation_id}/remove-from-history')
+async def remove_invitation_history(invitation_id:UUID,actor=Depends(principal),db=Depends(get_db_session)):
+    require_admin(actor)
+    async with db.begin():
+        await enrollment_lock(db)
+        invite=await db.scalar(select(IdempotencyRecord).where(IdempotencyRecord.scope=='staff_enrollment',IdempotencyRecord.id==invitation_id).with_for_update())
+        now=datetime.now(timezone.utc)
+        if not invite or not (invite.status=='revoked' or (invite.status=='pending' and (not invite.expires_at or invite.expires_at<=now))):
+            raise HTTPException(409,'Only revoked or expired invitations can be removed')
+        existing=await db.scalar(select(AuditLog.id).where(AuditLog.action=='identity.staff_invitation_hidden',AuditLog.subject_id==invite.id).limit(1))
+        if not existing:
+            db.add(AuditLog(actor_user_id=actor.user_id,actor_type='user',action='identity.staff_invitation_hidden',subject_type='staff_invitation',subject_id=invite.id))
+        return {'status':'removed'}
+
+
 @router.get('/admin/staff-accounts')
 async def staff_accounts(actor=Depends(principal),db=Depends(get_db_session)):
     require_admin(actor)
-    rows=(await db.execute(select(User,UserRole,Role).join(UserRole,UserRole.user_id==User.id).join(Role,Role.id==UserRole.role_id).where(Role.code.in_(MANAGED),User.is_service_account.is_(False)).order_by(User.display_name,User.id))).all()
+    hidden=select(AuditLog.subject_id).where(AuditLog.action=='identity.inactive_staff_hidden',AuditLog.subject_id.is_not(None))
+    rows=(await db.execute(select(User,UserRole,Role).join(UserRole,UserRole.user_id==User.id).join(Role,Role.id==UserRole.role_id).where(Role.code.in_(MANAGED),User.is_service_account.is_(False),User.is_active.is_(True) | User.id.not_in(hidden)).order_by(User.display_name,User.id))).all()
     accounts={}
     for u,grant,role in rows:
         entry=accounts.setdefault(u.id,{'id':str(u.id),'name':u.display_name,'active':u.is_active,'email':u.email,'legacy':role.code in LEGACY,'protected':role.code=='staff_restricted_officer','portal':'admin' if role.code=='demo_admin' else 'department' if role.code=='staff_department' else 'officer' if role.code in OFFICERS else 'pending','department_id':str(grant.scope_department_id) if grant.scope_department_id else None,'department_ids':[],'global_scope':False,'self':u.id==actor.user_id})
@@ -276,6 +293,23 @@ async def staff_accounts(actor=Depends(principal),db=Depends(get_db_session)):
         if accounts[uid]['legacy']:
             accounts[uid].setdefault('identities',[]).append({'provider':provider,'subject':subject})
     return list(accounts.values())
+
+
+@router.post('/admin/staff-accounts/{user_id}/remove-from-list')
+async def remove_inactive_staff(user_id:UUID,actor=Depends(principal),db=Depends(get_db_session)):
+    require_admin(actor)
+    if actor.user_id==user_id:
+        raise HTTPException(403,'Cannot modify your own administrator account')
+    async with db.begin():
+        await enrollment_lock(db)
+        user=await db.scalar(select(User).where(User.id==user_id,User.is_service_account.is_(False)).with_for_update())
+        roles=set((await db.scalars(select(Role.code).join(UserRole,UserRole.role_id==Role.id).where(UserRole.user_id==user_id))).all())
+        if not user or user.is_active or not roles or not roles.issubset(MANAGED - {'demo_admin'}) or await db.scalar(select(Citizen.id).where(Citizen.user_id==user_id)):
+            raise HTTPException(409,'Only inactive staff accounts can be removed')
+        existing=await db.scalar(select(AuditLog.id).where(AuditLog.action=='identity.inactive_staff_hidden',AuditLog.subject_id==user_id).limit(1))
+        if not existing:
+            db.add(AuditLog(actor_user_id=actor.user_id,actor_type='user',action='identity.inactive_staff_hidden',subject_type='user',subject_id=user_id))
+        return {'status':'removed'}
 
 
 @router.post('/admin/staff-accounts/{user_id}/retire-legacy')
@@ -386,3 +420,4 @@ async def update_staff(user_id:UUID,data:StaffUpdate,actor=Depends(principal),db
         await set_membership(db,user,requested[0],portal)
         db.add(AuditLog(actor_user_id=actor.user_id,actor_type='user',action='identity.staff_account_updated',subject_type='user',subject_id=user_id,before_snapshot=before,after_snapshot={'role':new_role.code,'active':data.active,'department_ids':[str(d) for d in requested]}))
         return {'status':'updated'}
+

@@ -503,6 +503,15 @@ export default function StaffEmail(props: WorkspaceProps) {
                     <button>{t('Save scope')}</button>
                   </form>
                 )}
+                {!p.active && p.portal !== 'admin' && (
+                  <button type="button" className="secondary" onClick={() => {
+                    if (!window.confirm(t('Remove this inactive account from the list? Its records and Auth0 identity will be kept.'))) return;
+                    void c.run(async () => {
+                      await c.api('/admin/staff-accounts/' + p.id + '/remove-from-list', 'POST');
+                      await load();
+                    });
+                  }}>{t('Remove from list')}</button>
+                )}
               </details>
             ))}
           <h3>{t('Approved staff emails')}</h3>
@@ -584,6 +593,15 @@ export default function StaffEmail(props: WorkspaceProps) {
                     {t('Revoke')}
                   </button>
                 )}
+                {(invite.status === 'revoked' || invite.status === 'expired') && (
+                  <button type="button" className="secondary" onClick={() => {
+                    if (!window.confirm(t('Remove this invitation from history? The audit record will be kept.'))) return;
+                    void c.run(async () => {
+                      await c.api('/admin/staff-invitations/' + invite.id + '/remove-from-history', 'POST');
+                      await load();
+                    });
+                  }}>{t('Remove from history')}</button>
+                )}
               </article>
             ))}
         </fieldset>
@@ -591,3 +609,4 @@ export default function StaffEmail(props: WorkspaceProps) {
     </section>
   );
 }
+
