@@ -49,13 +49,23 @@ async def verify_token(credentials: HTTPAuthorizationCredentials | None = Depend
             raise jwt.InvalidTokenError('Invalid subject')
         from backend.app.services.staff_email import verified_email
         email=verified_email(claims,settings)
-        # Standard Auth0 API access tokens often omit email claims. Do not
-        # overwrite an explicit verification failure or call UserInfo on every API request.
-        if (request and request.url.path.endswith(('/workspace/access','/workspace/enroll'))
-                and not email and settings.oidc_email_verified_claim not in claims
-                and 'email' in str(claims.get('scope','')).split()):
+        # Auth0 access tokens may omit email metadata or retain the old
+        # verification state until renewal. Only the configured issuer can
+        # confirm a current verified email for this exact subject.
+        path = request.url.path if request else ''
+        enrollment = path.endswith('/workspace/enroll')
+        scopes = set(str(claims.get('scope','')).split())
+        aud = claims.get('aud')
+        audiences = [aud] if isinstance(aud, str) else aud if isinstance(aud, list) else []
+        userinfo_audience = settings.oidc_issuer.rstrip('/') + '/userinfo'
+        can_query = bool(scopes.intersection({'openid','email'}) or userinfo_audience in audiences)
+        if not email and (enrollment or (path.endswith('/workspace/access') and can_query)):
             from backend.app.core.verified_identity import userinfo_email
             email=await asyncio.to_thread(userinfo_email,settings.oidc_issuer,credentials.credentials,claims['sub'])
+        if enrollment:
+            from backend.app.core.logging import get_logger
+            get_logger(__name__).info('Staff enrollment identity: verified_email=%s userinfo_capability=%s',
+                                      bool(email), can_query)
         return VerifiedSubject(claims['sub'],email)
     except jwt.PyJWKClientConnectionError:
         raise HTTPException(503, "Identity provider unavailable") from None

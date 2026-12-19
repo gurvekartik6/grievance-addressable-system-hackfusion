@@ -76,6 +76,11 @@ SAFE_RULES = frozenset({
 
 async def http_exception_handler(request: Request, exc: HTTPException) -> JSONResponse:
     status=exc.status_code
+    if request.url.path.endswith('/workspace/enroll') and status in (401,403,409,422,429,503):
+        # Only fixed strings are logged. Never record the invitation, identity,
+        # access token, request body or provider response.
+        reason=exc.detail if isinstance(exc.detail,str) and exc.detail in SAFE_RULES else 'enrollment authorization or service failure'
+        logger.warning('Staff enrollment rejected: status=%s reason=%s',status,reason)
     if status == 401 and exc.detail == 'Invalid credentials':
         detail = 'Incorrect email or password.'
     else:
