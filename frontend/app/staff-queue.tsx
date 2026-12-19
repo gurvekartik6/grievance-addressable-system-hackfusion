@@ -18,7 +18,7 @@ export function Deadline({ date, lang }: { date: string | null; lang: Lang }) {
   return (
     <time className={due.getTime() < Date.now() ? 'late' : ''} dateTime={date}>
       {tr(lang, 'Due date')} ·{' '}
-      {due.toLocaleDateString(lang + '-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
+      {due.toLocaleDateString(lang + '-IN', { day: 'numeric', month: 'short', year: 'numeric',hour:'2-digit',minute:'2-digit',timeZone:'Asia/Kolkata' })}
     </time>
   );
 }
@@ -77,7 +77,7 @@ export default function StaffQueue({
           {t('Refresh cases')}
         </button>
       </div>
-      <div className="m45-tabs">{(department?['unassigned','overdue','resolution_proposed']:['due_today','overdue','in_progress']).map(state=><button type="button" aria-pressed={filter.state===state} key={state} onClick={()=>search({query:input.trim(),state,offset:0})}>{t(state.replaceAll('_',' '))}</button>)}</div>
+      <div className="m45-tabs"><button type="button" aria-pressed={!filter.state} onClick={()=>search({query:input.trim(),state:'',offset:0})}>{t('All statuses')}</button>{(department?['unassigned','overdue','resolution_proposed']:['due_today','overdue','in_progress']).map(state=><button type="button" aria-pressed={filter.state===state} key={state} onClick={()=>search({query:input.trim(),state,offset:0})}>{t(state.replaceAll('_',' '))}</button>)}</div>
       <form
         className="desk-filter"
         onSubmit={(e) => {
@@ -120,13 +120,13 @@ export default function StaffQueue({
         </p>
       )}
       {visible.map((row) => (
-        <article className="desk-row" key={row.id}>
+        <article className="desk-row" key={row.id} data-attention={row.dispute||['critical','urgent','high'].includes(row.priority||'')||!!(row.due_at&&Date.parse(row.due_at)<Date.now())}>
           <div>
             <strong>{t(row.category || row.department_name)}</strong>
             <p>
               {row.locality} · {t(row.department_name)}
             </p>
-            <small>{row.reference}</small>{row.priority&&<p>{t("Priority")} · {t(row.priority)}</p>}
+            <small>{row.reference}</small>{row.due_at&&Date.parse(row.due_at)<Date.now()&&<strong className="late">{t('Overdue')}</strong>}{row.priority&&<p>{t("Priority")} · {t(row.priority)}</p>}
           </div>
           <div>
             <span className="desk-tag">

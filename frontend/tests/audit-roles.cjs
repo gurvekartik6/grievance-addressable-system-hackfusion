@@ -5,7 +5,7 @@ const root='http://127.0.0.1:3000',api='http://127.0.0.1:8000/api/v1';
 const b=await chromium.launch({headless:true});
 try {
 const results=[];
-for(const [role,id] of [['admin','admin'],['citizen','citizen'],['department','waterdept'],['officer','officer01waterdept']]){
+for(const [role,id] of [['workspaces','reviewer01'],['admin','admin'],['citizen','citizen'],['department','waterdept'],['officer','officer01waterdept']]){
  const ctx=await b.newContext({serviceWorkers:'block'}),p=await ctx.newPage(),errors=[];
  p.setDefaultTimeout(6500);
  p.on('pageerror',e=>errors.push(e.message.slice(0,120)));
@@ -21,6 +21,13 @@ for(const [role,id] of [['admin','admin'],['citizen','citizen'],['department','w
  await p.goto(root+'/'+role,{waitUntil:'networkidle'});
  const nav=p.locator('.service-navigation');
  await nav.waitFor();
+ if(role==='workspaces'){
+  await p.getByRole('heading',{name:'Independent review',exact:true}).waitFor();
+  const headers={Authorization:'Bearer '+token};
+  assert.equal((await ctx.request.get(api+'/admin/operations',{headers})).status(),403);
+  assert.equal((await ctx.request.get(api+'/workspace/grievances?mode=disputes',{headers})).status(),200);
+  assert.equal((await ctx.request.get(api+'/workspace/grievances?mode=department',{headers})).status(),403);
+ }
  await p.addScriptTag({path:require.resolve('axe-core/axe.min.js')});
  await p.setViewportSize({width:1366,height:768});const menuButtons=nav.locator('.m45-primary button,.m45-desktop button');const names=await menuButtons.allTextContents();
  for(let i=0;i<names.length;i++){
@@ -30,7 +37,7 @@ for(const [role,id] of [['admin','admin'],['citizen','citizen'],['department','w
   await p.waitForLoadState('networkidle');
   await p.waitForTimeout(200);
   const task=names[i];
-  if(task.includes('Department performance')){
+  if(task.includes('Analytics')){
    await p.locator('select[name=category] option').nth(1).waitFor({state:'attached'});
    await p.locator('select[name=category]').selectOption('C003');
    await p.getByRole('button',{name:'Apply filters'}).click();

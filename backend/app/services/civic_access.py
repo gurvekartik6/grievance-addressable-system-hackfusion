@@ -26,7 +26,7 @@ def fail(status=409,message='Case state or version conflict'):raise HTTPExceptio
 def citizen(actor):
     if not actor.user_id or not actor.allows('citizen:self'):fail(403,'Permission denied')
 def helper(actor):
-    if not actor.user_id or not actor.allows('intelligence:admin') or field_only(actor):fail(403,'Permission denied')
+    if not actor.user_id or not (actor.allows('intelligence:admin') or actor.allows('helpdesk:assist')) or field_only(actor):fail(403,'Permission denied')
 def reviewer(actor,department):
     if not actor.user_id or field_only(actor) or not actor.allows('review:decide',department):fail(403,'Permission denied')
 def category_ordinary(c):

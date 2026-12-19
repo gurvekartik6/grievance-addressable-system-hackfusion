@@ -24,6 +24,7 @@ function RoleLoading() {
   }, []);
   return <Feedback busy lang={lang} label="Loading page…" />;
 }
+const SpecialistWorkspace = dynamic(()=>import('./specialist-workspace'), {loading: RoleLoading});
 const controllers = [
   dynamic<WorkspaceProps>(() => import('./citizen-workspace'), { loading: RoleLoading }),
   dynamic<WorkspaceProps>(() => import('./reviewer-workspace'), { loading: RoleLoading }),
@@ -121,12 +122,15 @@ export default function Home({ route }: { route?: number }) {
   const { online } = usePwa();
   const paths = ['citizen', 'officer', 'department', 'admin'];
   const router = useRouter();
+  const specialist = !!(access.reviewer||access.monitor||access.helpdesk);
+  const specialView = specialist && (route===undefined || !access[paths[route]]);
+  const specialistTitle = tr(lang,access.reviewer?'Independent review':access.monitor?'System health':'Assisted registration');
   useEffect(() => {
-    if (session && route === undefined) {
+    if (session && !specialist && route === undefined) {
       const target = ['admin', 'department', 'officer', 'citizen'].find((p) => access[p]);
       if (target) router.replace('/' + target);
     }
-  }, [session, access, route, router]);
+  }, [session, access, route, router, specialist]);
   useEffect(() => {
     try {
       const saved = localStorage.getItem('jansahayak.language');
@@ -250,10 +254,11 @@ export default function Home({ route }: { route?: number }) {
               <span aria-hidden="true"> / </span>
               <span>{route === undefined ? tr(lang, 'My workspace') : w[route]}</span>
             </div>
-            <h1>{route === undefined ? tr(lang, 'Public grievance services') : w[route]}</h1>
+            <h1>{specialView ? specialistTitle : route === undefined ? tr(lang, 'Public grievance services') : w[route]}</h1>
           </div>
-          {session && paths.filter((p) => access[p]).length > 1 && (
+          {session && (specialist || paths.filter((p) => access[p]).length > 1) && (
             <nav aria-label={tr(lang, 'Choose your portal')}>
+              {specialist&&!specialView&&<Link href="/workspaces">{specialistTitle}</Link>}
               {paths.map(
                 (p, i) =>
                   access[p] &&
@@ -322,7 +327,7 @@ export default function Home({ route }: { route?: number }) {
           </AuthShell>
         ) : (
           <>
-            {route === undefined ? (
+            {specialView ? <SpecialistWorkspace key={sessionEpoch+':'+[access.reviewer,access.monitor,access.helpdesk].join('-')} access={access} token={session} lang={lang} w={w} logout={logout}/> : route === undefined ? (
               <p role="status">
                 {tr(
                   lang,

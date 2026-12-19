@@ -1,6 +1,7 @@
 'use client';
 import { useState } from 'react';
 import { tr } from '../lib/i18n';
+import VoiceInput from './voice-input';
 import IncidentView from './incident-view';
 import { PhotoPairInput, RecordedObservation, type PhotoInput } from './evidence-comparison';
 import type { WorkspaceProps, Lifecycle } from './workspace-shared';
@@ -20,6 +21,7 @@ export type Detail = {
   reference: string;
   status: string;
   category: string;
+  priority?: string;
   locality: string;
   description: string;
   due_at: string | null;
@@ -95,6 +97,7 @@ export default function CaseActions({
           <span className="desk-tag">{t(status.replaceAll('_', ' '))}</span>
         </div>
         <small>{g.reference}</small>
+        {g.priority&&<p><strong>{t('Priority')}</strong> · {t(g.priority)}</p>}
         <p>
           <strong>{t('Locality')}</strong> · {g.locality || '—'}
         </p>
@@ -108,7 +111,7 @@ export default function CaseActions({
         {reassign && department && (
           <p>
             {t('Assigned officer')} ·{' '}
-            <strong>{g.assignee_email || g.assignee_name || t('Verification pending')}</strong> ·{' '}
+            <strong>{g.assignee_name || g.assignee_email || t('Verification pending')}</strong> ·{' '}
             {t(assignment?.acknowledged ? 'Accepted' : 'Pending')}
           </p>
         )}
@@ -145,6 +148,7 @@ export default function CaseActions({
                     {t('No eligible officer. Check availability and clearance in Officers.')}
                   </p>
                 )}
+                <div className="officer-picks">{eligible.filter(p=>[p.name,p.email].some(v=>v?.toLowerCase().includes(officerQuery.trim().toLowerCase()))).sort((a,b)=>a.active_workload/Math.max(1,a.capacity)-b.active_workload/Math.max(1,b.capacity)).slice(0,3).map(p=><button type="button" className="secondary" key={p.id} aria-pressed={officer===p.id} onClick={()=>setOfficer(p.id)}><strong>{p.name||p.email}</strong><span>{t('Available')} · {p.active_workload}/{p.capacity}</span><meter aria-label={t('Active assignments')} min={0} max={Math.max(1,p.capacity)} value={p.active_workload}/></button>)}</div>
                 <label>{t('Search officers')}<input type="search" value={officerQuery} onChange={e=>setOfficerQuery(e.target.value)}/></label>
                 <label>
                   {t('Assigned officer')}
@@ -218,6 +222,10 @@ export default function CaseActions({
         </div>
       ) : (
         <div className="desk-card">
+          {active&&assignment?.assigned_to_me&&<ol className="field-flow">{['Accept complaint','Prepare work','Start work','Evidence','Submit resolution'].map((label,i)=>{
+            const stage=!assignment.acknowledged?0:!primary.length?1:!ready?2:!orders.every(o=>observations[o.id]?.trim())?3:4;
+            return <li key={label} aria-current={stage===i?'step':undefined} data-finished={i<stage}>{t(label)}</li>
+          })}</ol>}
           {status === 'resolution_proposed' && <p>{t('Awaiting department verification')}</p>}
           {active && assignment?.assigned_to_me && !assignment.acknowledged && (
             <button onClick={() => act('/accept', { version })}>{t('Accept complaint')}</button>
@@ -300,6 +308,7 @@ export default function CaseActions({
                       onChange={(e) => setSummary(e.target.value)}
                     />
                   </label>
+                  <VoiceInput lang={lang} disabled={photoBusy} onTranscript={v=>setSummary(old=>(old+' '+v).trim().slice(0,4000))}/>
                   {orders.map((o) => (
                     <label key={o.id}>
                       {t('Evidence')} {orders.length > 1 && o.title}

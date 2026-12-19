@@ -328,6 +328,10 @@ def test_signed_identity_multi_role_grievance_lifecycle(monkeypatch):
                 assert timeline[-1]["status"]=="closed"
                 await call("citizen","GET","/admin/operations",status=403)
                 await call("admin","GET","/admin/operations")
+                await call("citizen","GET","/admin/service-performance",status=403)
+                perf=await call("admin","GET","/admin/service-performance")
+                assert set(perf)=={"totals","departments","months","cells","as_of"}
+                assert all(row["count"]>=5 for row in perf["cells"])
                 await call("admin","GET","/admin/service-health")
                 await call("admin","GET","/admin/operations/failures")
                 await call("admin","GET","/admin/staff-invitations")

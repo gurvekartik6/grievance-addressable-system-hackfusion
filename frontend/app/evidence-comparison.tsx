@@ -1,5 +1,6 @@
 'use client';
 import {useRef,useState,useEffect,type Dispatch,type SetStateAction} from 'react';
+import {differenceMask} from '../lib/photo-difference';
 import {tr} from '../lib/i18n';
 import {request,errorMessage} from '../lib/api';
 export type PhotoInput={before_photo?:string;after_photo?:string};
@@ -26,14 +27,46 @@ export function PhotoPairInput({lang,value,onChange,onBusy}:{lang:string;value:P
   catch{if(mounted.current)E('Choose a smaller JPEG or PNG image.')}
   finally{if(mounted.current){B(false);onBusy(false)}}
  }
- return <section><p>{tr(lang,'Optional photos: include only the reported public-service issue, not faces or personal information.')}</p><div className="evidence-pair">{(['before_photo','after_photo'] as const).map(key=><div key={key}><label>{tr(lang,key==='before_photo'?'Before photo':'After photo')}<input type="file" accept="image/jpeg,image/png" disabled={busy} onChange={e=>{const file=e.target.files?.[0];e.target.value='';void choose(key,file)}}/></label>{value[key]&&<><img alt={tr(lang,key==='before_photo'?'Before photo':'After photo')} src={'data:image/jpeg;base64,'+value[key]}/><button type="button" disabled={busy} onClick={()=>onChange(old=>({...old,[key]:undefined}))}>{tr(lang,'Remove evidence')}</button></>}</div>)}</div>{busy&&<p role="status">{tr(lang,'Loading…')}</p>}{error&&<p role="alert">{tr(lang,error)}</p>}</section>
+ return <section><p>{tr(lang,'Optional photos: include only the reported public-service issue, not faces or personal information.')}</p><div className="evidence-pair">{(['before_photo','after_photo'] as const).map(key=><div key={key}><label>{tr(lang,key==='before_photo'?'Before photo':'After photo')}<input type="file" accept="image/jpeg,image/png" disabled={busy} onChange={e=>{const file=e.target.files?.[0];e.target.value='';void choose(key,file)}}/></label><label>{tr(lang,'Use camera')}<input type="file" accept="image/jpeg,image/png" capture="environment" disabled={busy} onChange={e=>{const file=e.target.files?.[0];e.target.value='';void choose(key,file)}}/></label>{value[key]&&<><img alt={tr(lang,key==='before_photo'?'Before photo':'After photo')} src={'data:image/jpeg;base64,'+value[key]}/><button type="button" disabled={busy} onClick={()=>onChange(old=>({...old,[key]:undefined}))}>{tr(lang,'Remove evidence')}</button></>}</div>)}</div>{busy&&<p role="status">{tr(lang,'Loading…')}</p>}{error&&<p role="alert">{tr(lang,error)}</p>}</section>
 }
 export function ObservationText({item,lang}:{item:Pick<Observation,'observation'|'before_observation'|'after_observation'>;lang:string}){
  return <><p>{item.observation}</p>{item.before_observation&&<p>{tr(lang,'Before observation (optional)')}: {item.before_observation}</p>}{item.after_observation&&<p>{tr(lang,'After observation (optional)')}: {item.after_observation}</p>}</>
+}
+function VisualChange({photos,lang}:{photos:{image_base64:string}[];lang:string}){
+ const ref=useRef<HTMLCanvasElement>(null);
+ const [ratio,R]=useState<number|null>(null),[failed,F]=useState(false);
+ const t=(key:string)=>tr(lang,key);
+ useEffect(()=>{
+  let active=true;R(null);F(false);
+  async function draw(){
+   const images=await Promise.all(photos.map(async p=>{
+    const img=new Image();img.src='data:image/jpeg;base64,'+p.image_base64;await img.decode();return img
+   }));
+   if(!active||!ref.current)return;
+   const canvas=ref.current,ctx=canvas.getContext('2d');
+   if(!ctx)throw Error();
+   const w=canvas.width=160,h=canvas.height=Math.max(1,Math.min(240,Math.round(w*images[1].height/images[1].width)));
+   const [before,after]=images.map(img=>{ctx.drawImage(img,0,0,w,h);return ctx.getImageData(0,0,w,h)});
+   const mask=differenceMask(before.data,after.data);
+   let changed=0;
+   mask.forEach((flag,i)=>{
+    if(!flag)return;
+    changed++;
+    const offset=i*4;
+    after.data[offset]=255;after.data[offset+1]*=.5;after.data[offset+2]*=.2
+   });
+   ctx.putImageData(after,0,0);R(changed/mask.length)
+  }
+  draw().catch(()=>{if(active)F(true)});
+  return()=>{active=false}
+ },[photos]);
+ return <figure><figcaption>{t('Visual differences')} · {failed?t('Image unavailable'):ratio===null?t('Loading…'):new Intl.NumberFormat(lang,{style:'percent',maximumFractionDigits:1}).format(ratio)}</figcaption>
+ <canvas ref={ref} hidden={ratio===null} aria-label={t('Visual differences')} style={{maxWidth:'100%',width:320}}/>
+ <p>{t('Orange marks visible changes. Lighting and camera angle can affect results. Verify the work manually.')}</p></figure>
 }
 export function RecordedObservation({item,lang,token,gid}:{item:Observation;lang:string;token:string;gid:string}){
  const [photos,P]=useState<{image_base64:string;recorded_at?:string}[]>([]),[busy,B]=useState(false),[error,E]=useState('');const generation=useRef(0);
  useEffect(()=>{generation.current++;P([]);E('');B(false);return()=>{generation.current++}},[gid,item.photo_pair?.before_id,item.photo_pair?.after_id,token]);
  async function load(){if(!item.photo_pair||busy)return;const n=++generation.current;B(true);E('');try{const ids=[item.photo_pair.before_id,item.photo_pair.after_id];const values=await Promise.all(ids.map(id=>request<{image_base64:string;recorded_at?:string}>(token,'/officer/grievances/'+encodeURIComponent(gid)+'/resolution/photo/'+encodeURIComponent(id))));if(n===generation.current)P(values)}catch(e){if(n===generation.current)E(errorMessage(e))}finally{if(n===generation.current)B(false)}}
- return <><ObservationText item={item} lang={lang}/>{item.photo_pair&&<section><p>{tr(lang,'Officer-reported photos; not independently verified.')}</p><button type="button" disabled={busy} onClick={()=>void load()}>{tr(lang,'Load comparison photos')}</button>{error&&<p role="alert">{tr(lang,error)}</p>}{photos.length===2&&<div className="evidence-pair">{photos.map((photo,i)=><figure key={i}><img alt={tr(lang,i===0?'Before photo':'After photo')} src={'data:image/jpeg;base64,'+photo.image_base64}/><figcaption>{tr(lang,i===0?'Before photo':'After photo')}{photo.recorded_at&&<small> · {tr(lang,'Recorded at')} <time dateTime={photo.recorded_at}>{new Date(photo.recorded_at).toLocaleString(lang)}</time></small>}</figcaption></figure>)}</div>}</section>}</>
+ return <><ObservationText item={item} lang={lang}/>{item.photo_pair&&<section><p>{tr(lang,'Officer-reported photos; not independently verified.')}</p><button type="button" disabled={busy} onClick={()=>void load()}>{tr(lang,'Load comparison photos')}</button>{error&&<p role="alert">{tr(lang,error)}</p>}{photos.length===2&&<div className="evidence-pair">{photos.map((photo,i)=><figure key={i}><img alt={tr(lang,i===0?'Before photo':'After photo')} src={'data:image/jpeg;base64,'+photo.image_base64}/><figcaption>{tr(lang,i===0?'Before photo':'After photo')}{photo.recorded_at&&<small> · {tr(lang,'Recorded at')} <time dateTime={photo.recorded_at}>{new Date(photo.recorded_at).toLocaleString(lang)}</time></small>}</figcaption></figure>)}<VisualChange photos={photos} lang={lang}/></div>}</section>}</>
 }

@@ -94,6 +94,7 @@ export default function Team(props: WorkspaceProps) {
                 <span className="desk-tag">{t(p.active ? 'Active' : 'Inactive')}</span>
                 <small>
                   {t('Active assignments')} · {p.active_workload}/{p.capacity}
+                  <meter aria-label={t('Active assignments')} min={0} max={Math.max(p.capacity,1)} value={p.active_workload}/>
                 </small>
               </div>
               <button

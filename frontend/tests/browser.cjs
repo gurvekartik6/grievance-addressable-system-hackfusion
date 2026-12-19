@@ -104,7 +104,7 @@ const assert = require('node:assert/strict');
   await page.waitForFunction(()=>location.search==='');
   assert.equal(await page.getByRole('button',{name:'Sign out'}).count(),0);
   const state='s'.repeat(43), verifier='v'.repeat(43);
-  const token='e30.'+Buffer.from(JSON.stringify({exp:Math.floor(Date.now()/1000)+120})).toString('base64url')+'.synthetic';
+  const token='e30.'+Buffer.from(JSON.stringify({iss:'https://identity.example.test/',sub:'synthetic-person',exp:Math.floor(Date.now()/1000)+120})).toString('base64url')+'.synthetic';
   await page.route('https://identity.example.test/oauth/token',route=>route.fulfill({json:{access_token:token,token_type:'Bearer'}}));
   let lifecycleStatus='resolved', lifecycleVersion=5, draftAttempts=0, notificationLoads=0,chatWrites=0,chatConfirms=0;
   let chatDraft=null;
@@ -150,11 +150,26 @@ const assert = require('node:assert/strict');
   const savedCookie=(await page.context().cookies()).find(c=>c.name==='jansahayak_session');
   assert.ok(savedCookie?.httpOnly,'Session must be HttpOnly');
   assert.ok(!(await page.evaluate(()=>document.cookie)).includes('jansahayak_session'));
+  const device=page.locator('.private-copy');
+  await page.getByLabel('Your answer').fill('Private offline answer');
+  await device.locator('summary').click();
+  await device.locator('input').fill('synthetic test phrase');
+  await device.getByRole('button',{name:'Save draft'}).click();
+  await device.getByText('Encrypted copy saved',{exact:true}).waitFor();
+  assert.equal(await page.evaluate(()=>Object.values(localStorage).some(v=>v.includes('Private offline answer')||v.includes('synthetic test phrase'))),false);
   await page.reload();
   await page.locator('.m45-account-menu summary').click();
   await page.getByRole('button',{name:'Sign out',exact:true}).waitFor();
   await page.locator('.m45-account-menu summary').click();
   await page.getByText('What problem are you facing?',{exact:true}).waitFor();
+  await device.locator('summary').click();
+  await device.locator('input').fill('synthetic test phrase');
+  page.once('dialog',dialog=>dialog.accept());
+  await device.getByRole('button',{name:'Resume draft',exact:true}).click();
+  await page.waitForFunction(()=>document.querySelector('.conversation-compose textarea')?.value==='Private offline answer');
+  page.once('dialog',dialog=>dialog.accept());
+  await device.getByRole('button',{name:'Delete encrypted copy?'}).click();
+  await page.reload();
   await page.getByLabel('Your answer').fill('Sample issue');
   await page.getByRole('button',{name:'Next',exact:true}).click();
   await page.getByText('Where did this happen? Enter your village, ward or locality.',{exact:true}).waitFor();
@@ -232,8 +247,10 @@ const assert = require('node:assert/strict');
   await page.getByRole('button',{name:'Open grievance details'}).click();
   await page.getByRole('heading',{name:'Case history',exact:true}).waitFor();
   await page.locator('.experience-history').getByText('Please review the solution',{exact:true}).waitFor();
-  await page.locator('.m13-progress .m13-node[data-state=completed]').waitFor();
+  assert.equal(await page.locator('.m13-progress').count(),0);
   await page.locator('.m45-case-more summary').first().click();
+  await page.getByRole('button',{name:'View agent progress'}).click();
+  await page.locator('.m13-progress .m13-node[data-state=completed]').waitFor();
   await page.getByRole('button',{name:'Hide progress details'}).click();
   await page.getByRole('button',{name:'View agent progress'}).click();
   await page.locator('.m13-progress .m13-node[data-state=completed]').waitFor();
@@ -315,6 +332,10 @@ const assert = require('node:assert/strict');
      if(path.endsWith('/admin/staff-departments/synthetic-department/contact-email')&&route.request().method()==='PUT'){departmentContactEmail=route.request().postDataJSON().email;assert.equal(departmentContactEmail,'water@department.gov.in');return route.fulfill({json:{department_id:'synthetic-department',email:departmentContactEmail,operational:true}})}
      if(path.endsWith('/admin/staff-invitations')&&route.request().method()==='GET')return route.fulfill({json:issuedStaffInvitations});
      if(path.endsWith('/admin/staff-invitations')&&route.request().method()==='POST'){const body=route.request().postDataJSON();assert.equal(body.department_id,'synthetic-department');assert.equal(body.portal,'officer');assert.match(body.email,/^staff\d*@staff\.local\.org$/);const invitation={id:'synthetic-invitation-'+issuedStaffInvitations.length,email:body.email,portal:'officer',department_id:'synthetic-department',status:'pending',model:43,expires_at:new Date(Date.now()+3600000).toISOString()};issuedStaffInvitations.push(invitation);return route.fulfill({status:201,json:{id:invitation.id,invitation:'synthetic-generated-invitation-'+issuedStaffInvitations.length,portal:'officer',expires_at:new Date(Date.now()+3600000).toISOString()}})}
+     if(path.endsWith('/admin/service-performance')){
+      const row={department:'Water Supply',total:25,pending:15,resolved:10,overdue:5};
+      return route.fulfill({json:{as_of:'2026-01-30T00:00:00Z',totals:{...row,department:''},departments:[row],months:[{month:'2026-01',total:10,on_time:5}],cells:[{lat:19.15,lon:77.35,count:10}]}});
+     }
      if(path.endsWith('/admin/operations'))return route.fulfill({json:{period_start:'2026-01-01T00:00:00Z',period_end:'2026-01-30T00:00:00Z',minimum_sample:5,grievance_statuses:{},sla_statuses:{},work_orders:{},workflow_health:{completed:1},outbox_health:{published:1},audit_activity:{},stage_durations:[],policies:[],limitations:[]}});
      return route.fulfill({json:[]});
     });
@@ -339,6 +360,17 @@ const assert = require('node:assert/strict');
     }
     await staffPage.getByRole('heading',{name:heading,exact:true}).waitFor();
     await staffPage.locator('.service-navigation .m45-primary').waitFor();
+    if(portal==='admin'){
+      await navTo(staffPage,'Overview');
+      const board=staffPage.locator('.district-board');
+      await board.getByRole('button',{name:/Overdue complaints/}).click();
+      await board.getByText('Water Supply · 5',{exact:true}).click();
+      await board.getByText('40%',{exact:true}).waitFor();
+      await board.getByText('50%',{exact:true}).waitFor();
+      const download=staffPage.waitForEvent('download');
+      await board.getByRole('button',{name:'Export CSV'}).click();
+      assert.equal((await download).suggestedFilename(),'district-2026-01-30.csv');
+    }
     await navTo(staffPage,'Notifications');
     await staffPage.getByRole('button',{name:'Refresh notifications'}).waitFor();
     assert.equal(await staffPage.locator('.channel-consent-panel').count(),1);

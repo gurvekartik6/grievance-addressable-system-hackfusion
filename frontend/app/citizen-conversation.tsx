@@ -2,6 +2,8 @@
 import {useState,useRef,useEffect,type FormEvent} from 'react';
 import {request,ApiError,errorMessage,type Category,type Draft,type Fields} from '../lib/api';
 import {tr} from '../lib/i18n';
+import PrivateDraft from './private-draft';
+import {RegistrationEvidence,emptySite,hasSite,validSite} from './registration-evidence';
 import VoiceInput from './voice-input';
 import {Feedback} from './feedback';
 import {usePwa} from './pwa-provider';
@@ -23,15 +25,33 @@ export default function CitizenConversation({token,lang,categories,profileName,l
  const t=(key:string)=>tr(lang,key);
  const [stage,Stage]=useState<Stage>('issue'),[fields,Fields]=useState<Fields>(empty),[name,Name]=useState(''),[answer,Answer]=useState(''),[candidates,Candidates]=useState<Candidate[]>([]),[busy,Busy]=useState(false),[message,Message]=useState(''),[saved,Saved]=useState<Draft|null>(null),[receipt,Receipt]=useState<Receipt|null>(null),[voice,Voice]=useState(false);
  const [advisory,AdvisoryState]=useState<Advisory|null>(null),[assistanceUnavailable,AssistanceUnavailable]=useState(false);
+ const [site,Site]=useState(emptySite),[processing,Processing]=useState(false),[siteFailed,SiteFailed]=useState(false);
  const {online,lowData}=usePwa();
  const pending=useRef(false),mounted=useRef(true),latestToken=useRef(token);latestToken.current=token;
  const [localOnly,Local]=useState(false),[submissionUnknown,Unknown]=useState(false),[retryAllowed,RetryAllowed]=useState(false),[recoverAllowed,RecoverAllowed]=useState(false);
  const localRef=useRef(false),savedRef=useRef<Draft|null>(null),creation=useRef<{key:string;body:CreateBody;fields:Fields}|null>(null),patch=useRef<{id:string;version:number;fields:Fields}|null>(null),confirmation=useRef<ConfirmAttempt|null>(null);
+ const [copySession,newSession]=useState(0),checkRemote=useRef(false),createKey=useRef("");
+ const snapshot=()=>({createKey:createKey.current||=(crypto.randomUUID()),fields,stage,answer,name,saved,site,creation:creation.current,patch:patch.current});
+ function restoreCopy(copy:ReturnType<typeof snapshot>){
+  if(pending.current||submissionUnknown||!['issue','place','name','category','review'].includes(copy.stage))return;
+  checkRemote.current=!!copy.saved;createKey.current=copy.createKey;
+  creation.current=copy.creation;patch.current=copy.patch;confirmation.current=null;setSaved(copy.saved);
+  Fields(copy.fields);Stage(copy.stage);Answer(copy.answer);Name(copy.name);Site({...copy.site,consent:false});
+  markLocal(true);Previous(null);Candidates([]);AdvisoryState(null);Message('');SiteFailed(false);
+ }
+ async function uploadSite(id:string){
+  if(!hasSite(site)||!validSite(site)||!id)return;
+  try{
+   await server('/citizen/grievances/'+encodeURIComponent(id)+'/site-evidence','POST',{
+    latitude:site.lat?Number(site.lat):null,longitude:site.lon?Number(site.lon):null,landmark:site.landmark.trim(),photo:site.photo||null,consent:true});
+   Site(emptySite);SiteFailed(false)
+  }catch{SiteFailed(true)}
+ }
  function markLocal(value:boolean){localRef.current=value;if(mounted.current)Local(value)}
  function setSaved(value:Draft|null){savedRef.current=value;if(mounted.current)Saved(value)}
  function setUnknown(value:boolean){Unknown(value);RetryAllowed(false);RecoverAllowed(false)}
  useEffect(()=>{const lost=()=>markLocal(true);if(!navigator.onLine)lost();window.addEventListener('offline',lost);return()=>window.removeEventListener('offline',lost)},[]);
- useEffect(()=>{if(stage==='done'||(!answer.trim()&&!localOnly&&!submissionUnknown))return;const protect=(event:BeforeUnloadEvent)=>{event.preventDefault();event.returnValue=''};window.addEventListener('beforeunload',protect);return()=>window.removeEventListener('beforeunload',protect)},[answer,stage,localOnly,submissionUnknown]);
+ useEffect(()=>{if((stage==='done'&&!siteFailed)||(!answer.trim()&&!localOnly&&!submissionUnknown&&!hasSite(site)))return;const protect=(event:BeforeUnloadEvent)=>{event.preventDefault();event.returnValue=''};window.addEventListener('beforeunload',protect);return()=>window.removeEventListener('beforeunload',protect)},[answer,stage,localOnly,submissionUnknown,site,siteFailed]);
  function requireOnline(){if(!mounted.current||!navigator.onLine)throw new Error('Network unavailable. Check your connection and try again.')}
  const failedToken=useRef(token);
  async function server<T>(path:string,method='GET',body?:unknown,key?:string,timeout?:number){
@@ -101,8 +121,14 @@ export default function CitizenConversation({token,lang,categories,profileName,l
  async function persist(current:Fields):Promise<Draft>{
   requireOnline();
   let draft=savedRef.current;
+  if(draft&&checkRemote.current&&!patch.current){
+   const latest=await server<Draft>('/citizen/drafts/'+encodeURIComponent(draft.draft_id));
+   if(finishReceipt(latest)){setSaved(latest);return latest}
+   if(latest.version!==draft.version||!sameFields(latest.draft_fields,draft.draft_fields))throw new ApiError(409,'Draft state or version conflict');
+   checkRemote.current=false;
+  }
   if(!draft){
-   if(!creation.current)creation.current={key:'draft-create:'+crypto.randomUUID(),body:{language:lang,input_mode:voice?'voice':'text',transcript:null,draft_fields:payload(current)},fields:{...current}};
+   if(!creation.current)creation.current={key:'draft-create:'+(createKey.current||=crypto.randomUUID()),body:{language:lang,input_mode:voice?'voice':'text',transcript:null,draft_fields:payload(current)},fields:{...current}};
    const attempt=creation.current;
    try{draft=await server<Draft>('/citizen/drafts','POST',attempt.body,attempt.key)}
    catch(e){if(!uncertain(e)&&e instanceof ApiError&&e.status!==409)creation.current=null;throw e}
@@ -146,7 +172,8 @@ export default function CitizenConversation({token,lang,categories,profileName,l
  async function recover(id:string){
   const draft=await server<Draft>('/citizen/drafts/'+encodeURIComponent(id));
   if(!mounted.current)return;
-  setSaved(draft);creation.current=null;patch.current=null;confirmation.current=null;setUnknown(false);markLocal(false);
+  newSession(n=>n+1);createKey.current="";checkRemote.current=false;
+  setSaved(draft);Site(emptySite);SiteFailed(false);creation.current=null;patch.current=null;confirmation.current=null;setUnknown(false);markLocal(false);
   if(finishReceipt(draft))return;
   const next={description:draft.draft_fields.description||'',locality_reference:draft.draft_fields.locality_reference||'',category_candidate:draft.draft_fields.category_candidate||''};
   Fields(next);Candidates([]);Name(profileName||'');AdvisoryState(null);AssistanceUnavailable(false);moveNext(next,profileName||'');if(next.description)await analyze(next);Recovery(null)
@@ -155,7 +182,7 @@ export default function CitizenConversation({token,lang,categories,profileName,l
   confirmation.current=attempt;
   try{
    const result=await server<Receipt>('/citizen/drafts/'+encodeURIComponent(attempt.draft.draft_id)+'/confirm','POST',attempt.body,attempt.key);
-   confirmation.current=null;if(mounted.current){Receipt(result);Stage('done');setUnknown(false);markLocal(false)}
+   confirmation.current=null;if(mounted.current){Receipt(result);Stage('done');setUnknown(false);markLocal(false);await uploadSite(result.grievance_id)}
   }catch(e){
    if(uncertain(e)||(e instanceof ApiError&&e.status===409)){if(mounted.current){setUnknown(true);markLocal(true)}}
    else{confirmation.current=null;if(mounted.current)setUnknown(false)}
@@ -163,7 +190,7 @@ export default function CitizenConversation({token,lang,categories,profileName,l
   }
  }
  async function confirm(){
-  if(stage!=='review'||localRef.current||submissionUnknown||!navigator.onLine||!fields.category_candidate||!fields.description.trim()||!fields.locality_reference.trim()||!name.trim())return;
+  if(processing||!validSite(site)||stage!=='review'||localRef.current||submissionUnknown||!navigator.onLine||!fields.category_candidate||!fields.description.trim()||!fields.locality_reference.trim()||!name.trim())return;
   await run(async()=>{
    await server('/citizen/profile','PUT',{full_name:name,preferred_language:lang});
    if(localRef.current||!mounted.current)return;
@@ -178,7 +205,7 @@ export default function CitizenConversation({token,lang,categories,profileName,l
   await run(async()=>{
    RetryAllowed(false);RecoverAllowed(false);
    const draft=await server<Draft>('/citizen/drafts/'+encodeURIComponent(attempt.draft.draft_id));
-   if(finishReceipt(draft)){setSaved(draft);return}
+   if(finishReceipt(draft)){setSaved(draft);if(hasSite(site))SiteFailed(true);return}
    if(draft.version===attempt.draft.version&&sameFields(draft.draft_fields,attempt.draft.draft_fields)&&draft.status==='awaiting_citizen_confirmation'){RetryAllowed(true);return}
    RecoverAllowed(['needs_clarification','awaiting_citizen_confirmation'].includes(draft.status));Message('Review the saved draft before retrying.');
   });
@@ -193,17 +220,19 @@ export default function CitizenConversation({token,lang,categories,profileName,l
  }
  function reset(){
   if(pending.current||submissionUnknown)return;
-  if(stage!=='done'&&(fields.description||answer.trim())&&!window.confirm(t('Start a new conversation? Unsaved answers will be cleared.')))return;
-  Previous(null);Stage('issue');Fields(empty);Name('');Answer('');Candidates([]);AdvisoryState(null);AssistanceUnavailable(false);setSaved(null);creation.current=null;patch.current=null;confirmation.current=null;setUnknown(false);markLocal(!navigator.onLine);Receipt(null);Message('');Voice(false);
+  if(((stage!=='done'&&(fields.description||answer.trim()||hasSite(site)))||siteFailed)&&!window.confirm(t('Start a new conversation? Unsaved answers will be cleared.')))return;
+  newSession(n=>n+1);createKey.current="";checkRemote.current=false;
+  Site(emptySite);SiteFailed(false);Previous(null);Stage('issue');Fields(empty);Name('');Answer('');Candidates([]);AdvisoryState(null);AssistanceUnavailable(false);setSaved(null);creation.current=null;patch.current=null;confirmation.current=null;setUnknown(false);markLocal(!navigator.onLine);Receipt(null);Message('');Voice(false);
  }
  const bubble=(question:string,value:string)=><><div className="conversation-bubble assistant">{t(question)}</div><div className="conversation-bubble citizen">{value}</div></>;
  return <div className="citizen-conversation">
+  <PrivateDraft key={copySession} token={token} lang={lang} value={snapshot} disabled={busy||submissionUnknown||processing} done={stage==='done'} restore={restoreCopy}/>
   <div className="conversation-heading"><span className="assistant-mark" aria-hidden="true"><svg viewBox="0 0 24 24" width="27" height="27" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="M3 4h18v12H9l-6 5zM7 9h10M7 12h7"/></svg></span><div><strong>{t('JanSahayak assistant')}</strong></div><span className="conversation-count">{t('Step')} {Math.min(index+1,5)}/5</span></div>
   <progress aria-label={t('Registration progress')} max={5} value={Math.min(index+1,5)}/>
   <p className="civic-safety-note">{t('Use sample information only. For an emergency, contact local emergency services.')}</p>
   {saved&&stage!=='done'&&!localOnly&&!submissionUnknown&&sameFields(saved.draft_fields,fields)&&<p role="status">{t('Conversation saved')}</p>}
-  {stage!=='done'&&(localOnly||!online||submissionUnknown)&&<section className="pwa-draft-notice" aria-live="polite"><strong>{t(submissionUnknown?'Submission status is uncertain. Check the existing draft before trying again.':!online?'You are offline':'Connection interrupted. Continue preparing your complaint.')}</strong><span>{t('Your answers are kept only in this open tab. Closing, reloading or signing out can lose unsaved answers.')}</span>{!submissionUnknown&&<><span>{t('Local answers are not saved to the server.')}</span><span>{t('No grievance has been submitted yet.')}</span>{!online?<span>{t('Reconnect to review and submit.')}</span>:<button type="button" disabled={busy||!fields.description.trim()} onClick={()=>void syncOnline()}>{t('Save and review online')}</button>}</>}{submissionUnknown&&<><button type="button" disabled={busy||!online} onClick={()=>void checkSubmission()}>{t('Check submission status')}</button>{retryAllowed&&<button type="button" disabled={busy||!online} onClick={()=>void retrySubmission()}>{t('Retry the same confirmed submission')}</button>}{recoverAllowed&&<button type="button" disabled={busy||!online} onClick={()=>void recoverConflictingDraft()}>{t('Resume draft')}</button>}</>}</section>}
-  {previous&&stage==='issue'&&!saved&&!fields.description&&!answer.trim()&&!submissionUnknown&&<button className="civic-outline" type="button" disabled={busy||!online} onClick={()=>void run(async()=>{await recover(previous.draft_id);Previous(null)})}>{t('Resume previous draft')}</button>}
+  {stage!=='done'&&(localOnly||!online||submissionUnknown)&&<section className="pwa-draft-notice" aria-live="polite"><strong>{t(submissionUnknown?'Submission status is uncertain. Check the existing draft before trying again.':!online?'You are offline':'Connection interrupted. Continue preparing your complaint.')}</strong><span>{t('Keep this page open or save an encrypted copy.')}</span>{!submissionUnknown&&<><span>{t('Local answers are not saved to the server.')}</span><span>{t('No grievance has been submitted yet.')}</span>{!online?<span>{t('Reconnect to review and submit.')}</span>:<button type="button" disabled={busy||!fields.description.trim()} onClick={()=>void syncOnline()}>{t('Save and review online')}</button>}</>}{submissionUnknown&&<><button type="button" disabled={busy||!online} onClick={()=>void checkSubmission()}>{t('Check submission status')}</button>{retryAllowed&&<button type="button" disabled={busy||!online} onClick={()=>void retrySubmission()}>{t('Retry the same confirmed submission')}</button>}{recoverAllowed&&<button type="button" disabled={busy||!online} onClick={()=>void recoverConflictingDraft()}>{t('Resume draft')}</button>}</>}</section>}
+  {previous&&stage==='issue'&&!saved&&!fields.description&&!answer.trim()&&!submissionUnknown&&<button className="civic-outline" type="button" disabled={busy||processing||!online||hasSite(site)} onClick={()=>void run(async()=>{await recover(previous.draft_id);Previous(null)})}>{t('Resume previous draft')}</button>}
   <div ref={historyRef} className="conversation-messages" role="log" aria-live="polite">
    {index>0&&bubble(questions.issue,fields.description)}
    {index>1&&fields.locality_reference&&bubble(questions.place,fields.locality_reference)}
@@ -217,7 +246,7 @@ export default function CitizenConversation({token,lang,categories,profileName,l
   {speech&&stage!=='done'&&<button type="button" className="civic-outline" disabled={busy} onClick={()=>speak(index<3?questions[stage as keyof typeof questions]:stage==='category'?'Which service matches your problem?':'Please check your answers. Shall I submit this complaint?')}>{t('Read question aloud')}</button>}
   <Feedback busy={busy} label={stage==='category'?'Analyzing details…':stage==='review'?'Confirm registration':'Save draft'} message={message} lang={lang} error/>
   {assistanceUnavailable&&stage!=='done'&&<p role="status">{t('Automatic suggestions are unavailable. You can continue manually.')}</p>}
-  {stage!=='done'&&!submissionUnknown&&<details className="civic-draft-recovery"><summary>{t('Save or resume conversation')}</summary><button type="button" disabled={busy||!online||!fields.description.trim()} onClick={()=>void syncOnline()}>{t('Save conversation')}</button>{saved&&!localOnly&&sameFields(saved.draft_fields,fields)&&<p role="status">{t('Your draft is saved. You can also recover it from the registration form.')}</p>}<button type="button" disabled={busy||!online} onClick={()=>void run(async()=>Recovery(await server<Draft[]>('/citizen/drafts?limit=30')))}>{t('Load saved complaints')}</button>{recovery?.map(d=><article key={d.draft_id}><p>{d.draft_fields.description||'—'} · {t(d.status.replaceAll('_',' '))}</p><button type="button" disabled={busy} onClick={()=>{if(window.confirm(t('Open saved complaint and replace the current form?')))void run(()=>recover(d.draft_id))}}>{t(d.status==='submitted'?'Recover receipt':'Resume draft')}</button></article>)}{recovery?.length===0&&<p>{t('No saved complaints found.')}</p>}</details>}
+  {stage!=='done'&&!submissionUnknown&&<details className="civic-draft-recovery"><summary>{t('Save or resume conversation')}</summary><button type="button" disabled={busy||!online||!fields.description.trim()} onClick={()=>void syncOnline()}>{t('Save conversation')}</button>{saved&&!localOnly&&sameFields(saved.draft_fields,fields)&&<p role="status">{t('Your draft is saved. You can also recover it from the registration form.')}</p>}<button type="button" disabled={busy||!online} onClick={()=>void run(async()=>Recovery(await server<Draft[]>('/citizen/drafts?limit=30')))}>{t('Load saved complaints')}</button>{recovery?.map(d=><article key={d.draft_id}><p>{d.draft_fields.description||'—'} · {t(d.status.replaceAll('_',' '))}</p><button type="button" disabled={busy||processing} onClick={()=>{if(window.confirm(t('Open saved complaint and replace the current form?')))void run(()=>recover(d.draft_id))}}>{t(d.status==='submitted'?'Recover receipt':'Resume draft')}</button></article>)}{recovery?.length===0&&<p>{t('No saved complaints found.')}</p>}</details>}
   {index<3&&!submissionUnknown&&<form onSubmit={advance} className="conversation-compose">
    <label htmlFor="conversation-answer">{t('Your answer')}</label>
    {stage==='issue'?<textarea ref={el=>{answerRef.current=el}} id="conversation-answer" rows={3} required maxLength={10000} value={answer} disabled={busy} onChange={e=>Answer(e.target.value)}/>:<input ref={el=>{answerRef.current=el}} id="conversation-answer" required maxLength={stage==='place'?100:180} value={answer} disabled={busy} onChange={e=>Answer(e.target.value)}/>}
@@ -230,8 +259,11 @@ export default function CitizenConversation({token,lang,categories,profileName,l
    {!categories.length&&<><p>{t('Category choices require an online catalog. Reconnect to load them.')}</p><button type="button" disabled={busy||!online} onClick={onReloadCategories}>{t('Load categories')}</button></>}
   </div>}
   {stage==='review'&&<section className="workspace-detail intake-review"><h3>{t('Review your complaint')}</h3><dl className="details"><div><dt>{t('Description')}</dt><dd>{fields.description}</dd></div><div><dt>{t('Locality')}</dt><dd>{fields.locality_reference}</dd></div><div><dt>{t('Category')}</dt><dd>{t(selected?.name||suggestion?.name||'Category')}</dd></div>{(advisory?.department||suggestion?.department)&&<div><dt>{t('Department')}</dt><dd>{t(advisory?.department||suggestion?.department||'')}</dd></div>}{advisory?.sla_days!=null&&<div><dt>{t('SLA')}</dt><dd>{advisory.sla_days} {t('days')}</dd></div>}{advisory?.urgency&&<div><dt>{t('Urgency')}</dt><dd>{t(advisory.urgency.replaceAll('_',' '))}</dd></div>}{advisory?.priority&&<div><dt>{t('Priority')}</dt><dd>{t(advisory.priority)}</dd></div>}{advisory?.affected_population&&<div><dt>{t('Reported affected population')}</dt><dd>{advisory.affected_population.count} {advisory.affected_population.unit_as_reported}</dd></div>}{advisory?.duration_as_reported&&<div><dt>{t('Reported duration')}</dt><dd>{advisory.duration_as_reported}</dd></div>}</dl><p>{t('Extracted details are suggestions. Confirm or correct them before submission.')}</p><div className="actions"><button type="button" disabled={busy||submissionUnknown} onClick={()=>{Answer(fields.locality_reference);Stage('place')}}>{t('Edit locality')}</button><button type="button" disabled={busy||submissionUnknown} onClick={()=>Stage('category')}>{t('Change category')}</button><button type="button" disabled={busy||submissionUnknown} onClick={()=>{Answer(name);Stage('name')}}>{t('Edit name')}</button></div></section>}
-  {stage==='review'&&<div className="conversation-actions"><button type="button" disabled={busy||!online||localOnly||submissionUnknown} onClick={()=>void confirm()}>{t('Yes, submit my complaint')}</button><button type="button" className="civic-outline" disabled={busy||submissionUnknown} onClick={()=>{Stage('issue');Answer(fields.description)}}>{t('Change my answers')}</button>{saved&&!localOnly&&!submissionUnknown&&sameFields(saved.draft_fields,fields)&&<p>{t('Your draft is saved. You can also recover it from the registration form.')}</p>}</div>}
+  {stage!=='done'&&!submissionUnknown&&<RegistrationEvidence lang={lang} site={site} change={Site} working={Processing} disabled={busy||processing}/>}
+  {!validSite(site)&&stage==='review'&&<p role="alert">{t('Check the coordinates and evidence consent.')}</p>}
+  {stage==='done'&&siteFailed&&<div role="alert">{t('Complaint registered. Evidence upload failed.')}<button type="button" disabled={!online||busy||!receipt?.grievance_id} onClick={()=>void run(()=>uploadSite(receipt!.grievance_id))}>{t('Save site evidence')}</button></div>}
+  {stage==='review'&&<div className="conversation-actions"><button type="button" disabled={processing||!validSite(site)||busy||!online||localOnly||submissionUnknown} onClick={()=>void confirm()}>{t('Yes, submit my complaint')}</button><button type="button" className="civic-outline" disabled={busy||submissionUnknown} onClick={()=>{Stage('issue');Answer(fields.description)}}>{t('Change my answers')}</button>{saved&&!localOnly&&!submissionUnknown&&sameFields(saved.draft_fields,fields)&&<p>{t('Your draft is saved. You can also recover it from the registration form.')}</p>}</div>}
   {stage==='done'&&<div className="actions"><button type="button" onClick={onTrack}>{t('Track your complaint')}</button><button type="button" className="civic-outline" onClick={onEvidence}>{t('Add site evidence')}</button></div>}
-  <div className="conversation-actions secondary"><button type="button" className="civic-outline" disabled={busy||submissionUnknown} onClick={reset}>{t('Start new conversation')}</button><button type="button" className="civic-outline" disabled={busy||submissionUnknown} onClick={onForm}>{t('Use registration form instead')}</button></div>
+  <div className="conversation-actions secondary"><button type="button" className="civic-outline" disabled={busy||processing||submissionUnknown} onClick={reset}>{t('Start new conversation')}</button><button type="button" className="civic-outline" disabled={busy||submissionUnknown} onClick={onForm}>{t('Use registration form instead')}</button></div>
  </div>
 }

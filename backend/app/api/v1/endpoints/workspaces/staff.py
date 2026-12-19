@@ -38,8 +38,9 @@ async def queue(offset: int=Query(0,ge=0), limit: int=Query(50,ge=1,le=100), act
 
 @router.get('/workspace/grievances')
 async def staff_grievances(mode: str=Query(...,pattern='^(officer|department|disputes)$'),offset:int=Query(0,ge=0),limit:int=Query(50,ge=1,le=100),search:str|None=Query(None,max_length=100),state:str|None=Query(None,max_length=50),actor=Depends(principal),db=Depends(get_db_session)):
+    from .common import specialist_access
     capability='review:decide' if mode=='disputes' else 'execution:write'
-    if not actor.user_id or (mode=='disputes' and not actor.allows('intelligence:admin')) or (mode!='disputes' and not capabilities(actor)[mode]):
+    if not actor.user_id or (mode=='disputes' and not (actor.allows('intelligence:admin') or specialist_access(actor).get('reviewer'))) or (mode!='disputes' and not capabilities(actor)[mode]):
         raise HTTPException(403,'Forbidden')
     dept=GrievanceCategory.responsible_department_id
     states=('assigned','in_progress','awaiting_dependency','resolution_proposed')
@@ -68,7 +69,14 @@ async def staff_grievances(mode: str=Query(...,pattern='^(officer|department|dis
         elif state=='unassigned':
             q=q.where(~assigned,Grievance.status.in_(['triage','reopened','human_review','assignment_pending','assigned','in_progress']),~dispute)
         else: q=q.where(Grievance.status==state)
-    q=q.order_by(Grievance.due_at.asc().nulls_last(),Grievance.created_at,Grievance.id).offset(offset).limit(limit)
+    # Keep urgent work visible before pagination. Overdue cases stay first.
+    from sqlalchemy import case
+    from datetime import datetime, timezone, timedelta
+    clock=datetime.now(timezone.utc)
+    end_today=(clock.astimezone(timezone(timedelta(hours=5,minutes=30)))+timedelta(days=1)).replace(hour=0,minute=0,second=0,microsecond=0)
+    urgency=case((Grievance.due_at<clock,0),(Grievance.due_at<end_today,1),
+                 (Grievance.priority.in_(['critical','high','urgent']),2),else_=3)
+    q=q.order_by(urgency,Grievance.due_at.asc().nulls_last(),Grievance.created_at,Grievance.id).offset(offset).limit(limit)
     return [{'id':str(g.id),'reference':g.public_reference,'status':g.status,'version':g.version,'department_id':str(did),'department_name':name,'category':category,'priority':g.priority,'locality':g.locality_code,'due_at':g.due_at,'dispute':pending,'designated':designated} for g,name,did,category,pending,designated in (await db.execute(q)).all()]
 
 @router.get('/workspace/completed-work')

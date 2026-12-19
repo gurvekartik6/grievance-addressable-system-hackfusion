@@ -12,7 +12,7 @@ export default function DemoLogin({lang='en'}:{lang?:string}){
  async function submit(e:FormEvent){e.preventDefault();if(busy)return;B(true);ErrorState('');try{
   const result=await request<{access_token:string}>('','/demo/login','POST',{email,password});
   const access=await request<Record<string,boolean>>(result.access_token,'/workspace/access');
-  const route=['admin','officer','department','citizen'].find(k=>access[k]);
+  const route=['admin','officer','department','citizen'].find(k=>access[k])||((access.reviewer||access.monitor||access.helpdesk)?'workspaces':null);
   if(!route)throw new Error('Denied');
   await saveSession(result.access_token);setAccess(access);setSession(result.access_token);router.replace('/'+route);
  }catch(e){ErrorState(e instanceof ApiError&&e.status===401?'Incorrect email or password.':errorMessage(e))}finally{P('');B(false)}}

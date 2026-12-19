@@ -3,15 +3,92 @@ import {useEffect,useState} from 'react';
 import {tr} from '../lib/i18n';
 import {request,errorMessage,ApiError} from '../lib/api';
 import {Feedback} from './feedback';
+import {Skeleton} from './service-ui';
 import type {WorkspaceProps} from './workspace-shared';
-type Counts=Record<string,number|null>;
-type Overview={grievance_statuses:Counts;sla_statuses:Counts;department_workload:{department:string;status:string;count:number|null}[];department_sla:{department:string;status:string;count:number|null}[]};
-export default function DistrictOverview({token,lang,logout,onChange}:WorkspaceProps&{onChange:(view:string)=>void}){
- const [data,D]=useState<Overview|null>(null),[busy,B]=useState(true),[error,E]=useState(''),[updated,U]=useState<Date|null>(null),[revision,R]=useState(0);
- useEffect(()=>{let active=true;B(true);E('');request<Overview>(token,'/admin/operations').then(d=>{if(active){D(d);U(new Date())}}).catch(e=>{if(active){E(errorMessage(e));if(e instanceof ApiError&&e.status===401)logout()}}).finally(()=>{if(active)B(false)});return()=>{active=false}},[token,revision]);
+
+type Row={department:string;total:number|null;pending:number|null;resolved:number|null;overdue:number|null};
+type Month={month:string;total:number;on_time:number|null};
+type Cell={lat:number;lon:number;count:number};
+type Metrics={totals:Row;departments:Row[];months:Month[];cells:Cell[];as_of:string};
+const labels={total:'Total complaints',pending:'Pending complaints',resolved:'Resolved complaints',overdue:'Overdue complaints'};
+const metrics=Object.keys(labels) as (keyof typeof labels)[];
+function csv(data:Metrics,t:(s:string)=>string){
+ const rows=[
+  [t('Last updated'),data.as_of],
+  [t('Department'),...metrics.map(k=>t(labels[k]))],
+  ...[data.totals,...data.departments].map(r=>[r.department||t('District overview'),...metrics.map(k=>r[k]??'—')]),
+  [],[t('Month'),t('Resolved complaints'),t('On time')],
+  ...data.months.map(m=>[m.month,m.total,m.on_time??'—']),
+  [],[t('Latitude'),t('Longitude'),t('Total complaints')],
+  ...data.cells.map(c=>[c.lat,c.lon,c.count])
+ ];
+ const content=rows.map(row=>row.map(v=>{
+  const safe=typeof v==='string'&&/^\s*[=+@-]/.test(v)?"'"+v:String(v);
+  return '"'+safe.replaceAll('"','""')+'"'
+ }).join(',')).join('\r\n');
+ const url=URL.createObjectURL(new Blob(['\uFEFF'+content],{type:'text/csv;charset=utf-8'}));
+ const link=document.createElement('a');link.href=url;link.download='district-'+data.as_of.slice(0,10)+'.csv';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000)
+}
+function Heatmap({cells,lang}:{cells:Cell[];lang:string}){
  const t=(s:string)=>tr(lang,s);
- const sum=(counts:Counts|undefined,keep:(s:string)=>boolean)=>{if(!counts)return null;const selected=Object.entries(counts).filter(([k])=>keep(k));return selected.some(([,v])=>v===null)?null:selected.reduce((a,[,v])=>a+(v??0),0)};
- const statuses=data?.grievance_statuses,closed=(s:string)=>s==='closed';
- const items:[string,number|null,string][]=[['Total complaints',sum(statuses,()=>true),'analytics'],['Pending complaints',sum(statuses,s=>!closed(s)),'analytics'],['Resolved complaints',sum(statuses,closed),'analytics'],['Overdue complaints',sum(data?.sla_statuses,s=>s==='breached'),'analytics']];
- return <section className="m45-overview"><div className="desk-title"><h3>{t('District overview')}</h3><button disabled={busy} type="button" onClick={()=>R(n=>n+1)}>{t('Refresh')}</button></div><Feedback busy={busy} message={error} error lang={lang}/>{updated&&<small>{t('Last updated')} · {updated.toLocaleString(lang)}</small>}<div className="m45-kpis">{items.map(([label,value,target])=><button type="button" key={label} onClick={()=>onChange(target)}><small>{t(label)}</small><strong>{value?.toLocaleString(lang)??'—'}</strong></button>)}</div><p>{t('Operational data; protected cases excluded from civic metrics.')}</p><p>{t('Null means fewer than five observations.')}</p><details className="workspace-detail"><summary>{t('Department performance')}</summary><div className="table-scroll"><table><thead><tr><th>{t('Department')}</th><th>{t('Status')}</th><th>{t('Total complaints')}</th></tr></thead><tbody>{data?.department_workload?.map(row=><tr key={row.department+row.status}><td>{t(row.department)}</td><td>{t(row.status.replaceAll('_',' '))}</td><td>{row.count??'—'}</td></tr>)}</tbody></table></div><h4>{t('SLA')}</h4><div className="table-scroll"><table><thead><tr><th>{t('Department')}</th><th>{t('Status')}</th><th>{t('Total complaints')}</th></tr></thead><tbody>{data?.department_sla?.map(row=><tr key={row.department+row.status}><td>{t(row.department)}</td><td>{t(row.status.replaceAll('_',' '))}</td><td>{row.count??'—'}</td></tr>)}</tbody></table></div></details><div className="m45-kpis">{[['Department performance','analytics'],['Disputes','disputes'],['Staff accounts','invitations'],['System health','devops'],['AI monitoring','operations'],['Simulation','simulation']].map(([label,target])=><button key={target} onClick={()=>onChange(target)}>{t(label)} →</button>)}</div></section>
+ const [selected,select]=useState(0);
+ const current=cells[selected]||cells[0];
+ if(!current)return <p>{t('No publishable data yet.')}</p>;
+ const xs=cells.map(c=>c.lon),ys=cells.map(c=>c.lat);
+ const left=Math.min(...xs),top=Math.max(...ys);
+ const width=Math.max(...xs)-left,height=top-Math.min(...ys);
+ const max=Math.max(...cells.map(c=>c.count));
+ return <><p>{t('Approximate areas only. At least five citizens per cell.')}</p>
+ <div className="area-grid" role="group" aria-label={t('Geographic hotspots')}>
+ {cells.map((c,i)=><button key={c.lat+':'+c.lon} type="button" aria-pressed={current===c} aria-label={c.lat+'°, '+c.lon+'° · '+c.count}
+ style={{left:(width?6+88*(c.lon-left)/width:50)+'%',top:(height?12+76*(top-c.lat)/height:50)+'%',backgroundColor:'hsl(173 76% '+(34-18*c.count/max)+'%)'}} onClick={()=>select(i)}>{c.count}</button>)}</div>
+ <label>{t('Approximate location')}<select value={cells.indexOf(current)} onChange={e=>select(Number(e.target.value))}>{cells.map((c,i)=><option key={i} value={i}>{c.lat.toFixed(2)}°, {c.lon.toFixed(2)}° · {c.count}</option>)}</select></label>
+ <a target="_blank" rel="noopener noreferrer" href={'https://www.openstreetmap.org/#map=11/'+current.lat+'/'+current.lon}>{t('Open map')}</a></>
+}
+export default function DistrictOverview({token,lang,logout,onChange}:WorkspaceProps&{onChange:(view:string)=>void}){
+ const [legacy,L]=useState(false);
+ const [data,D]=useState<Metrics|null>(null),[busy,B]=useState(true),[error,E]=useState(''),[revision,R]=useState(0);
+ const [metric,pick]=useState<keyof typeof labels>('pending'),[query,Q]=useState('');
+ const t=(s:string)=>tr(lang,s);
+ useEffect(()=>{
+  let active=true;B(true);E('');L(false);D(null);
+  request<Metrics>(token,'/admin/service-performance').catch(async e=>{
+   if(!(e instanceof ApiError)||e.status!==404)throw e;
+   const old=await request<{grievance_statuses:Record<string,number|null>;period_end:string}>(token,'/admin/operations');
+   const sum=(filter:(k:string)=>boolean)=>Object.entries(old.grievance_statuses).filter(([k])=>filter(k)).reduce<number|null>((n,[,v])=>n===null||v===null?null:n+v,0);
+   const closed=(k:string)=>['resolved','closed'].includes(k);
+   if(active)L(true);
+   return {as_of:old.period_end,totals:{department:'',total:sum(()=>true),pending:sum(k=>!closed(k)),resolved:sum(closed),overdue:null},departments:[],cells:[],months:[]}
+  }).then(d=>{
+   if(!d?.totals||!Array.isArray(d.departments))throw new Error();
+   if(active)D(d)
+  }).catch(e=>{if(active){E(errorMessage(e));if(e instanceof ApiError&&e.status===401)logout()}}).finally(()=>{if(active)B(false)});
+  return()=>{active=false}
+ },[token,revision]);
+ const rows=(data?.departments||[]).filter(r=>[r.department,t(r.department)].some(n=>n.toLowerCase().includes(query.toLowerCase().trim()))).sort((a,b)=>(b[metric]??-1)-(a[metric]??-1));
+ const max=Math.max(1,...rows.map(r=>r[metric]??0));
+ const pct=(a:number|null,b:number|null)=>a===null||!b?'—':new Intl.NumberFormat(lang,{style:'percent',maximumFractionDigits:1}).format(a/b);
+ return <section className="district-board">
+  <div className="desk-title"><h3>{t('District overview')}</h3><div className="actions">
+  <button type="button" className="secondary" disabled={busy} onClick={()=>R(n=>n+1)}>{t('Refresh')}</button>
+  <button type="button" disabled={!data||busy||legacy} onClick={()=>data&&csv(data,t)}>{t('Export CSV')}</button></div></div>
+  <Feedback busy={busy} message={error} error lang={lang}/>
+  {busy&&!data&&<Skeleton/>}
+  {data&&<><small>{t('Last updated')} · {new Date(data.as_of).toLocaleString(lang)}</small>
+  <div className="m45-kpis">{metrics.map(k=><button type="button" aria-pressed={metric===k} key={k} onClick={()=>pick(k)}><small>{t(labels[k])}</small><strong>{data.totals[k]?.toLocaleString(lang)??'—'}</strong></button>)}</div>
+  <p className="metric-note">{t('Operational data; protected cases excluded from civic metrics.')} {t('Small samples are hidden.')}</p>
+  {legacy?<p>{t('Analytics')} · {t('No publishable data yet.')}</p>:<div className="district-grid"><article><h3>{t('Department performance')}</h3>
+  <label>{t('Search')}<input type="search" value={query} onChange={e=>Q(e.target.value)}/></label>
+  <h4 aria-live="polite">{t(labels[metric])}</h4>
+  {!rows.length&&<p>{t('No records.')}</p>}
+  <div className="ranked-list">{rows.map(row=><details key={row.department}><summary>{t(row.department)} · {row[metric]?.toLocaleString(lang)??'—'}
+  {row[metric]!==null&&<progress max={max} value={row[metric]??0} aria-label={t(row.department)+' · '+t(labels[metric])}/>}</summary>
+  <dl className="details">{metrics.map(k=><div key={k}><dt>{t(labels[k])}</dt><dd>{row[k]??'—'}</dd></div>)}<div><dt>{t('Resolution rate')}</dt><dd>{pct(row.resolved,row.total)}</dd></div></dl>
+  </details>)}</div></article>
+  <article><h3>{t('SLA compliance')}</h3><p>{t('Resolved by deadline, by month')}</p>
+  {!data.months.length&&<p>{t('No publishable data yet.')}</p>}
+  {data.months.map(m=><div className="month-bar" key={m.month}><span>{m.month}</span>{m.on_time!==null&&<progress max={m.total} value={m.on_time} aria-label={m.month}/>}<strong>{pct(m.on_time,m.total)}</strong></div>)}
+  <h3>{t('Geographic hotspots')}</h3><Heatmap key={data.as_of} cells={data.cells} lang={lang}/></article></div>}</>}
+  <div className="district-links">{[['Analytics','analytics'],['Disputes','disputes'],['Staff accounts','invitations'],['System health','devops'],['AI monitoring','operations'],['Simulation','simulation']].map(([label,target])=><button type="button" key={target} onClick={()=>onChange(target)}>{t(label)} →</button>)}</div>
+ </section>
 }

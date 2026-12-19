@@ -44,7 +44,7 @@ async def department_detail(gid:UUID,actor=Depends(principal),db=Depends(get_db_
         assignee=await db.get(User,assignment.assignee_user_id) if assignment and assignment.assignee_user_id and not field_only(actor) else None
         return {'protected':bool(g.is_sensitive or g.identity_hidden or c.sensitive or c.identity_hiding),
                 'assignee_email':assignee.email if assignee else None,'assignee_name':assignee.display_name if assignee else None,
-                'support_blocked':bool(support_blockers),'order_summaries':summaries,'reference':g.public_reference,'description':g.description,'category':c.name,'locality':g.locality_code,'status':g.status,'version':g.version,'due_at':g.due_at,'primary_department_id':str(d),'assignment':{'designated':bool(assignment.assignee_user_id),'acknowledged':bool(assignment.accepted_at),'assigned_to_me':assignment.assignee_user_id==actor.user_id} if assignment else None,'work_order_total':total,'work_order_completed':completed}
+                'support_blocked':bool(support_blockers),'order_summaries':summaries,'reference':g.public_reference,'description':g.description,'category':c.name,'locality':g.locality_code,'priority':g.priority,'status':g.status,'version':g.version,'due_at':g.due_at,'primary_department_id':str(d),'assignment':{'designated':bool(assignment.assignee_user_id),'acknowledged':bool(assignment.accepted_at),'assigned_to_me':assignment.assignee_user_id==actor.user_id} if assignment else None,'work_order_total':total,'work_order_completed':completed}
 
 
 @router.get('/workspace/support-directory')

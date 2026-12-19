@@ -16,7 +16,7 @@ from backend.app.services.devops_github import observations,sha
 
 router=APIRouter()
 def admin(actor):
-    if not actor.user_id or not actor.allows('intelligence:admin'):
+    if not actor.user_id or not (actor.allows('intelligence:admin') or (actor.allows('devops:read') and not any(code=='field:assigned_only' for code,_ in actor.grants))):
         raise HTTPException(403,'Administrator permission required')
 
 @router.get('/metrics',include_in_schema=False)

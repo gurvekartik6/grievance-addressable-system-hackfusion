@@ -118,3 +118,51 @@ async def integrations(actor=Depends(principal),db=Depends(get_db_session)):
         'channels':[{'channel':channel,'configured':configured,
             'counts':{state:counts.get((channel,state),0) for state in states}}
             for channel,configured in channels.items()]}
+
+
+@router.get('/admin/service-performance')
+async def service_performance(actor=Depends(principal),db=Depends(get_db_session)):
+    """Live service metrics. Exclude protected records and suppress small cohorts."""
+    from backend.app.models.registry import ResolutionRecord
+    from backend.app.services.worker_isolation import case_filter
+    from sqlalchemy import Float, cast, case
+    authorize(actor)
+    now=datetime.now(timezone.utc)
+    g,c,r=Grievance,GrievanceCategory,ResolutionRecord
+    eligible=select(g.id).join(c,g.category_id==c.id).where(
+        case_filter(),g.is_sensitive.is_(False),g.identity_hidden.is_(False),
+        c.sensitive.is_(False),c.identity_hiding.is_(False))
+    finished=g.status.in_(['resolved','closed'])
+    overdue=(~finished) & (g.due_at<now)
+    counts=(await db.execute(select(Department.name,func.count(),func.count().filter(finished),
+        func.count().filter(overdue)).select_from(g).join(c,g.category_id==c.id)
+        .join(Department,Department.id==c.responsible_department_id)
+        .where(g.id.in_(eligible)).group_by(Department.name).order_by(Department.name))).all()
+    def disclose(value):
+        return value if value>=5 or value==0 else None
+    def summary(name,total,done,late):
+        pending=total-done
+        safe=disclose(done) is not None and disclose(pending) is not None
+        return dict(department=name,total=disclose(total),resolved=done if safe else None,
+                    pending=pending if safe else None,
+                    overdue=disclose(late) if safe and disclose(pending-late) is not None else None)
+    totals=summary('',sum(x[1] for x in counts),sum(x[2] for x in counts),sum(x[3] for x in counts))
+    # SLA compliance among currently resolved complaints with a known target.
+    month=func.date_trunc('month',func.timezone('Asia/Kolkata',r.resolved_at))
+    history=(await db.execute(select(month,func.count(),func.count().filter(r.resolved_at<=g.due_at))
+        .select_from(g).join(r,r.grievance_id==g.id).where(g.id.in_(eligible),finished,
+        g.due_at.is_not(None),r.resolved_at<=now).group_by(month).order_by(month.desc()).limit(12))).all()
+    # Return only coarse 0.1-degree cells shared by at least five distinct citizens.
+    def cell(key):
+        raw=g.location_data['citizen_evidence'][key].astext
+        number=case((raw.op('~')(r'^-?[0-9]{1,3}([.][0-9]{1,8})?$'),cast(raw,Float)),else_=None)
+        return func.floor(number*10)
+    grid=select(cell('latitude').label('y'),cell('longitude').label('x'),g.citizen_id.label('owner')).where(g.id.in_(eligible)).subquery()
+    cells=(await db.execute(select(grid.c.y,grid.c.x,func.count()).where(
+        grid.c.y.between(-900,899),grid.c.x.between(-1800,1799)).group_by(grid.c.y,grid.c.x)
+        .having(func.count(func.distinct(grid.c.owner))>=5).order_by(func.count().desc(),grid.c.y,grid.c.x).limit(100))).all()
+    return {'totals':totals,'departments':[summary(*row) for row in counts if row[1]>=5],
+            'months':[{'month':m.strftime('%Y-%m'),'total':n,'on_time':disclose(k)}
+                      for m,n,k in reversed(history) if n>=5 and disclose(n-k) is not None],
+            'cells':[{'lat':(y+.5)/10,'lon':(x+.5)/10,'count':n} for y,x,n in cells],
+            'as_of':now}

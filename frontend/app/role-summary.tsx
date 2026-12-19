@@ -15,10 +15,12 @@ export default function Disputes(props: WorkspaceProps) {
     [item, setItem] = useState<Lifecycle & { id: string }>(),
     [reason, setReason] = useState('');
   const t = (s: string) => tr(props.lang, s);
-  async function load() {
+  const [offset,setOffset]=useState(0),[query,Q]=useState(''),[filter,F]=useState('');
+  async function load(page=offset,term=filter) {
     setItem(undefined);
     setReason('');
-    setRows(await c.api<StaffCase[]>('/workspace/grievances?mode=disputes'));
+    const result=await c.api<StaffCase[]>('/workspace/grievances?mode=disputes&offset='+page+'&search='+encodeURIComponent(term));
+    setRows(result);setOffset(page);F(term);
   }
   useEffect(() => {
     void c.run(load, true);
@@ -27,6 +29,8 @@ export default function Disputes(props: WorkspaceProps) {
     <section className="desk">
       <Feedback busy={c.busy} message={c.message} error={c.failed} lang={props.lang} />
       <fieldset disabled={c.busy}>
+        <form className="desk-filter" onSubmit={c.submit(()=>load(0,query.trim()))}><label>{t('Search cases')}<input type="search" maxLength={100} value={query} onChange={e=>Q(e.target.value)}/></label><button>{t('Search')}</button></form>
+        {(offset>0||rows.length===50)&&<div className="actions"><button disabled={!offset} onClick={()=>c.run(()=>load(offset-50),true)}>{t('Previous page')}</button><button disabled={rows.length<50} onClick={()=>c.run(()=>load(offset+50),true)}>{t('Next page')}</button></div>}
         <button onClick={() => c.run(load, true)}>{t('Refresh cases')}</button>
         {!rows.length && !c.busy && <p>{t('No records.')}</p>}
         {rows.map((row) => (

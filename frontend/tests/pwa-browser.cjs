@@ -13,6 +13,7 @@ const assert=require('node:assert/strict');
   });
   assert.equal(cached.length,6);
   assert.ok(cached.every(p=>p.startsWith('/pwa/')||p==='/manifest.webmanifest'));
+  await page.locator('.m45-public-menu summary').click();
   await page.getByRole('button',{name:'Low data mode',exact:true}).click();
   await page.waitForFunction(()=>document.documentElement.dataset.lowData==='true');
   await context.setOffline(true);

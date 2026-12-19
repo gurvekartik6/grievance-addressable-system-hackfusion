@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import { tr } from '../lib/i18n';
 import { ApiError } from '../lib/api';
 import {
@@ -21,7 +21,9 @@ export default function StaffDesk({ department, ...props }: WorkspaceProps & { d
   const { api, run, show, change, InitialLoaded, initialLoaded } = controller;
   const [cases, setCases] = useState<CaseRow[]>([]),
     [filter, setFilter] = useState(emptyFilter);
+  const detailPanel=useRef<HTMLDivElement>(null);
   const [selected, select] = useState<Detail | null>(null);
+  useEffect(()=>{if(selected?.id&&window.innerWidth<=1150)detailPanel.current?.focus()},[selected?.id]);
   const [compatible, setCompatible] = useState(false);
   const [focus, setFocus] = useState('');
   const [completed, setCompleted] = useState<number|null>(null);
@@ -31,9 +33,12 @@ export default function StaffDesk({ department, ...props }: WorkspaceProps & { d
     const params = new URLSearchParams({ mode, offset: String(f.offset), limit: '50' });
     if (f.query) params.set('search', f.query);
     if (f.state) params.set('state', f.state);
-    const rows = await api<CaseRow[]>('/workspace/grievances?' + params);
+    const [rows,completion] = await Promise.all([
+      api<CaseRow[]>('/workspace/grievances?' + params),
+      department?null:api<{count:number}>('/workspace/completed-work').catch(()=>null)
+    ]);
     setCases(rows);
-    if(!department){try{const result=await api<{count:number}>('/workspace/completed-work');setCompleted(typeof result.count==='number'?result.count:null)}catch{setCompleted(null)}}
+    setCompleted(typeof completion?.count==='number'?completion.count:null);
     setFilter(f);
     InitialLoaded(true);
   }
@@ -65,6 +70,7 @@ export default function StaffDesk({ department, ...props }: WorkspaceProps & { d
     if (life && life.version !== data.version) throw new ApiError(409, 'Version conflict');
     select({ ...data, id, life, people });
     setFocus(id);
+    requestAnimationFrame(()=>document.querySelector('.m45-case-detail')?.scrollIntoView({block:'start'}));
   }
   function open(id: string) {
     void run(async () => {
@@ -130,7 +136,7 @@ export default function StaffDesk({ department, ...props }: WorkspaceProps & { d
               <StaffQueue lang={lang} department={department} cases={cases} open={open}
                 filter={filter} search={(f) => void run(() => load(f), true)} />
             </div>
-            {selected && <div className="m45-case-detail"><CaseActions
+            {selected && <div className="m45-case-detail" tabIndex={-1} ref={detailPanel}><CaseActions
               key={selected.id + selected.version} {...props} item={selected} department={department}
               back={back} refresh={() => open(selected.id)} act={act}
               intelligence={() => change('intelligence')} /></div>}

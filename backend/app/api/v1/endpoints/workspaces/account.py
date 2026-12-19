@@ -12,7 +12,8 @@ router = APIRouter()
 
 @router.get('/workspace/access')
 async def access(actor=Depends(principal)):
-    return capabilities(actor)
+    from .common import specialist_access
+    return {**capabilities(actor), **specialist_access(actor)}
 
 @router.get('/workspace/role-context')
 async def role_context(actor=Depends(principal)):

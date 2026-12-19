@@ -25,7 +25,7 @@ export function SessionProvider({children}:{children:ReactNode}){
    if(attempt!==generation.current)return;
    if(result){await saveSession(token);if(attempt!==generation.current)return}
    setAccess(grants);SetSession(token);
-   if(result){const portal=result.portal;router.replace('/'+(grants[portal]?portal:(['admin','department','officer'].find(p=>grants[p])||portal)))}
+   if(result){const portal=result.portal;router.replace('/'+(grants[portal]?portal:(['admin','department','officer'].find(p=>grants[p])||((grants.reviewer||grants.monitor||grants.helpdesk)?'workspaces':portal))))}
   })().catch(async e=>{if(attempt!==generation.current)return;SetSession('');setAccess({});if(e instanceof ApiError&&(e.status===401||e.status===403))await endSession();LoginError('Sign-in could not be completed. Please sign in again.')}).finally(()=>{if(attempt===generation.current)Checking(false)});
  },[router,endSession]);
  useEffect(()=>{if(!session)return;let active=true,busy=false;const sessionGeneration=generation.current;const refresh=async()=>{if(busy||!navigator.onLine)return;busy=true;try{let token=session;const data=claims(session);const remaining=(data.exp||0)*1000-Date.now();
