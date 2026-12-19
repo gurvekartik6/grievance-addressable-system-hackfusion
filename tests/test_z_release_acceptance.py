@@ -17,7 +17,7 @@ def test_signed_identity_multi_role_grievance_lifecycle(monkeypatch):
     from backend.app.core.config import settings
     from backend.app.infrastructure.database.session import AsyncSessionFactory
     from backend.app.infrastructure.database.engine import dispose_database_engine
-    from backend.app.models.registry import Department,GrievanceCategory,PolicyVersion,User,ExternalIdentity,UserRole,Role,Permission,RolePermission,Grievance,OutboxEvent,WorkflowExecution,Notification,AuditLog
+    from backend.app.models.registry import Department,GrievanceCategory,PolicyVersion,User,ExternalIdentity,UserRole,Role,Permission,RolePermission,Grievance,OutboxEvent,WorkflowExecution,Notification,AuditLog,Assignment,HumanReview
     from backend.app.api.v1.endpoints.enrollment import ensure_demo_role
     from backend.app.services.enrichment import enrich
     from backend.app.services.execution import notify
@@ -96,6 +96,31 @@ def test_signed_identity_multi_role_grievance_lifecycle(monkeypatch):
                         ExternalIdentity(user_id=legacy_user,provider=settings.oidc_provider,subject=subjects["legacy"]),
                         UserRole(user_id=legacy_user,role_id=legacy_role,scope_department_id=d)])
                 assert not any((await call("legacy","GET","/workspace/access")).values())
+                retire_id=uuid4()
+                work_id,resolution_id=uuid4(),uuid4()
+                async with AsyncSessionFactory() as db,db.begin():
+                    db.add(User(id=retire_id,display_name="Legacy reset"))
+                    db.add_all([Grievance(id=work_id,public_reference="T-"+work_id.hex,category_id=c,title="Test",description="Synthetic",status="assigned"),Grievance(id=resolution_id,public_reference="T-"+resolution_id.hex,category_id=c,title="Test",description="Synthetic",status="resolution_proposed")])
+                    await db.flush()
+                    db.add_all([UserRole(user_id=retire_id,role_id=legacy_role,scope_department_id=d),
+                        ExternalIdentity(user_id=retire_id,provider="oidc",subject="auth0|synthetic"),
+                        Assignment(grievance_id=work_id,department_id=d,assignee_user_id=retire_id,status="assigned"),
+                        Assignment(grievance_id=resolution_id,department_id=d,assignee_user_id=retire_id,status="assigned"),
+                        HumanReview(subject_type="grievance",subject_id=work_id,review_type="triage",status="pending",assigned_reviewer_id=retire_id)])
+                endpoint="/admin/staff-accounts/"+str(retire_id)+"/retire-legacy"
+                await call("citizen","POST",endpoint,status=403)
+                staff=next(x for x in await call("admin","GET","/admin/staff-accounts") if x["id"]==str(retire_id))
+                assert staff["identities"]==[{"provider":"oidc","subject":"auth0|synthetic"}]
+                retired=await call("admin","POST",endpoint)
+                assert retired=={"status":"inactive","returned":1,"preserved_resolutions":1,"released_reviews":1}
+                assert (await call("admin","POST",endpoint))["returned"]==0
+                async with AsyncSessionFactory() as db:
+                    assert not (await db.get(User,retire_id)).is_active
+                    assert (await db.get(Grievance,resolution_id)).status=="resolution_proposed"
+                    work=await db.scalar(select(Assignment).where(Assignment.grievance_id==work_id))
+                    resolved=await db.scalar(select(Assignment).where(Assignment.grievance_id==resolution_id))
+                    assert work.assignee_user_id is None and resolved.assignee_user_id==retire_id
+                    assert (await db.scalar(select(HumanReview).where(HumanReview.subject_id==work_id))).assigned_reviewer_id is None
                 old=next(row for row in await call("admin","GET","/admin/staff-accounts") if row["id"]==str(legacy_user))
                 assert old["legacy"] and old["email"]==subjects["legacy"]+"@staff.local.org"
                 await call("admin","POST","/admin/staff-accounts/"+old["id"]+"/update",
@@ -323,7 +348,6 @@ def test_signed_identity_multi_role_grievance_lifecycle(monkeypatch):
                 assert len((await call("reviewer","GET","/department/officers"))["officers"])==2
                 async with AsyncSessionFactory() as db:
                     assert (await db.get(Grievance,gid)).status=="closed"
-                    from backend.app.models.registry import Assignment
                     assert not await db.scalar(select(Assignment.id).where(Assignment.grievance_id==gid,Assignment.status=="assigned"))
                     assert await db.scalar(select(WorkflowExecution.id).where(WorkflowExecution.subject_id==gid))
                     assert await db.scalar(select(AuditLog.id).where(AuditLog.subject_id==gid,AuditLog.action=="lifecycle.closed"))

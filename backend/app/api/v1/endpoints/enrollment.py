@@ -12,7 +12,7 @@ from sqlalchemy.dialects.postgresql import insert
 from backend.app.core.config import settings
 from backend.app.core.auth import principal
 from backend.app.infrastructure.database.session import get_db_session
-from backend.app.models.registry import IdempotencyRecord, Role, RolePermission, Permission, UserRole, User, Citizen, AuditLog, Department, DepartmentMembership, Assignment, HumanReview, Grievance, GrievanceCategory
+from backend.app.models.registry import IdempotencyRecord, Role, RolePermission, Permission, UserRole, User, Citizen, AuditLog, Department, DepartmentMembership, Assignment, HumanReview, Grievance, GrievanceCategory, ExternalIdentity, OfficerProfile, OutboxEvent
 
 from backend.app.services.staff_email import has_pending_invite, normalize_email
 from backend.app.services.staff_roles import (
@@ -270,7 +270,57 @@ async def staff_accounts(actor=Depends(principal),db=Depends(get_db_session)):
         entry=accounts.setdefault(u.id,{'id':str(u.id),'name':u.display_name,'active':u.is_active,'email':u.email,'legacy':role.code in LEGACY,'protected':role.code=='staff_restricted_officer','portal':'admin' if role.code=='demo_admin' else 'department' if role.code=='staff_department' else 'officer' if role.code in OFFICERS else 'pending','department_id':str(grant.scope_department_id) if grant.scope_department_id else None,'department_ids':[],'global_scope':False,'self':u.id==actor.user_id})
         if grant.scope_department_id: entry['department_ids'].append(str(grant.scope_department_id))
         else: entry['global_scope']=True
+    identities=(await db.execute(select(ExternalIdentity.user_id,ExternalIdentity.provider,ExternalIdentity.subject)
+        .where(ExternalIdentity.user_id.in_(accounts)))).all() if accounts else []
+    for uid,provider,subject in identities:
+        if accounts[uid]['legacy']:
+            accounts[uid].setdefault('identities',[]).append({'provider':provider,'subject':subject})
     return list(accounts.values())
+
+
+@router.post('/admin/staff-accounts/{user_id}/retire-legacy')
+async def retire_legacy(user_id:UUID,actor=Depends(principal),db=Depends(get_db_session)):
+    require_admin(actor)
+    if actor.user_id==user_id:
+        raise HTTPException(403,'Cannot modify your own administrator account')
+    async with db.begin():
+        await enrollment_lock(db)
+        # Match the case-before-user lock ordering used by assignment changes.
+        cases=(await db.execute(select(Grievance,Assignment).join(Assignment,Assignment.grievance_id==Grievance.id)
+            .where(Assignment.assignee_user_id==user_id,Assignment.status=='assigned')
+            .order_by(Grievance.id,Assignment.id).with_for_update())).all()
+        user=await db.scalar(select(User).where(User.id==user_id,User.is_service_account.is_(False)).with_for_update())
+        roles=(await db.scalars(select(Role.code).join(UserRole,UserRole.role_id==Role.id)
+            .where(UserRole.user_id==user_id))).all()
+        if not user or not roles or not set(roles).issubset(LEGACY) or await db.scalar(select(Citizen.id).where(Citizen.user_id==user_id)):
+            raise HTTPException(404,'Managed staff account unavailable')
+        if not user.is_active:
+            return {'status':'inactive','returned':0,'preserved_resolutions':0,'released_reviews':0}
+        current=(await db.scalars(select(Assignment.id).where(Assignment.assignee_user_id==user_id,Assignment.status=='assigned'))).all()
+        if set(current)!={a.id for _,a in cases}:
+            raise HTTPException(409,'Version conflict')
+        returned=preserved=0
+        for g,a in cases:
+            if g.status in ('assigned','in_progress','awaiting_dependency'):
+                a.assignee_user_id=None
+                a.accepted_at=None
+                a.version+=1
+                g.version+=1
+                returned+=1
+                db.add(OutboxEvent(aggregate_type='grievance',aggregate_id=g.id,event_type='execution.assignment_unavailable',payload={'version':g.version}))
+                db.add(AuditLog(actor_user_id=actor.user_id,actor_type='user',action='execution.officer_released',subject_type='grievance',subject_id=g.id,after_snapshot={'assignment_id':str(a.id),'version':g.version,'previous_assignee':str(user_id)}))
+            else:
+                # Historical and proposed resolutions retain attribution and their lifecycle.
+                preserved+=1
+        reviews=(await db.scalars(select(HumanReview).where(HumanReview.assigned_reviewer_id==user_id,HumanReview.status=='pending').with_for_update())).all()
+        for review in reviews:
+            review.assigned_reviewer_id=None
+        user.is_active=False
+        profile=await db.scalar(select(OfficerProfile).where(OfficerProfile.user_id==user_id).with_for_update())
+        if profile:
+            profile.is_available=False
+        db.add(AuditLog(actor_user_id=actor.user_id,actor_type='user',action='identity.legacy_staff_retired',subject_type='user',subject_id=user_id,after_snapshot={'returned':returned,'preserved_resolutions':preserved,'released_reviews':len(reviews)}))
+        return {'status':'inactive','returned':returned,'preserved_resolutions':preserved,'released_reviews':len(reviews)}
 
 
 class StaffUpdate(BaseModel):

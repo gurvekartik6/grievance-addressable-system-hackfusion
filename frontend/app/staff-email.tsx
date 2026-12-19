@@ -15,6 +15,7 @@ type Person = {
   active: boolean;
   legacy: boolean;
   protected: boolean;
+  identities?: { provider: string; subject: string }[];
 };
 type Approval = {
   id: string;
@@ -433,16 +434,27 @@ export default function StaffEmail(props: WorkspaceProps) {
               >
                 <summary>
                   {p.name} · {p.email || t('Verification pending')} ·{' '}
-                  {t(p.legacy ? 'Review required' : p.active ? 'Active' : 'Inactive')}
+                  {t(!p.active ? 'Inactive' : p.legacy ? 'Review required' : 'Active')}
                 </summary>
                 {p.portal === 'admin' ? (
                   <p>{t('Administrator')}</p>
+                ) : p.legacy ? (
+                  <div>
+                    {(p.identities || []).map((identity) => (
+                      <p key={identity.provider + identity.subject}>
+                        {t('Identity provider')} · {identity.provider} · {identity.subject}
+                      </p>
+                    ))}
+                    {p.active && <button type="button" onClick={() => {
+                      if (!window.confirm(t('Deactivate this legacy account and return unfinished assignments?'))) return;
+                      void c.run(async () => {
+                        await c.api('/admin/staff-accounts/' + p.id + '/retire-legacy', 'POST');
+                        await load();
+                      });
+                    }}>{t('Deactivate legacy account')}</button>}
+                  </div>
                 ) : !p.email ? (
-                  <p>
-                    {t(
-                      'Sign in with your administrator-approved verified email. Contact your administrator if access is missing.',
-                    )}
-                  </p>
+                  <p>{t('Verified sign-in email required')}</p>
                 ) : (
                   <form
                     onSubmit={(e) => {
