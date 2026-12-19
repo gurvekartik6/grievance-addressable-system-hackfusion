@@ -8,6 +8,7 @@ import json
 from urllib.parse import parse_qs,urlsplit
 from fastapi import HTTPException
 from sqlalchemy import select,text
+from backend.app.services.action_audit import automated_event
 from backend.app.core.config import settings
 from backend.app.models.registry import IdempotencyRecord,Notification,OutboxEvent
 from backend.app.services.channel_consent import inbound_phone,normalized,service_number,verification_ready
@@ -106,8 +107,7 @@ def record_terminal(db,n,state):
     prior=n.status
     apply_terminal(n,state)
     if prior!=n.status:
-        from backend.app.models.registry import AIActionLog
-        db.add(AIActionLog(actor_type='AI_SYSTEM',action_name='communication.provider_'+n.status,
+        db.add(automated_event(actor_type='AI_SYSTEM',action_name='communication.provider_'+n.status,
             subject_type='notification',subject_id=n.id,policy_outcome='signed_provider_evidence',
             sanitized_summary='Signed provider terminal delivery observation recorded; no citizen confirmation inferred.',
             outcome='success' if n.status=='delivered' else 'failed'))

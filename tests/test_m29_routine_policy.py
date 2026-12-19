@@ -14,7 +14,7 @@ RULES = {"schema_version":2,"require_human_review":False,
 def inputs():
     g=NS(is_sensitive=False,identity_hidden=False,priority="low")
     c=NS(sensitive=False,identity_hiding=False,auto_resolution_allowed=True,
-         policy_metadata={"record":{"default_priority":"LOW"}})
+         policy_metadata={"record":{"default_priority":"LOW","sensitive":"FALSE","identity_hiding":"FALSE","auto_resolution_allowed":"TRUE"}})
     signal={"automatic_routing_candidate":True,"protected":False,"urgent":False,
             "confidence_heuristic":0.9}
     return g,c,signal
@@ -61,3 +61,20 @@ def test_mock_fulfillment_is_bound_and_clearly_simulated():
     assert receipt["external_execution"] is False
     assert receipt==fulfill_routine(**ids)
     assert receipt["receipt"]!=fulfill_routine(**{**ids,"order_id":uuid4()})["receipt"]
+
+
+@pytest.mark.parametrize("field,unsafe", [
+    ("identity_hiding","TRUE"), ("sensitive","TRUE"), ("auto_resolution_allowed","FALSE"),
+    ("identity_hiding",None), ("sensitive",None), ("auto_resolution_allowed",None),
+])
+def test_master_veto_overrides_cached_positive_signal(field,unsafe):
+    g,c,s=inputs()
+    c.policy_metadata["record"][field]=unsafe
+    assert not routine_gate(RULES,g,c,s,isolated=True,missing_fields=[])
+
+
+@pytest.mark.parametrize("bad_signal", [{"protected":None},{"confidence_heuristic":True},
+                                        {"automatic_routing_candidate":"false"},{"urgent":None}])
+def test_ambiguous_signal_never_allows_automatic_resolution(bad_signal):
+    g,c,s=inputs()
+    assert not routine_gate(RULES,g,c,{**s,**bad_signal},isolated=True,missing_fields=[])

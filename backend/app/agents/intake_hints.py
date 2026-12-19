@@ -36,6 +36,13 @@ def review_priority(base, description, *, protected=False):
     """Raise review attention only; never infer verified impact or reduce urgency."""
     if protected or base == 'critical':
         return base
+    from backend.app.agents.local_intelligence import urgency
+    if base in ('low', 'normal', 'medium') and urgency(description) == 'urgent_review':
+        return 'high'
+    return impact_priority(base, description)
+
+
+def impact_priority(base, description):
     impact = hints(description)['affected_population']
     if not impact:
         return base

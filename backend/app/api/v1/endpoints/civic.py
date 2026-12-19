@@ -1,6 +1,7 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
-from datetime import datetime
+from datetime import UTC, date, datetime
+from backend.app.agents.district_insights import historical_view, operations_view
 from backend.app.core.auth import principal
 from backend.app.agents.civic import report, simulate
 from backend.app.agents.active_history import history_rows
@@ -30,17 +31,22 @@ class Scenario(BaseModel):
     arrivals_per_day:int=Field(ge=0,le=100000)
     sla_days:int=Field(ge=1,le=100000)
     snapshot:datetime
+    staff_change:int=Field(default=0,ge=-100000,le=100000)
+    extra_arrivals:int=Field(default=0,ge=0,le=100000)
+    department_unavailable:bool=False
+    revised_sla_days:int|None=Field(default=None,ge=1,le=100000)
 
 @router.post('/admin/civic-intelligence/simulate')
 async def simulation(body:Scenario, actor=Depends(principal)):
     authorize(actor)
     if body.snapshot.utcoffset() is None:
         raise HTTPException(422,'Snapshot must include timezone')
+    if body.staff + body.staff_change < 0:
+        raise HTTPException(422, 'Cannot remove more staff than available')
     return simulate(**body.model_dump())
 
 
 from uuid import UUID
-from fastapi import Query
 from backend.app.infrastructure.database.session import get_db_session
 from backend.app.services.outbox import dead_letters, retry_dead_letter
 
@@ -81,3 +87,29 @@ async def review_finding(body:FindingDecision,actor=Depends(principal),db=Depend
             raise HTTPException(409,'Finding already reviewed')
         db.add(AuditLog(actor_user_id=actor.user_id,actor_type='user',action='intelligence.finding_reviewed',subject_type='intelligence_finding',subject_id=subject,correlation_id=str(uuid4()),after_snapshot=body.model_dump()))
     return {'decision':body.decision,'evidence_hash':body.evidence_hash,'execution_authorized':False}
+
+
+
+
+
+@router.get('/admin/civic-intelligence/explore')
+async def explore(
+    start: date | None = None, end: date | None = None,
+    department: str | None = Query(None, max_length=100),
+    category: str | None = Query(None, max_length=100),
+    status: str | None = Query(None, max_length=60),
+    actor=Depends(principal), db=Depends(get_db_session),
+):
+    authorize(actor)
+    if start and end and start > end:
+        raise HTTPException(422, "Start date must precede or equal end date")
+    async with db.begin():
+        rows = await history_rows(db)
+    return historical_view(rows, start=start, end=end, department=department, category=category, status=status)
+
+
+@router.get('/admin/civic-intelligence/early-warning')
+async def early_warning(actor=Depends(principal), db=Depends(get_db_session)):
+    authorize(actor)
+    async with db.begin():
+        return await operations_view(db, await history_rows(db), datetime.now(UTC))

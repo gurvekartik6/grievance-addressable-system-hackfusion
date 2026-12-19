@@ -1,4 +1,5 @@
 """Single registration point for transactional grievance and communication events."""
+from backend.app.services.action_audit import automated_event
 from backend.app.services.enrichment import enrich
 from backend.app.services.demo_agents import auto_assign, simulate_delivery
 from backend.app.services.event_notifications import notify
@@ -7,7 +8,6 @@ from fastapi import HTTPException
 
 async def optional_dispatch(db,event,action,stage):
     """Stale approval must not block ordinary case-event notification fan-out."""
-    from backend.app.models.registry import AIActionLog
     from backend.app.agents.tracing import trace_step
     try:
         async with db.begin_nested():
@@ -16,7 +16,7 @@ async def optional_dispatch(db,event,action,stage):
             await db.flush()
     except HTTPException as exc:
         if exc.status_code not in (403,404,409):raise
-        db.add(AIActionLog(actor_type='AI_SYSTEM',action_name='execution.'+stage+'_blocked',
+        db.add(automated_event(actor_type='AI_SYSTEM',action_name='execution.'+stage+'_blocked',
             subject_type='grievance',subject_id=event.aggregate_id,policy_outcome='current_approval_required',
             sanitized_summary='Optional automation blocked by current case or permission state; staff notification retained.',outcome='blocked'))
 

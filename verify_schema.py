@@ -25,15 +25,22 @@ def compare(connection):
     if not inspector.has_table("synthetic_evidence_embeddings", schema="public"):
         issues.append("missing table: synthetic_evidence_embeddings")
     else:
-        cols = {c["name"]: c for c in inspector.get_columns("synthetic_evidence_embeddings", schema="public")}
-        if set(cols) != {"evidence_id", "model", "content_hash", "embedding"} or any(c["nullable"] for c in cols.values()):
+        # PostgreSQL's vector extension is not registered with SQLAlchemy's inspector.
+        # Read catalog nullability directly and check the vector dimension below.
+        from sqlalchemy import text
+        cols = connection.execute(text("""
+            SELECT attname, attnotnull FROM pg_attribute
+            WHERE attrelid = 'public.synthetic_evidence_embeddings'::regclass
+              AND attnum > 0 AND NOT attisdropped
+        """)).all()
+        cols = dict(cols)
+        if set(cols) != {"evidence_id", "model", "content_hash", "embedding"} or not all(cols.values()):
             issues.append("embedding columns or nullability mismatch")
         if inspector.get_pk_constraint("synthetic_evidence_embeddings", schema="public")["constrained_columns"] != ["evidence_id", "model"]:
             issues.append("embedding primary key mismatch")
         fk = inspector.get_foreign_keys("synthetic_evidence_embeddings", schema="public")
         if not any(f["constrained_columns"] == ["evidence_id"] and f["referred_table"] == "evidence_records" and f["referred_columns"] == ["id"] and f.get("options", {}).get("ondelete") == "CASCADE" for f in fk):
             issues.append("embedding foreign key mismatch")
-        from sqlalchemy import text
         vector_type = connection.scalar(text("SELECT format_type(atttypid, atttypmod) FROM pg_attribute WHERE attrelid = 'public.synthetic_evidence_embeddings'::regclass AND attname = 'embedding'"))
         if vector_type != "vector(768)": issues.append("embedding dimension mismatch")
     present = tables & checkpoints

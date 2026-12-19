@@ -29,16 +29,25 @@ def evaluate(rules, grievance, category):
 
 def routine_gate(rules, grievance, category, signal, *, isolated, missing_fields):
     """Separate allowlisted execution gate; no legal or real-world decisions."""
-    if not supported(rules) or rules == LEGACY or not isolated:
+    if not supported(rules) or rules == LEGACY or isolated is not True:
         return False
-    if evaluate(rules, grievance, category)["sensitive"] or missing_fields:
+    if evaluate(rules, grievance, category)["sensitive"] or missing_fields != []:
         return False
     if getattr(grievance, "priority", "").lower() not in ("low", "normal", "medium"):
         return False
-    record = (getattr(category, "policy_metadata", None) or {}).get("record") or {}
+    metadata = getattr(category, "policy_metadata", None)
+    record = metadata.get("record") if isinstance(metadata, dict) else None
+    # Imported and normalized policy must positively agree, even for a stale signal.
+    if not isinstance(record, dict) or not isinstance(signal, dict):
+        return False
+    if (record.get("sensitive") != "FALSE" or record.get("identity_hiding") != "FALSE"
+            or record.get("auto_resolution_allowed") != "TRUE"):
+        return False
     if str(record.get("default_priority", "")).upper() not in ("LOW", "NORMAL", "MEDIUM"):
         return False
-    if not category.auto_resolution_allowed or not signal.get("automatic_routing_candidate") or signal.get("protected"):
+    if (category.auto_resolution_allowed is not True
+            or signal.get("automatic_routing_candidate") is not True
+            or signal.get("protected") is not False):
         return False
     if signal.get("urgent") is not False:
         return False

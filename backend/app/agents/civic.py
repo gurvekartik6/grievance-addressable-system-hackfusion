@@ -45,7 +45,11 @@ def report(rows):
             if count>=MIN_GROUP:
                 edges.append(dict(source='area:'+cluster['area']+'|category:'+cluster['category'],target='department:'+department,relationship='REPORTED_ROUTING',origin='imported_source',count=count,evidence_hash=digest(sorted(r['grievance_id'] for r in records if r['department_id']==department))))
         if cluster['recurrence_candidate']:
-            root_causes.append(dict(area=cluster['area'],category=cluster['category'],count=cluster['count'],hypothesis='Recurring service issue candidate',alternatives=['Separate incidents','Reporting bias','Repeated reporting'],evidence_hash=cluster['evidence_hash'],human_status='unreviewed',causal_claim=False))
+            root_causes.append(dict(area=cluster['area'],category=cluster['category'],count=cluster['count'],hypothesis='Recurring service issue candidate',
+                source_references=sorted(r['grievance_id'] for r in records)[:5],
+                distinct_weeks=len({day(r['submission_date']).isocalendar()[:2] for r in records}),
+                confidence='uncalibrated',investigation='Compare maintenance records with repeat reports',
+                alternatives=['Separate incidents','Reporting bias','Repeated reporting'],evidence_hash=cluster['evidence_hash'],human_status='unreviewed',causal_claim=False))
         weeks=Counter(day(r['submission_date'])-timedelta(days=day(r['submission_date']).weekday()) for r in records)
         first,last=min(weeks),max(weeks)
         # Exclude partial boundary weeks; require four complete baseline weeks.
@@ -70,14 +74,32 @@ def sla_signal(due, now, estimated_remaining_hours):
     remaining=(due-now).total_seconds()/3600
     return 'overdue' if remaining<=0 else 'scenario_at_risk' if estimated_remaining_hours>=remaining else 'scenario_on_track'
 
-def simulate(queue, staff, jobs_per_staff_day, arrivals_per_day, sla_days, snapshot):
+def simulate(queue, staff, jobs_per_staff_day, arrivals_per_day, sla_days, snapshot, *,
+             staff_change=0, extra_arrivals=0, department_unavailable=False, revised_sla_days=None):
     if not all(type(x) is int and 0<=x<=100000 for x in (queue,staff,jobs_per_staff_day,arrivals_per_day,sla_days)) or min(staff,jobs_per_staff_day,sla_days)<1:
         raise ValueError('invalid simulation inputs')
     inputs=dict(queue=queue,staff=staff,jobs_per_staff_day=jobs_per_staff_day,arrivals_per_day=arrivals_per_day,sla_days=sla_days,snapshot=snapshot)
+    if (type(staff_change) is not int or not -staff<=staff_change<=100000
+            or type(extra_arrivals) is not int or not 0<=extra_arrivals<=100000
+            or type(department_unavailable) is not bool
+            or (revised_sla_days is not None and (type(revised_sla_days) is not int or not 1<=revised_sla_days<=100000))):
+        raise ValueError('invalid scenario adjustments')
+    inputs.update(staff_change=staff_change,extra_arrivals=extra_arrivals,
+                  department_unavailable=department_unavailable,revised_sla_days=revised_sla_days)
+    initial_capacity=staff*jobs_per_staff_day
+    initial_net=initial_capacity-arrivals_per_day
+    # During an outage only incoming reassigned staff are available as backup.
+    staff=max(0,staff_change) if department_unavailable else staff+staff_change
+    arrivals_per_day+=extra_arrivals
+    sla_days=revised_sla_days or sla_days
     capacity=staff*jobs_per_staff_day
     net=capacity-arrivals_per_day
+    baseline=max(0,queue-7*initial_net)
+    projected=max(0,queue-7*net)
     return dict(model=VERSION,inputs=inputs,hash=digest([VERSION,inputs]),capacity_per_day=capacity,
         queue_clear_days=math.ceil(queue/net) if net>0 else (0 if queue==0 else None),
-        initial_queue_service_days=math.ceil(queue/capacity), scenario_sla_risk=queue>capacity*sla_days or net<0,
-        sensitivity=[dict(staff=n,capacity=n*jobs_per_staff_day,net=n*jobs_per_staff_day-arrivals_per_day) for n in sorted({max(1,staff-1),staff,staff+1})],
+        initial_queue_service_days=math.ceil(queue/capacity) if capacity else (None if queue else 0),
+        baseline_week=baseline,projected_week=projected,backlog_reduction=baseline-projected,
+        effective_staff=staff,effective_sla_days=sla_days, scenario_sla_risk=queue>capacity*sla_days or net<0,
+        sensitivity=[dict(staff=n,capacity=n*jobs_per_staff_day,net=n*jobs_per_staff_day-arrivals_per_day) for n in sorted({max(0,staff-1),staff,staff+1})],
         approval='required',budget_status='unavailable',limitations=['Constant daily rates; no individual wait or SLA probability','No live assignments or spending'])

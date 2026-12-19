@@ -51,6 +51,14 @@ async def test_provision_and_authenticate_all_accounts(tmp_path):
             else: assert actor.allows('intelligence:admin')
         async with AsyncSessionFactory() as db:
             assert await authenticate(db,rows[0]['email'],'invalid-password') is None
+        from backend.app.core.config import settings
+        if settings.local_embedding_model_path:
+            from backend.app.agents.local_vector_index import populate_active_batch
+            for _ in range(160):
+                if not await populate_active_batch(AsyncSessionFactory, settings.local_embedding_model_path, 32):
+                    break
+            else:
+                pytest.fail('Synthetic vector indexing did not converge')
         await verify_case_flow(AsyncSessionFactory,actors)
     finally:
         await dispose_database_engine()
@@ -100,11 +108,56 @@ async def verify_case_flow(factory,actors):
                     assert not pending, f'Unprocessed handled events: {pending}'
                     return
         pytest.fail('Outbox did not drain')
+    routine=await submit('C016','Public park maintenance near the north gate is needed.')
     first=await submit('C004','no water')
     second=await submit('C004','no water')
     sensitive=await submit('C010','exposed wire')
     assert len({x['tracking_reference'] for x in (first,second,sensitive)})==3
     await drain()
+    from backend.app.models.registry import AIActionLog, AgentRun, WorkOrder, WorkflowExecution
+    from backend.app.api.v1.endpoints.lifecycle import citizen_lifecycle
+    from backend.app.services.resolution import operate
+    routine_id = UUID(routine['grievance_id'])
+    async with factory() as db:
+        automatic = await db.get(Grievance, routine_id)
+        assert automatic.status == 'resolved'
+        assert await db.scalar(select(WorkOrder.id).where(WorkOrder.grievance_id == routine_id, WorkOrder.status == 'completed'))
+        manual = await db.get(Grievance, UUID(sensitive['grievance_id']))
+        assert manual.status == 'triage'
+        assert not await db.scalar(select(WorkOrder.id).where(WorkOrder.grievance_id == manual.id))
+        for case in (automatic, manual, await db.get(Grievance, UUID(second['grievance_id']))):
+            workflow = await db.scalar(select(WorkflowExecution).where(WorkflowExecution.subject_id == case.id, WorkflowExecution.workflow_type == 'intake_advisory'))
+            assert workflow.status == 'completed'
+            actions = (await db.execute(select(AIActionLog, AgentRun.model_name)
+                .join(AgentRun, AgentRun.id == AIActionLog.agent_run_id)
+                .where(AIActionLog.subject_id == case.id))).all()
+            names = {log.action_name for log, model in actions}
+            assert {'intake.'+key for key in ('classification','policy','retrieval','verification','risk','recommendation')} <= names
+            assert all(log.actor_type == 'AI_SYSTEM' and model and log.created_at and log.sanitized_summary for log, model in actions)
+            if case.id == automatic.id:
+                assert 'routine.simulated_resolution' in names
+                from backend.app.core.config import settings
+                if settings.local_embedding_model_path:
+                    assert workflow.checkpoint['retrieval_mode'] == 'hybrid'
+                    assert workflow.checkpoint['semantic_evidence'][0]['similarity'] > 0
+                assert any(log.confidence is not None for log, model in actions)
+            elif case.id == manual.id:
+                assert workflow.checkpoint['evidence'] == [] and not workflow.checkpoint['execution_authorized']
+            else:
+                assert 'incident_grouping' in names
+            print('Synthetic workflow', case.status, workflow.checkpoint['outcome'], sorted(names))
+        version = automatic.version
+    async with factory() as db:
+        reopened = await operate(db, routine_id, SimpleNamespace(version=version, text='The simulated request still needs attention.'), citizen, 'dispute')
+        assert reopened['status'] == 'reopened'
+    async with factory() as db:
+        view = await citizen_lifecycle(routine_id, citizen, db)
+        assert view['updates']['disputes'][0]['reviewed_at'] is None
+        assert view['updates']['confirmed'] is False
+        assert 'attention' not in str(view['updates'])
+        with pytest.raises(HTTPException) as denied:
+            await citizen_lifecycle(routine_id, reviewer, db)
+        assert denied.value.status_code == 404
     from backend.app.services.incident_coordination import decide_relation
     gid=UUID(first['grievance_id']);gid2=UUID(second['grievance_id'])
     async with factory() as db:
@@ -135,6 +188,8 @@ async def verify_case_flow(factory,actors):
         await drain()
     async with factory() as db:
         gid=UUID(first['grievance_id']);gid2=UUID(second['grievance_id']);sid=UUID(sensitive['grievance_id'])
+        assert not await db.scalar(select(AIActionLog.id).where(
+            AIActionLog.actor_type=='AI_SYSTEM', AIActionLog.agent_run_id.is_(None)).limit(1))
         assert (await db.get(Grievance,gid)).status=='assigned'
         assert (await db.get(Grievance,gid2)).status=='assigned'
         assert (await db.get(Grievance,sid)).status=='assignment_pending'
@@ -151,6 +206,13 @@ async def verify_case_flow(factory,actors):
         assert any(n.recipient_user_id==field.user_id and n.payload.get('reference')==first['tracking_reference'] for n in deliveries)
         assert not any(n.payload.get('reference')==sensitive['tracking_reference'] for n in deliveries)
 
+    from backend.app.agents.orchestration import preview_case
+    async with factory() as db:
+        advisory = await preview_case(db, reviewer, gid, {})
+        assert advisory['review_notes'][0]['note'] == 'Synthetic verification'
+        assert advisory['workflow_execution']['status'] == 'completed'
+        assert advisory['policy_gate']['review_required']
+        assert len(await CitizenService(db, citizen.user_id).grievances()) == 4
     from backend.app.services.execution import acknowledge
     from backend.app.services.incident_coordination import publish_progress
     async with factory() as db:
@@ -179,6 +241,9 @@ async def verify_case_flow(factory,actors):
         assert len(result['relationships'])==1
         assert result['relationships'][0]['confirmation_status']=='confirmed'
         assert result['coordination']['visible_confirmed_cases']==2
+        assert result['connections']['department']
+        assert result['connections']['area'] is None
+        assert 'Synthetic locality' not in str(result['connections'])
         assert set(result['members'][0])=={'reference','status','submitted_at','due_at'}
         restricted=await incident_relationships(sid,Response(),mode='officer',actor=reviewer,db=db)
         assert restricted['protected'] and not restricted['members'] and not restricted['relationships']
@@ -189,3 +254,23 @@ async def verify_case_flow(factory,actors):
         with pytest.raises(HTTPException) as denied:
             await incident_relationships(gid,Response(),mode='department',actor=other,db=db)
         assert denied.value.status_code==404
+
+    # Advance one synthetic deadline into the warning window, before any breach.
+    from datetime import UTC, datetime, timedelta
+    from backend.app.models.registry import SLARecord
+    from backend.app.services.sla_monitor import monitor_one
+    from backend.app.services.citizen_updates import public_deadline
+
+    now = datetime.now(UTC)
+    async with factory() as db, db.begin():
+        sla = await db.scalar(select(SLARecord).where(SLARecord.grievance_id == gid))
+        sla.target_at = now + timedelta(hours=2)
+    async with factory() as db:
+        assert await monitor_one(db)
+    async with factory() as db:
+        sla = await db.scalar(select(SLARecord).where(SLARecord.grievance_id == gid))
+        assert now <= sla.warning_at < sla.target_at and sla.breached_at is None
+        assert public_deadline(await db.get(Grievance, gid), sla, now)['state'] == 'warning'
+        assert await db.scalar(select(OutboxEvent.id).where(
+            OutboxEvent.aggregate_id == gid, OutboxEvent.event_type == 'execution.sla_alert'
+        ))

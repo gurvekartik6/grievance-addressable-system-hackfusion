@@ -8,8 +8,32 @@ from contextlib import contextmanager, ExitStack
 logger = logging.getLogger("jansahayak.agents")
 STAGES = frozenset({'retrieval','verification','risk','policy','classification','recommendation','intake_advisory','synthetic_demo','routine_fulfillment','provider_dispatch','incident_grouping','assignment_selection','inspection_dispatch','predictive_sla'})
 
+def decision_metadata(result):
+    """External spans receive only policy enums, numeric scores and synthetic references."""
+    import re
+
+    decision = result.get("outcome")
+    if decision not in {"human_review_required", "clarification_required", "manual_review_required",
+                        "routine_simulated_resolved", "policy_blocked"}:
+        return {}
+    fields = {"decision": decision}
+    signal = result.get("policy_signal")
+    if isinstance(signal, dict):
+        score = signal.get("confidence_heuristic")
+        if type(score) in (int, float) and 0 <= score <= 1:
+            fields["routing_heuristic"] = score
+    if result.get("protected") is False:
+        evidence = result.get("hybrid_evidence") or result.get("evidence") or []
+        fields["synthetic_references"] = [
+            ref for item in evidence[:10] if isinstance(item, dict)
+            and isinstance(ref := item.get("source_reference") or item.get("source_id"), str)
+            and re.fullmatch(r"GRV-[0-9]{1,12}", ref)
+        ]
+    return fields
+
+
 @contextmanager
-def trace_step(step, trace_id=None):
+def trace_step(step, trace_id=None, *, decision=None):
     if step not in STAGES:
         raise ValueError('Unknown step')
     started_at = monotonic()
@@ -40,7 +64,8 @@ def trace_step(step, trace_id=None):
         if observation is not None:
             try:
                 # Fixed metadata only. Never attach complaint text, identity or exception messages.
-                observation.update(output={'outcome':outcome,'duration_ms':round((monotonic()-started_at)*1000)},
+                details = decision_metadata(decision) if isinstance(decision, dict) and outcome=='completed' else {}
+                observation.update(output={**details,'outcome':outcome,'duration_ms':round((monotonic()-started_at)*1000)},
                     level='ERROR' if outcome=='failed' else 'DEFAULT')
             except Exception:
                 logger.warning(json.dumps({'event':'agent_trace_update_failed','stage':step}))

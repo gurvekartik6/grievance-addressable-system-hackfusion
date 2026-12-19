@@ -19,6 +19,8 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 
+from sqlalchemy.orm import relationship
+
 from backend.app.models.base import CommonModel
 
 
@@ -391,6 +393,9 @@ AgentRun = _model("AgentRun", "agent_runs", [
         name="ck_agent_run_confidence",
     ),
 ])
+# The existing foreign key orders inserts for linked adapter events.
+AIActionLog.run = relationship(AgentRun)
+
 AgentToolCall = _model("AgentToolCall", "agent_tool_calls", [
     _fk("agent_run_id", "agent_runs.id", nullable=False, ondelete="CASCADE"),
     S("tool_name", 120, nullable=False), S("tool_version", 80),

@@ -17,7 +17,7 @@ def probe(path, expected, method="GET", headers=None):
         return response.headers, response.read(65536)
 
 def check_session_endpoint():
-    # No real credentials or tokens: verify deployed route fails closed and clears an empty session.
+    # No real credentials or tokens: verify deployed route fails closed and leaves an empty session untouched.
     url = ORIGIN + '/api/session'
     for headers in ({}, {'X-JanSahayak-Session':'1','Origin':'https://external.example','Sec-Fetch-Site':'cross-site'}):
         try:
@@ -30,8 +30,8 @@ def check_session_endpoint():
         assert response.status==200
         assert json.loads(response.read(4096))=={'token':None}
         assert 'no-store' in response.headers.get('Cache-Control','')
-        cookie=response.headers.get('Set-Cookie','').lower()
-        assert 'jansahayak_session=' in cookie and 'httponly' in cookie and 'secure' in cookie and 'samesite=strict' in cookie
+        # A delayed anonymous GET must never overwrite a newer, authenticated cookie.
+        assert not any('jansahayak_session=' in v.lower() for v in response.headers.get_all('Set-Cookie', []))
     print('Production session endpoint: anonymous, origin and cache checks passed')
 
 

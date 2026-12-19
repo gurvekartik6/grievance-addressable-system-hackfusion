@@ -3,12 +3,12 @@ from datetime import datetime,timezone,timedelta
 from uuid import uuid4,uuid5,NAMESPACE_URL
 from sqlalchemy import select,func,text,cast,String
 from sqlalchemy.dialects.postgresql import insert
+from backend.app.services.action_audit import automated_event
 from backend.app.core.config import settings
 from backend.app.models.registry import (Grievance,GrievanceCategory,GrievanceRelation,Assignment,User,UserRole,RolePermission,Permission,OfficerProfile,DepartmentMembership,Department,Notification,OutboxEvent,AuditLog,GrievanceDepartment,GrievanceStatusHistory,SLARecord,Citizen)
 from backend.app.agents.local_intelligence import policy_signal
 from backend.app.agents.assistance import protected_description
 from backend.app.agents.active_history import history_rows,duration_from_rows
-from backend.app.models.registry import AIActionLog
 from backend.app.agents.incident_matching import locality_key,lexical_scores,semantic_scores
 from backend.app.services.tool_records import record_tool
 from backend.app.services.worker_isolation import case_filter,staff_filter
@@ -18,7 +18,7 @@ def protected(g,c):
 
 async def group(db,g,c):
     started=datetime.now(timezone.utc)
-    from backend.app.services.incident_coordination import eligible
+    from backend.app.services.incident_coordination import eligible, compatible
     if not eligible(g,c):return
     # Serialize per category, bounded recent candidates. No changes to references/statuses.
     await db.execute(text('SELECT pg_advisory_xact_lock(hashtext(:key))'),{'key':'incident:'+str(c.id)})
@@ -40,7 +40,7 @@ async def group(db,g,c):
         root=await db.scalar(select(GrievanceRelation.target_grievance_id).where(GrievanceRelation.source_grievance_id==old.id,GrievanceRelation.relation_type=='related_incident',GrievanceRelation.confirmation_status.in_(['suggested','confirmed'])).limit(1)) or old.id
         if root==g.id:continue
         root_case=await db.scalar(select(Grievance).where(Grievance.id==root,case_filter()))
-        if not root_case or not eligible(root_case,c) or root_case.category_id!=c.id or root_case.status in ('closed','resolved'):continue
+        if not root_case or not compatible(g,root_case,c):continue
         same_locality=await db.scalar(select(locality_key(Grievance.locality_code)==locality_key(g.locality_code)).where(Grievance.id==root))
         if not same_locality:continue
         inserted=await db.scalar(insert(GrievanceRelation).values(source_grievance_id=g.id,target_grievance_id=root,relation_type='related_incident',confidence=round(score,4),confirmation_status='suggested',evidence={'basis':basis,'individual_tracking_preserved':True,'confidence_calibrated':False}).on_conflict_do_nothing(index_elements=['source_grievance_id','target_grievance_id','relation_type']).returning(GrievanceRelation.id))
@@ -91,7 +91,7 @@ async def simulate_delivery(db,event):
     if n.channel=='mock_webhook':
         from backend.app.services.mock_n8n import dispatch
         n.payload={**payload,'workflow_result':dispatch(n.template_key,payload,n.id)}
-    db.add(AIActionLog(actor_type='AI_SYSTEM',action_name='communication.simulated_delivery',subject_type='notification',subject_id=n.id,policy_outcome='simulation_only',sanitized_summary='Local simulated adapter completed; no external delivery.',outcome='success'))
+    db.add(automated_event(actor_type='AI_SYSTEM',action_name='communication.simulated_delivery',subject_type='notification',subject_id=n.id,policy_outcome='simulation_only',sanitized_summary='Local simulated adapter completed; no external delivery.',outcome='success'))
     db.add(AuditLog(actor_type='system',action='communication.simulated_delivery',subject_type='notification',subject_id=n.id,after_snapshot={'channel':n.channel,'status':n.status,'attempts':n.attempt_count}))
 
 async def no_officer(db,g,p):

@@ -33,3 +33,31 @@ def test_trace_safe_provider_metadata(monkeypatch,caplog,failure):
 def test_invalid_stage():
     with pytest.raises(ValueError):
         with trace_step('not_allowed'):pass
+
+
+def test_trace_metadata_allows_only_verified_shape_and_never_protected_ids():
+    from backend.app.agents.tracing import decision_metadata
+    data = {
+        'outcome': 'human_review_required', 'protected': False,
+        'policy_signal': {'confidence_heuristic': 0.9, 'private': 'name'},
+        'evidence': [{'source_id': 'GRV-00123', 'text': 'private'}, {'source_id': 'personal'}],
+    }
+    assert decision_metadata(data) == {
+        'decision': 'human_review_required', 'routing_heuristic': 0.9,
+        'synthetic_references': ['GRV-00123'],
+    }
+    assert 'synthetic_references' not in decision_metadata({**data, 'protected': True})
+    assert not decision_metadata({**data, 'outcome': 'personal'})
+
+
+@pytest.mark.parametrize('fallback', [True, False])
+def test_provider_log_drops_text_and_reports_fallback(fallback):
+    from datetime import UTC, datetime
+    from backend.app.services.action_audit import provider_audit
+    result = {'provider_status': 'local_fallback' if fallback else 'completed',
+              'classification': {'description': 'never copy this'}}
+    audit = provider_audit('GRV-00001', result, datetime.now(UTC))
+    assert audit.actor_type == 'AI_SYSTEM' and audit.run.model_name
+    assert audit.run.output_summary['execution_authorized'] is False
+    assert audit.run.status == ('failed' if fallback else 'completed')
+    assert 'never copy this' not in str(audit.run.output_summary)

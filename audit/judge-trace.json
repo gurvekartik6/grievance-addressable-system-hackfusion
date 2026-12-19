@@ -1,0 +1,528 @@
+[
+    {
+        "case": "A",
+        "mode": "hybrid",
+        "links": null,
+        "actions": [
+            {
+                "time": "2026-12-19T20:21:39.686403+05:30",
+                "actor": "AI_SYSTEM",
+                "model": "langgraph-rule-based",
+                "action": "intake.classification",
+                "outcome": "completed",
+                "confidence": 0.90000
+            },
+            {
+                "time": "2026-12-19T20:21:39.686403+05:30",
+                "actor": "AI_SYSTEM",
+                "model": "langgraph-rule-based",
+                "action": "intake.policy",
+                "outcome": "completed",
+                "confidence": 0.90000
+            },
+            {
+                "time": "2026-12-19T20:21:39.686403+05:30",
+                "actor": "AI_SYSTEM",
+                "model": "langgraph-rule-based",
+                "action": "intake.recommendation",
+                "outcome": "completed",
+                "confidence": 0.90000
+            },
+            {
+                "time": "2026-12-19T20:21:39.686403+05:30",
+                "actor": "AI_SYSTEM",
+                "model": "langgraph-rule-based",
+                "action": "intake.retrieval",
+                "outcome": "completed",
+                "confidence": null
+            },
+            {
+                "time": "2026-12-19T20:21:39.686403+05:30",
+                "actor": "AI_SYSTEM",
+                "model": "langgraph-rule-based",
+                "action": "intake.risk",
+                "outcome": "completed",
+                "confidence": null
+            },
+            {
+                "time": "2026-12-19T20:21:39.686403+05:30",
+                "actor": "AI_SYSTEM",
+                "model": "langgraph-rule-based",
+                "action": "intake.verification",
+                "outcome": "completed",
+                "confidence": null
+            },
+            {
+                "time": "2026-12-19T20:21:39.686403+05:30",
+                "actor": "AI_SYSTEM",
+                "model": "langgraph-rule-based",
+                "action": "intake_advisory",
+                "outcome": "completed",
+                "confidence": 0.90000
+            },
+            {
+                "time": "2026-12-19T20:21:39.686403+05:30",
+                "actor": "AI_SYSTEM",
+                "model": "langgraph-rule-based",
+                "action": "routine.simulated_resolution",
+                "outcome": "success",
+                "confidence": 0.90000
+            }
+        ],
+        "history": [
+            {
+                "to": "submitted",
+                "from": null,
+                "time": "2026-12-19T20:21:39.629825+05:30"
+            },
+            {
+                "to": "enrichment_pending",
+                "from": "submitted",
+                "time": "2026-12-19T20:21:39.686403+05:30"
+            },
+            {
+                "to": "triage",
+                "from": "enrichment_pending",
+                "time": "2026-12-19T20:21:39.686403+05:30"
+            },
+            {
+                "to": "resolved",
+                "from": "triage",
+                "time": "2026-12-19T20:21:39.686403+05:30"
+            },
+            {
+                "to": "reopened",
+                "from": "resolved",
+                "time": "2026-12-19T20:21:40.438699+05:30"
+            }
+        ],
+        "slaDays": 7,
+        "started": "2026-12-19T20:21:39.697846+05:30",
+        "category": "C016",
+        "decision": "routine_simulated_resolved",
+        "evidence": [
+            {
+                "source": "GRV-00067",
+                "lexicalRank": 1,
+                "semanticRank": null
+            },
+            {
+                "source": "GRV-00680",
+                "lexicalRank": null,
+                "semanticRank": 1
+            },
+            {
+                "source": "GRV-00082",
+                "lexicalRank": 2,
+                "semanticRank": null
+            },
+            {
+                "source": "GRV-00742",
+                "lexicalRank": null,
+                "semanticRank": 2
+            },
+            {
+                "source": "GRV-00319",
+                "lexicalRank": 3,
+                "semanticRank": null
+            }
+        ],
+        "finished": "2026-12-19T20:21:39.947905+05:30",
+        "snapshot": "reopened",
+        "workflow": "completed"
+    },
+    {
+        "case": "B",
+        "mode": "hybrid",
+        "links": null,
+        "actions": [
+            {
+                "time": "2026-12-19T20:21:39.973379+05:30",
+                "actor": "AI_SYSTEM",
+                "model": "langgraph-rule-based",
+                "action": "intake.classification",
+                "outcome": "completed",
+                "confidence": 0.90000
+            },
+            {
+                "time": "2026-12-19T20:21:39.973379+05:30",
+                "actor": "AI_SYSTEM",
+                "model": "langgraph-rule-based",
+                "action": "intake.policy",
+                "outcome": "completed",
+                "confidence": 0.90000
+            },
+            {
+                "time": "2026-12-19T20:21:39.973379+05:30",
+                "actor": "AI_SYSTEM",
+                "model": "langgraph-rule-based",
+                "action": "intake.recommendation",
+                "outcome": "completed",
+                "confidence": 0.90000
+            },
+            {
+                "time": "2026-12-19T20:21:39.973379+05:30",
+                "actor": "AI_SYSTEM",
+                "model": "langgraph-rule-based",
+                "action": "intake.retrieval",
+                "outcome": "completed",
+                "confidence": null
+            },
+            {
+                "time": "2026-12-19T20:21:39.973379+05:30",
+                "actor": "AI_SYSTEM",
+                "model": "langgraph-rule-based",
+                "action": "intake.risk",
+                "outcome": "completed",
+                "confidence": null
+            },
+            {
+                "time": "2026-12-19T20:21:39.973379+05:30",
+                "actor": "AI_SYSTEM",
+                "model": "langgraph-rule-based",
+                "action": "intake.verification",
+                "outcome": "completed",
+                "confidence": null
+            },
+            {
+                "time": "2026-12-19T20:21:39.973379+05:30",
+                "actor": "AI_SYSTEM",
+                "model": "langgraph-rule-based",
+                "action": "intake_advisory",
+                "outcome": "completed",
+                "confidence": 0.90000
+            },
+            {
+                "time": "2026-12-19T20:21:40.537131+05:30",
+                "actor": "AI_SYSTEM",
+                "model": "deterministic-policy",
+                "action": "assign_officer",
+                "outcome": "success",
+                "confidence": 0.90000
+            },
+            {
+                "time": "2026-12-19T20:21:41.237469+05:30",
+                "actor": "AI_SYSTEM",
+                "model": "deterministic-policy",
+                "action": "dispatch_inspection",
+                "outcome": "success",
+                "confidence": 0.90000
+            }
+        ],
+        "history": [
+            {
+                "to": "submitted",
+                "from": null,
+                "time": "2026-12-19T20:21:39.654448+05:30"
+            },
+            {
+                "to": "enrichment_pending",
+                "from": "submitted",
+                "time": "2026-12-19T20:21:39.973379+05:30"
+            },
+            {
+                "to": "triage",
+                "from": "enrichment_pending",
+                "time": "2026-12-19T20:21:39.973379+05:30"
+            },
+            {
+                "to": "human_review",
+                "from": "triage",
+                "time": "2026-12-19T20:21:40.480161+05:30"
+            },
+            {
+                "to": "assignment_pending",
+                "from": "human_review",
+                "time": "2026-12-19T20:21:40.48682+05:30"
+            },
+            {
+                "to": "assigned",
+                "from": "assignment_pending",
+                "time": "2026-12-19T20:21:40.537131+05:30"
+            }
+        ],
+        "slaDays": 5,
+        "started": "2026-12-19T20:21:39.97976+05:30",
+        "category": "C004",
+        "decision": "human_review_required",
+        "evidence": [
+            {
+                "source": "GRV-00259",
+                "lexicalRank": 1,
+                "semanticRank": 3
+            },
+            {
+                "source": "GRV-00457",
+                "lexicalRank": 4,
+                "semanticRank": 10
+            },
+            {
+                "source": "GRV-00568",
+                "lexicalRank": null,
+                "semanticRank": 1
+            },
+            {
+                "source": "GRV-00049",
+                "lexicalRank": null,
+                "semanticRank": 2
+            },
+            {
+                "source": "GRV-00289",
+                "lexicalRank": 2,
+                "semanticRank": null
+            }
+        ],
+        "finished": "2026-12-19T20:21:40.034366+05:30",
+        "snapshot": "assigned",
+        "workflow": "completed"
+    },
+    {
+        "case": "C",
+        "mode": "hybrid",
+        "links": [
+            {
+                "type": "related_incident",
+                "other": "B",
+                "status": "confirmed"
+            }
+        ],
+        "actions": [
+            {
+                "time": "2026-12-19T20:21:40.05342+05:30",
+                "actor": "AI_SYSTEM",
+                "model": "deterministic-policy",
+                "action": "incident_grouping",
+                "outcome": "success",
+                "confidence": 1.00000
+            },
+            {
+                "time": "2026-12-19T20:21:40.05342+05:30",
+                "actor": "AI_SYSTEM",
+                "model": "langgraph-rule-based",
+                "action": "intake.classification",
+                "outcome": "completed",
+                "confidence": 0.90000
+            },
+            {
+                "time": "2026-12-19T20:21:40.05342+05:30",
+                "actor": "AI_SYSTEM",
+                "model": "langgraph-rule-based",
+                "action": "intake.policy",
+                "outcome": "completed",
+                "confidence": 0.90000
+            },
+            {
+                "time": "2026-12-19T20:21:40.05342+05:30",
+                "actor": "AI_SYSTEM",
+                "model": "langgraph-rule-based",
+                "action": "intake.recommendation",
+                "outcome": "completed",
+                "confidence": 0.90000
+            },
+            {
+                "time": "2026-12-19T20:21:40.05342+05:30",
+                "actor": "AI_SYSTEM",
+                "model": "langgraph-rule-based",
+                "action": "intake.retrieval",
+                "outcome": "completed",
+                "confidence": null
+            },
+            {
+                "time": "2026-12-19T20:21:40.05342+05:30",
+                "actor": "AI_SYSTEM",
+                "model": "langgraph-rule-based",
+                "action": "intake.risk",
+                "outcome": "completed",
+                "confidence": null
+            },
+            {
+                "time": "2026-12-19T20:21:40.05342+05:30",
+                "actor": "AI_SYSTEM",
+                "model": "langgraph-rule-based",
+                "action": "intake.verification",
+                "outcome": "completed",
+                "confidence": null
+            },
+            {
+                "time": "2026-12-19T20:21:40.05342+05:30",
+                "actor": "AI_SYSTEM",
+                "model": "langgraph-rule-based",
+                "action": "intake_advisory",
+                "outcome": "completed",
+                "confidence": 0.90000
+            },
+            {
+                "time": "2026-12-19T20:21:40.897463+05:30",
+                "actor": "AI_SYSTEM",
+                "model": "deterministic-policy",
+                "action": "assign_officer",
+                "outcome": "success",
+                "confidence": 0.90000
+            }
+        ],
+        "history": [
+            {
+                "to": "submitted",
+                "from": null,
+                "time": "2026-12-19T20:21:39.664537+05:30"
+            },
+            {
+                "to": "enrichment_pending",
+                "from": "submitted",
+                "time": "2026-12-19T20:21:40.05342+05:30"
+            },
+            {
+                "to": "triage",
+                "from": "enrichment_pending",
+                "time": "2026-12-19T20:21:40.05342+05:30"
+            },
+            {
+                "to": "human_review",
+                "from": "triage",
+                "time": "2026-12-19T20:21:40.86555+05:30"
+            },
+            {
+                "to": "assignment_pending",
+                "from": "human_review",
+                "time": "2026-12-19T20:21:40.871509+05:30"
+            },
+            {
+                "to": "assigned",
+                "from": "assignment_pending",
+                "time": "2026-12-19T20:21:40.897463+05:30"
+            }
+        ],
+        "slaDays": 5,
+        "started": "2026-12-19T20:21:40.060141+05:30",
+        "category": "C004",
+        "decision": "human_review_required",
+        "evidence": [
+            {
+                "source": "GRV-00259",
+                "lexicalRank": 1,
+                "semanticRank": 3
+            },
+            {
+                "source": "GRV-00457",
+                "lexicalRank": 4,
+                "semanticRank": 10
+            },
+            {
+                "source": "GRV-00568",
+                "lexicalRank": null,
+                "semanticRank": 1
+            },
+            {
+                "source": "GRV-00049",
+                "lexicalRank": null,
+                "semanticRank": 2
+            },
+            {
+                "source": "GRV-00289",
+                "lexicalRank": 2,
+                "semanticRank": null
+            }
+        ],
+        "finished": "2026-12-19T20:21:40.125981+05:30",
+        "snapshot": "assigned",
+        "workflow": "completed"
+    },
+    {
+        "case": "D",
+        "mode": null,
+        "links": null,
+        "actions": [
+            {
+                "time": "2026-12-19T20:21:40.142191+05:30",
+                "actor": "AI_SYSTEM",
+                "model": "langgraph-rule-based",
+                "action": "intake.classification",
+                "outcome": "completed",
+                "confidence": null
+            },
+            {
+                "time": "2026-12-19T20:21:40.142191+05:30",
+                "actor": "AI_SYSTEM",
+                "model": "langgraph-rule-based",
+                "action": "intake.policy",
+                "outcome": "completed",
+                "confidence": null
+            },
+            {
+                "time": "2026-12-19T20:21:40.142191+05:30",
+                "actor": "AI_SYSTEM",
+                "model": "langgraph-rule-based",
+                "action": "intake.recommendation",
+                "outcome": "completed",
+                "confidence": null
+            },
+            {
+                "time": "2026-12-19T20:21:40.142191+05:30",
+                "actor": "AI_SYSTEM",
+                "model": "langgraph-rule-based",
+                "action": "intake.retrieval",
+                "outcome": "completed",
+                "confidence": null
+            },
+            {
+                "time": "2026-12-19T20:21:40.142191+05:30",
+                "actor": "AI_SYSTEM",
+                "model": "langgraph-rule-based",
+                "action": "intake.risk",
+                "outcome": "completed",
+                "confidence": null
+            },
+            {
+                "time": "2026-12-19T20:21:40.142191+05:30",
+                "actor": "AI_SYSTEM",
+                "model": "langgraph-rule-based",
+                "action": "intake.verification",
+                "outcome": "completed",
+                "confidence": null
+            },
+            {
+                "time": "2026-12-19T20:21:40.142191+05:30",
+                "actor": "AI_SYSTEM",
+                "model": "langgraph-rule-based",
+                "action": "intake_advisory",
+                "outcome": "completed",
+                "confidence": null
+            }
+        ],
+        "history": [
+            {
+                "to": "submitted",
+                "from": null,
+                "time": "2026-12-19T20:21:39.673852+05:30"
+            },
+            {
+                "to": "enrichment_pending",
+                "from": "submitted",
+                "time": "2026-12-19T20:21:40.142191+05:30"
+            },
+            {
+                "to": "triage",
+                "from": "enrichment_pending",
+                "time": "2026-12-19T20:21:40.142191+05:30"
+            },
+            {
+                "to": "human_review",
+                "from": "triage",
+                "time": "2026-12-19T20:21:41.160363+05:30"
+            },
+            {
+                "to": "assignment_pending",
+                "from": "human_review",
+                "time": "2026-12-19T20:21:41.16583+05:30"
+            }
+        ],
+        "slaDays": 1,
+        "started": "2026-12-19T20:21:40.148144+05:30",
+        "category": "C010",
+        "decision": "human_review_required",
+        "evidence": null,
+        "finished": "2026-12-19T20:21:40.157403+05:30",
+        "snapshot": "assignment_pending",
+        "workflow": "completed"
+    }
+]

@@ -69,7 +69,13 @@ async def preview_case(db, actor, case_id, datasets):
     if c is None or c.responsible_department_id is None: raise HTTPException(404,'Case unavailable')
     dept = c.responsible_department_id
     if not actor.allows('review:decide',dept) or not await db.scalar(select(GrievanceDepartment.id).where(GrievanceDepartment.grievance_id==g.id,GrievanceDepartment.department_id==dept,GrievanceDepartment.involvement_type=='primary')): raise HTTPException(404,'Case unavailable')
-    protected = bool(g.is_sensitive or g.identity_hidden or c.sensitive or c.identity_hiding or protected_description(g.description))
+    metadata = c.policy_metadata if isinstance(c.policy_metadata, dict) else {}
+    record = metadata.get('record')
+    record = record if isinstance(record, dict) else {}
+    master_veto = bool(c.source_category_id and (
+        record.get('sensitive') != 'FALSE' or record.get('identity_hiding') != 'FALSE'))
+    protected = bool(master_veto or g.is_sensitive or g.identity_hidden or c.sensitive
+                     or c.identity_hiding or protected_description(g.description))
     if protected and not actor.allows('review:sensitive',dept): raise HTTPException(404,'Case unavailable')
     p = await active_policy(db,c.id)
     try: decision = evaluate(p.rules,g,c)
@@ -85,17 +91,47 @@ async def preview_case(db, actor, case_id, datasets):
         recorded=(await db.execute(select(AgentToolCall.tool_name,AgentToolCall.status,AgentToolCall.duration_ms).join(AgentRun,AgentRun.id==AgentToolCall.agent_run_id).where(AgentRun.workflow_execution_id==saved.id).order_by(AgentToolCall.created_at.desc()).limit(30))).all()
         allowed={'assign_officer','dispatch_inspection','predictive_sla','incident_grouping','isolated_mock_fulfillment'}
         tools=[{'name':name,'status':status,'duration_ms':duration} for name,status,duration in recorded if name in allowed and status in ('completed','failed')]
+    reviews = []
+    if not protected:
+        from backend.app.models.registry import HumanReview
+        from backend.app.services.field_access import field_only
+        if not field_only(actor):
+            notes = (await db.scalars(select(HumanReview).where(
+                HumanReview.subject_type=='grievance', HumanReview.subject_id==g.id,
+                HumanReview.review_type=='assignment', HumanReview.status=='completed'
+            ).order_by(HumanReview.reviewed_at.desc()).limit(5))).all()
+            for note in notes:
+                snapshot = note.evidence_snapshot or {}
+                if snapshot.get('department_id') != str(dept):
+                    continue
+                summary = snapshot.get('decision_reason_summary')
+                if isinstance(summary, str) and summary.strip():
+                    reviews.append({'at':note.reviewed_at, 'note':summary[:1000]})
     analysis=None
     if saved and not protected and saved.checkpoint:
         analysis={k:saved.checkpoint.get(k) for k in ('outcome','evidence','warning','execution_authorized','policy_version','version','checkpoint_mode','checkpoint_error_code','trace_reference','policy_signal','semantic_evidence','semantic_evidence_status','hybrid_evidence','retrieval_mode','population_advisory','sentiment','routine_resolution','routine_resolution_status','incident_analysis_status')}
+    # Resolve text from the current, verified snapshot, never a prior checkpoint.
+    source_rows = {row['grievance_id']: row for row in rows}
     # Revalidate persisted evidence against the current master and content hashes.
     if analysis:
+        analysis.pop('evidence', None)
         for key in ('semantic_evidence','hybrid_evidence'):
             records=analysis.get(key)
-            analysis[key]=verify_refs(records,rows,c.source_category_id) if isinstance(records,list) else []
+            verified=verify_refs(records,rows,c.source_category_id) if isinstance(records,list) else []
+            analysis[key] = [
+                {**{k:ref[k] for k in ('source_reference','content_hash','similarity','semantic_rank',
+                    'lexical_rank','fusion_score','semantic_score','lexical_score','basis') if k in ref},
+                 'historical_resolution': source_rows[ref['source_reference']].get('resolution_text') or None,
+                 'historical_status': source_rows[ref['source_reference']].get('status')}
+                for ref in verified
+            ]
         if analysis.get('retrieval_mode') in ('hybrid','semantic_only') and not analysis.get('semantic_evidence'):
             analysis['retrieval_mode']='lexical_fallback'
-    return {'case_summary':{'reference':g.public_reference,'description':g.description,'category':c.name,'locality':g.locality_code,'language':g.language,'status':g.status},'workflow_analysis':analysis,'workflow_execution':execution,'tool_executions':tools,'protected':protected,'case_id':str(g.id),'version':g.version,'policy_id':str(p.id),'policy_version':p.version,'outcome':decision['outcome'],'sla':risk(g.due_at,datetime.now(timezone.utc)),'missing_fields':[k for k,v in [('description',g.description),('locality',g.locality_code)] if not v or not v.strip()],'evidence':[{'source_reference':r.source_id,'content_hash':r.content_hash,'lexical_score':r.score} for r in refs],'duplicate_candidates':[r.source_id for r in refs if r.score>=.5],'verification':'historical references only; current conditions unverified'}
+    return {'case_summary':{'reference':g.public_reference,'description':g.description,'category':c.name,'locality':g.locality_code,'language':g.language,'status':g.status},'review_notes':reviews,'workflow_analysis':analysis,'workflow_execution':execution,'tool_executions':tools,'protected':protected,'case_id':str(g.id),'version':g.version,'policy_id':str(p.id),'policy_version':p.version,'policy_gate':{
+        'review_required':decision['outcome']=='human_review_required',
+        'master_allows_routine':bool(c.auto_resolution_allowed and not protected and record.get('auto_resolution_allowed')=='TRUE'),
+        'minimum_confidence':p.rules.get('minimum_confidence') if not protected else None,
+        'isolated_only':True},'outcome':decision['outcome'],'sla':risk(g.due_at,datetime.now(timezone.utc)),'missing_fields':[k for k,v in [('description',g.description),('locality',g.locality_code)] if not v or not v.strip()],'evidence':[{'source_reference':r.source_id,'content_hash':r.content_hash,'lexical_score':r.score,'historical_resolution':source_rows[r.source_id].get('resolution_text') or None,'historical_status':source_rows[r.source_id].get('status')} for r in refs],'duplicate_candidates':[r.source_id for r in refs if r.score>=.5],'verification':'historical references only; current conditions unverified'}
 
 
 # Provisional synthetic candidate threshold; not a confirmed duplicate decision.

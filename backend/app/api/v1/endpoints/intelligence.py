@@ -1,5 +1,7 @@
 """Authorized local case preview and opt-in synthetic Gemini demonstration."""
 import asyncio
+from datetime import UTC, datetime
+from backend.app.services.action_audit import provider_audit
 from time import monotonic
 from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Response
@@ -97,7 +99,10 @@ async def synthetic_demo(data:DemoRequest,response:Response,actor=Depends(princi
     require_demo_access(actor)
     from backend.app.core.rate_limits import take_quota
     await take_quota(actor.user_id,'gemini',3,60)
+    started=datetime.now(UTC)
     result=await provider_demo(db,load_all_datasets(),data.source_id,data.consent)
+    db.add(provider_audit(data.source_id,result,started))
+    await db.commit()
     response.headers['Cache-Control']='no-store'
     return result
 
@@ -113,6 +118,9 @@ async def case_demo(case_id:UUID,data:CaseDemoRequest,response:Response,actor=De
         raise HTTPException(403,'External assessment restricted to matching nonprotected synthetic examples')
     from backend.app.core.rate_limits import take_quota
     await take_quota(actor.user_id,'gemini',3,60)
+    started=datetime.now(UTC)
     result=await provider_demo(db,datasets,source,data.consent)
+    db.add(provider_audit(source,result,started,case_id))
+    await db.commit()
     response.headers['Cache-Control']='no-store'
     return {**result,'case_version':preview_result['version'],'case_id':str(case_id)}

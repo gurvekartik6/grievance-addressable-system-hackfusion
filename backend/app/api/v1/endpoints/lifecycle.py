@@ -76,7 +76,9 @@ async def citizen_lifecycle(gid:UUID,actor=Depends(principal),db=Depends(get_db_
         if g.status=='awaiting_clarification':
             review=await db.scalar(select(HumanReview).where(HumanReview.subject_id==gid,HumanReview.subject_type=='grievance',HumanReview.review_type=='clarification',HumanReview.status=='pending'))
             if review: question=(review.evidence_snapshot or {}).get('question')
-        return {'status':g.status,'version':g.version,'resolution':r.resolution_summary if r and g.status in ('resolved','closed','disputed','reopened') else None,'question':question}
+        from backend.app.services.citizen_updates import public_updates
+        updates = await public_updates(db, g, r)
+        return {'status':g.status,'version':g.version,'resolution':r.resolution_summary if r and g.status in ('resolved','closed','disputed','reopened') else None,'question':question,'updates':updates}
 
 @router.get('/officer/grievances/{gid}/lifecycle')
 async def officer_lifecycle(gid:UUID,actor=Depends(principal),db=Depends(get_db_session)):
@@ -119,7 +121,7 @@ async def resolution_photo(gid:UUID,photo_id:UUID,response:Response,actor=Depend
         if not valid:
             raise HTTPException(404,'Photo unavailable')
         response.headers['Cache-Control']='no-store, private'
-        return {'image_base64':encoded,'verification':'officer_reported_unverified'}
+        return {'image_base64':encoded,'verification':'officer_reported_unverified','recorded_at':photo.created_at}
 
 
 @router.post('/officer/grievances/{gid}/submit-resolution')

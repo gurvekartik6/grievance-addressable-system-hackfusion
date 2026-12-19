@@ -107,7 +107,9 @@ async def incident_relationships(gid:UUID,response:Response,mode:str=Query(...,p
     if not isinstance(prediction,dict):prediction=None
     # Department-wide capacity is restricted to supervisors and reviewers.
     if prediction and field_only(actor):prediction={k:v for k,v in prediction.items() if k not in ('department_active_assignments','available_capacity')}
-    return {'selected_reference':g.public_reference,'protected':False,'coordination':coordination,'prediction':prediction,'members':[{'reference':x.public_reference,'status':x.status,'submitted_at':x.submitted_at,'due_at':x.due_at} for x in rows],'relationships':[{'id':str(x.id),'can_decide':mode=='department' and not field_only(actor) and actor.allows('review:decide',dept_id),'source_reference':refs[x.source_grievance_id],'target_reference':refs[x.target_grievance_id],'confirmation_status':x.confirmation_status,'confidence':float(x.confidence) if x.confidence is not None else None} for x in links if x.source_grievance_id in refs and x.target_grievance_id in refs],'limit':50}
+    from backend.app.services.incident_context import relationship_context
+    connections = await relationship_context(db,g,c,refs)
+    return {'connections':connections,'selected_reference':g.public_reference,'protected':False,'coordination':coordination,'prediction':prediction,'members':[{'reference':x.public_reference,'status':x.status,'submitted_at':x.submitted_at,'due_at':x.due_at} for x in rows],'relationships':[{'id':str(x.id),'can_decide':mode=='department' and not field_only(actor) and actor.allows('review:decide',dept_id),'source_reference':refs[x.source_grievance_id],'target_reference':refs[x.target_grievance_id],'confirmation_status':x.confirmation_status,'confidence':float(x.confidence) if x.confidence is not None else None} for x in links if x.source_grievance_id in refs and x.target_grievance_id in refs],'limit':50}
 
 
 class IncidentDecision(BaseModel):

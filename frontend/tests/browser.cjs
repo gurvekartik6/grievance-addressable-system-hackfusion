@@ -12,9 +12,9 @@ const assert = require('node:assert/strict');
   assert.ok(mobileHeight>=44&&mobileHeight<=64,label+': mobile button height '+mobileHeight);
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),label+': mobile overflow');
  }
- async function assertResponsive(page,label,widths=[320,390,600,768,1000,1280]){
+ async function assertResponsive(page,label,widths=[320,375,390,430,600,768,1000,1024,1280,1366,1440,1920]){
   for(const width of widths){
-   await page.setViewportSize({width,height:844});
+   await page.setViewportSize({width,height:({320:568,375:667,430:932,768:1024,1024:1366,1280:720,1366:768,1440:900,1920:1080})[width]||844});
    const info=await page.evaluate(()=>({viewport:innerWidth,scroll:document.documentElement.scrollWidth}));
    assert.ok(info.scroll<=info.viewport+1,`${label}: horizontal overflow at ${width}px (${info.scroll})`);
   }
@@ -265,6 +265,7 @@ const assert = require('node:assert/strict');
      if(path.endsWith('/workspace/role-context'))return route.fulfill({json:{department_role:portal,workflow_version:43}});
      if(path.endsWith('/workspace/grievances'))return route.fulfill({json:[{id:'synthetic-case',reference:'TEST-STAFF-001',status:portal==='department'?'triage':'assigned',category:'Road',locality:'Market',designated:portal==='officer',version:2,department_id:'synthetic-dept',department_name:'Synthetic department'}]});
      if(path.endsWith('/action-plan'))return route.fulfill({json:{reference:'TEST-STAFF-001',version:2,status:'assignment_pending',sla:'within_sla',steps:['Confirm approved assignment'],total:0,completed:0,support_blocked:false,proposal:null}});
+     if(path.endsWith('/admin/civic-intelligence/early-warning'))return route.fulfill({json:{start:'2026-01-01',end:'2026-02-05',warnings:[],confirmed:null,disputed:null,reopened:null}});
      if(path.endsWith('/admin/service-health'))return route.fulfill({json:{gemini_configured:true,langfuse_configured:true,worker_status:'recent_activity',worker_last_success:null,worker_last_error:null,oldest_due_event:null}});
      if(path.endsWith('/department-detail'))return route.fulfill({json:{version:2,primary_department_id:'synthetic-dept',reference:'TEST-STAFF-001',category:'Road',description:'Repair the road',order_summaries:[],status:portal==='officer'?'assigned':'triage',assignment:portal==='officer'?{assigned_to_me:true,designated:true,acknowledged:false}:null}});
      if(path.endsWith('/assignee-options'))return route.fulfill({json:[{id:'off1',name:'Assigned officer',email:'assigned@staff.local.org',active:true,available:true,active_workload:0,capacity:20},{id:'off2',name:'Unavailable',email:'inactive@staff.local.org',active:false,available:false,active_workload:0,capacity:20}]});
@@ -312,9 +313,11 @@ const assert = require('node:assert/strict');
     await staffPage.getByRole('button',{name:menu,exact:true}).click();
     if(portal==='admin'){
       await staffPage.getByRole('heading',{name:'Live operational intelligence'}).waitFor();
+      await staffPage.getByText('No qualifying spikes.',{exact:true}).waitFor();
       await staffPage.getByRole('button',{name:'Staff accounts',exact:true}).click();
       await staffPage.getByRole('heading',{name:'Department administrators · 0/20'}).waitFor();
-      assert.equal(await staffPage.getByRole('button',{name:'Add staff email',exact:true}).count(),20);
+      assert.equal(await staffPage.getByRole('button',{name:'Invite officer',exact:true}).count(),20);
+      assert.equal(await staffPage.getByRole('button',{name:'Invite department administrator',exact:true}).count(),20);
       assert.equal(await staffPage.getByRole('button',{name:'Add department email',exact:true}).count(),20);
       await staffPage.locator('summary').filter({hasText:'Add department'}).click();
       await staffPage.getByLabel('Department name',{exact:true}).fill('New Services');
@@ -329,19 +332,19 @@ const assert = require('node:assert/strict');
       await staffPage.getByLabel('Department contact email',{exact:true}).fill('water@department.gov.in');
       await staffPage.getByRole('button',{name:'Save department email',exact:true}).click();
       await staffPage.getByText('Department email: water@department.gov.in',{exact:true}).waitFor();
-      await staffPage.getByRole('button',{name:'Add staff email',exact:true}).first().click();
+      await staffPage.getByRole('button',{name:'Invite officer',exact:true}).first().click();
       await staffPage.getByLabel('Staff email',{exact:true}).fill('staff@staff.local.org');
       await staffPage.getByRole('button',{name:'Generate invitation',exact:true}).click();
       await staffPage.getByLabel('Generated invitation code').waitFor();
       assert.equal(await staffPage.getByLabel('Generated invitation code').inputValue(),'synthetic-generated-invitation-1');
       await staffPage.getByRole('button',{name:'Hide code'}).click();
-      await staffPage.getByRole('button',{name:'Add staff email',exact:true}).first().click();
+      await staffPage.getByRole('button',{name:'Invite officer',exact:true}).first().click();
       await staffPage.getByLabel('Staff email',{exact:true}).fill('staff2@staff.local.org');
       await staffPage.getByRole('button',{name:'Generate invitation',exact:true}).click();
       await staffPage.getByLabel('Generated invitation code').waitFor();
       assert.equal(issuedStaffInvitations.length,2);
       await staffPage.getByText('staff2@staff.local.org · Officer',{exact:true}).waitFor();
-      await staffPage.getByRole('button',{name:'Add staff email',exact:true}).first().click();
+      await staffPage.getByRole('button',{name:'Invite officer',exact:true}).first().click();
       assert.equal(await staffPage.getByLabel('Staff email',{exact:true}).count(),0);
       assert.equal(await staffPage.getByLabel('Generated invitation code').inputValue(),'synthetic-generated-invitation-2');
       assert.equal(await staffPage.getByText('Advanced staff administration',{exact:true}).count(),0);

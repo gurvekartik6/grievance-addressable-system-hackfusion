@@ -6,8 +6,9 @@ import re
 from uuid import UUID
 from fastapi import HTTPException
 from sqlalchemy import select
+from backend.app.services.action_audit import automated_event
 from backend.app.core.config import settings
-from backend.app.models.registry import Notification,OutboxEvent,AIActionLog
+from backend.app.models.registry import Notification,OutboxEvent
 from backend.app.services.provider_callbacks import json_object
 from backend.app.services.live_communication import EVENT,WORKFLOW_EVENTS
 
@@ -46,7 +47,7 @@ async def observe(db,dispatch_id,source_id,status):
     n.sent_at=n.sent_at or datetime.now(timezone.utc)
     n.last_error=None if status=='completed' else 'Workflow reported failure'
     e.status='published';e.published_at=e.published_at or datetime.now(timezone.utc);e.last_error=None
-    db.add(AIActionLog(actor_type='AI_SYSTEM',action_name='communication.n8n_'+status,
+    db.add(automated_event(actor_type='AI_SYSTEM',action_name='communication.n8n_'+status,
         subject_type='notification',subject_id=n.id,policy_outcome='signed_workflow_evidence',
         sanitized_summary='External workflow reported terminal status; no civic work completion inferred.',
         outcome='success' if status=='completed' else 'failed'))

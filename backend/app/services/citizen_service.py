@@ -174,25 +174,40 @@ class CitizenService:
         return dict(grievance_id=str(g.id),tracking_reference=g.public_reference,status=g.status,description=g.description,submitted_at=g.submitted_at,due_at=g.due_at,version=g.version)
 
     async def grievances(self, reference=None, offset=0, limit=50):
-        q=select(Grievance).join(Citizen,Grievance.citizen_id==Citizen.id).where(Citizen.user_id==self.user_id)
-        async def view(g):
-            result=self.grievance_view(g)
-            category=await self.db.get(GrievanceCategory,g.category_id)
-            department=await self.db.get(Department,category.responsible_department_id) if category and category.responsible_department_id else None
-            result['department_name']=department.name if department else None
-            result['category_name']=category.name if category else None
-            result['priority']=g.priority
-            # Citizen may see a public designation, never private contact details.
-            result['officer_designation']=None
-            if category and not (g.is_sensitive or g.identity_hidden or category.sensitive or category.identity_hiding):
-                from backend.app.models.registry import Assignment,OfficerProfile
-                result['officer_designation']=await self.db.scalar(select(OfficerProfile.designation).join(Assignment,Assignment.assignee_user_id==OfficerProfile.user_id).where(Assignment.grievance_id==g.id,Assignment.department_id==category.responsible_department_id,Assignment.status=='assigned').order_by(Assignment.assigned_at.desc()).limit(1))
-            return result
+        from backend.app.models.registry import Assignment, OfficerProfile
+        # One ownership-scoped page query. The subquery picks a single current
+        # designation even when an earlier assignment remains in the history.
+        designation = (
+            select(OfficerProfile.designation)
+            .join(Assignment, Assignment.assignee_user_id == OfficerProfile.user_id)
+            .where(Assignment.grievance_id == Grievance.id,
+                   Assignment.department_id == GrievanceCategory.responsible_department_id,
+                   Assignment.status == 'assigned')
+            .order_by(Assignment.assigned_at.desc(), Assignment.id)
+            .limit(1).correlate(Grievance, GrievanceCategory).scalar_subquery()
+        )
+        q = (select(Grievance, GrievanceCategory, Department.name, designation)
+             .join(Citizen, Grievance.citizen_id == Citizen.id)
+             .outerjoin(GrievanceCategory, Grievance.category_id == GrievanceCategory.id)
+             .outerjoin(Department, Department.id == GrievanceCategory.responsible_department_id)
+             .where(Citizen.user_id == self.user_id))
         if reference is not None:
-            row=await self.db.scalar(q.where(Grievance.public_reference==reference))
-            if row is None: raise HTTPException(404,'Grievance not found')
-            return await view(row)
-        return [await view(g) for g in (await self.db.scalars(q.order_by(Grievance.submitted_at.desc(),Grievance.id).offset(offset).limit(limit))).all()]
+            q = q.where(Grievance.public_reference == reference).limit(1)
+        else:
+            q = q.order_by(Grievance.submitted_at.desc(), Grievance.id).offset(offset).limit(limit)
+        results = []
+        for g, category, department, officer in (await self.db.execute(q)).all():
+            hidden = (not category or g.is_sensitive or g.identity_hidden or category.sensitive
+                      or category.identity_hiding or protected_description(g.description))
+            results.append(dict(self.grievance_view(g), department_name=department,
+                                category_name=category.name if category else None,
+                                priority=g.priority, officer_designation=None if hidden else officer))
+        if reference is not None:
+            if not results:
+                raise HTTPException(404, 'Grievance not found')
+            return results[0]
+        return results
+
 
 async def advance_enrichment(session, grievance_id, expected_version, target, actor):
     """Internal command only; no public bypass of policy/human review."""

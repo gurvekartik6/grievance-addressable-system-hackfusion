@@ -12,8 +12,9 @@ from urllib.error import HTTPError
 from uuid import uuid5,NAMESPACE_URL,UUID
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
+from backend.app.services.action_audit import automated_event
 from backend.app.core.config import settings
-from backend.app.models.registry import Grievance,GrievanceCategory,Notification,OutboxEvent,User,Citizen,AIActionLog,Assignment,UserRole,RolePermission,Permission
+from backend.app.models.registry import Grievance,GrievanceCategory,Notification,OutboxEvent,User,Citizen,Assignment,UserRole,RolePermission,Permission
 
 EVENT='communication.live'
 EVENTS=frozenset({'lifecycle.resolution_proposed','execution.assignment_acknowledged','execution.assignment_unavailable','grievance.submitted','execution.officer_designated','execution.officer_reassigned','execution.sla_alert','lifecycle.resolved','lifecycle.reopened','lifecycle.clarification_requested','lifecycle.closed'})
@@ -176,7 +177,7 @@ def record_dispatch(db,n,stage,reason):
         'rate_limited':'Provider explicitly rate limited dispatch; bounded retry policy applied.',
         'provider_accepted':'Provider acknowledged dispatch; final delivery or workflow completion is not inferred.',
     }
-    db.add(AIActionLog(actor_type='AI_SYSTEM',action_name='communication.'+stage,subject_type='notification',
+    db.add(automated_event(actor_type='AI_SYSTEM',action_name='communication.'+stage,subject_type='notification',
         subject_id=n.id,policy_outcome=reason,sanitized_summary=summaries[stage],
         outcome={'claimed':'pending','blocked':'blocked','rate_limited':'failed','provider_accepted':'success'}[stage]))
 
