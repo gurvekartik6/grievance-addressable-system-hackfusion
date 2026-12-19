@@ -253,6 +253,18 @@ const assert = require('node:assert/strict');
   assert.equal(await page.getByRole('button',{name:'Mark as read'}).count(),0);
   await page.getByRole('button',{name:'In-app · 1',exact:true}).click();
   await page.getByRole('button',{name:'Mark as read'}).waitFor();
+  // Both citizen notification panels must unmount on every navigation.
+  for(const [width,view] of [[1280,'My complaints'],[375,'Report'],[375,'User guide']]){
+   await page.setViewportSize({width,height:844});
+   assert.equal(await page.locator('.channel-consent-panel').count(),2);
+   await navTo(page,view);
+   await page.locator('.service-task-heading h2').getByText(view,{exact:true}).waitFor();
+   assert.equal(await page.locator('.channel-consent-panel').count(),0,'Notification panels persisted on '+view);
+   assert.equal(await page.locator('.communication-list').count(),0);
+   await navTo(page,'Notifications');
+   await page.getByText('Synthetic receipt',{exact:true}).waitFor();
+  }
+  await page.setViewportSize({width:1280,height:800});
   await page.getByRole('button',{name:'Refresh notifications'}).click();
   await page.getByRole('button',{name:'Sign in',exact:true}).waitFor();
   await page.getByRole('button',{name:'Sign out'}).waitFor({state:'hidden'});
@@ -279,6 +291,7 @@ const assert = require('node:assert/strict');
       enrolled=true;return route.fulfill({json:{status:'enrolled',portal}});
      }
      if(path.endsWith('/incidents'))return route.fulfill({json:{selected_reference:'TEST-STAFF-001',protected:false,limit:50,members:[{reference:'TEST-STAFF-001',status:'assigned',submitted_at:'2026-01-01T00:00:00Z',due_at:null},{reference:'TEST-RELATED-002',status:'assigned',submitted_at:'2026-01-02T00:00:00Z',due_at:null}],relationships:[{source_reference:'TEST-RELATED-002',target_reference:'TEST-STAFF-001',confidence:0.9,confirmation_status:'suggested'}]}});
+     if(path.endsWith('/workspace/channel-consent'))return route.fulfill({json:{live_enabled:false,channels:[]}});
      if(path.endsWith('/workspace/role-context'))return route.fulfill({json:{department_role:portal,workflow_version:43}});
      if(path.endsWith('/workspace/grievances'))return route.fulfill({json:new URL(route.request().url()).searchParams.get('search')==='not-a-case'?[]:[{id:'synthetic-case',reference:'TEST-STAFF-001',status:portal==='department'?'triage':'assigned',category:'Road',locality:'Market',designated:portal==='officer',version:2,department_id:'synthetic-dept',department_name:'Synthetic department'}]});
      if(path.endsWith('/action-plan'))return route.fulfill({json:{reference:'TEST-STAFF-001',version:2,status:'assignment_pending',sla:'within_sla',steps:['Confirm approved assignment'],total:0,completed:0,support_blocked:false,proposal:null}});
@@ -325,7 +338,14 @@ const assert = require('node:assert/strict');
       await staffPage.getByRole('button',{name:'Activate staff account'}).click();
     }
     await staffPage.getByRole('heading',{name:heading,exact:true}).waitFor();
+    await staffPage.locator('.service-navigation .m45-primary').waitFor();
+    await navTo(staffPage,'Notifications');
+    await staffPage.getByRole('button',{name:'Refresh notifications'}).waitFor();
+    assert.equal(await staffPage.locator('.channel-consent-panel').count(),1);
     await navTo(staffPage,'User guide');
+    await staffPage.locator('.service-task-heading h2').getByText('User guide',{exact:true}).waitFor();
+    assert.equal(await staffPage.locator('.channel-consent-panel').count(),0);
+    assert.equal(await staffPage.getByRole('button',{name:'Refresh notifications'}).count(),0);
     await staffPage.locator('.user-guide').getByRole('heading',{name:'User guide',exact:true}).waitFor();
     await navTo(staffPage,menu);
     if(portal==='admin'){
