@@ -1,5 +1,5 @@
 # M17: staff login and citizen conversations
-The CSV contains 20 non-operational synthetic addresses. Startup imports references only, never grants or delivery targets. Existing administrators can approve real email addresses under Staff accounts. A new identity with a signed verified email claim binds once to the approved role; no invitation code required. Existing accounts are not merged or converted. Legacy recovery remains available.
+The CSV contains 20 non-operational synthetic addresses. Startup imports references only, never grants or delivery targets. Under Staff accounts, administrators issue a single-use invitation for a specific department and verified email. Staff authenticate with the identity provider first, then redeem the code once; the API binds the code to the exact verified email, portal, and department and consumes it transactionally. Department administrators cannot be provisioned by email approval alone. Existing accounts are not merged or converted.
 
 Configure Auth0 post-login Action to emit signed access token claims for email and a boolean verified flag. Set OIDC_EMAIL_CLAIM and OIDC_EMAIL_VERIFIED_CLAIM to the exact claim names in Render. Do this before the new staff member signs in. Existing bound staff are managed under Advanced staff administration.
 

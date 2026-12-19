@@ -85,9 +85,13 @@ def test_signed_identity_multi_role_grievance_lifecycle(monkeypatch):
                 assert (await call("legacy","GET","/workspace/access"))["officer"]
                 approved_email={"name":"New department","portal":"department","department_id":str(fresh_dept),
                     "email":subjects["newdept"]+"@staff.local.org"}
-                await call("admin","POST","/admin/staff-email-approvals",approved_email,201)
-                await call("admin","POST","/admin/staff-email-approvals",
-                    {**approved_email,"email":"another@staff.local.org"},409)
+                await call("admin","POST","/admin/staff-email-approvals",approved_email,409)
+                department_invite=await call("admin","POST","/admin/staff-invitations",{
+                    "portal":"department","department_id":str(fresh_dept),
+                    "email":subjects["newdept"]+"@staff.local.org"},201)
+                await call("newdept","POST","/workspace/enroll",{
+                    "portal":"department","display_name":"New department",
+                    "invitation":department_invite["invitation"]})
                 assert (await call("newdept","GET","/workspace/access"))["department"]
                 assert (await call("newdept","GET","/department/officers"))["department_id"]==str(fresh_dept)
                 for role in ("citizen","outsider","reviewer","primary","support","arbiter"):
@@ -95,7 +99,12 @@ def test_signed_identity_multi_role_grievance_lifecycle(monkeypatch):
                 await call("citizen","POST","/admin/staff-invitations",{"portal":"department"},403)
                 await call("admin","POST","/admin/staff-invitations",{"portal":"department"},422)
                 for role,portal,department in (("reviewer","department",d),("primary","officer",d),("support","department",s)):
-                    invite=await call("admin","POST","/admin/staff-invitations",{"portal":portal,"department_id":str(department)},201)
+                    invite=await call("admin","POST","/admin/staff-invitations",{
+                        "portal":portal,"department_id":str(department),
+                        "email":subjects[role]+"@staff.local.org"},201)
+                    await call("outsider","POST","/workspace/enroll",{
+                        "portal":portal,"display_name":"Synthetic mismatch",
+                        "invitation":invite["invitation"]},403)
                     await call(role,"POST","/workspace/enroll",{"portal":portal,"display_name":"Synthetic "+role,"invitation":invite["invitation"]})
                     access=await call(role,"GET","/workspace/access")
                     assert access[portal] and not access["citizen"] and not access["admin"]
@@ -247,7 +256,9 @@ def test_signed_identity_multi_role_grievance_lifecycle(monkeypatch):
                 await call("primary","GET","/workspace/access",status=403)
                 await call("reviewer","POST","/department/officers/"+designated_id+"/status",{"active":True})
                 await call("support","POST","/department/officers/"+designated_id+"/status",{"active":False},404)
-                await call("admin","POST","/admin/staff-invitations",{"portal":"department","department_id":str(d)},409)
+                await call("admin","POST","/admin/staff-invitations",{
+                    "portal":"department","department_id":str(d),
+                    "email":"another@staff.local.org"},409)
                 await call("admin","POST","/admin/staff-invitations",{"portal":"admin"},409)
                 team=await call("reviewer","GET","/department/officers")
                 assert len(team["officers"])==1 and team["officers"][0]["email"]==subjects["primary"]+"@staff.local.org"

@@ -46,7 +46,7 @@ def test_staff_invitation_transaction():
                     await db.flush()
                     db.add_all([UserRole(user_id=u,role_id=bootstrap.id) for u in (user,other,existing)])
                     db.add(Citizen(user_id=existing))
-                    db.add(IdempotencyRecord(scope='staff_enrollment',idempotency_key=digest,request_hash=digest,status='pending',response_snapshot={'model':43,'portal':'officer','department_id':str(department)},expires_at=datetime.now(timezone.utc)+timedelta(hours=1)))
+                    db.add(IdempotencyRecord(scope='staff_enrollment',idempotency_key=digest,request_hash=digest,status='pending',response_snapshot={'model':43,'portal':'officer','department_id':str(department),'email':f'{user.hex}@staff.local.org'},expires_at=datetime.now(timezone.utc)+timedelta(hours=1)))
                 def actor(u): return Principal(frozenset({('citizen:self',None)}),u,f'{u.hex}@staff.local.org')
                 with pytest.raises(HTTPException) as denied:
                     await issue_invitation(InvitationRequest(portal='department'),Response(),actor(user),db)
@@ -55,12 +55,13 @@ def test_staff_invitation_transaction():
                 with pytest.raises(HTTPException) as unscoped:
                     await issue_invitation(InvitationRequest(portal='department'),Response(),admin,db)
                 assert unscoped.value.status_code==422
-                issued=await issue_invitation(InvitationRequest(portal='department',department_id=department),Response(),admin,db)
+                issued=await issue_invitation(InvitationRequest(portal='department',department_id=department,email='invited@staff.local.org'),Response(),admin,db)
                 assert issued['portal']=='department'
                 assert len(issued['invitation'])>=24
                 async with db.begin():
                     stored=await db.scalar(select(IdempotencyRecord).where(IdempotencyRecord.scope=='staff_enrollment',IdempotencyRecord.idempotency_key==sha256(issued['invitation'].encode()).hexdigest()))
                     assert stored and stored.status=='pending'
+                    assert stored.response_snapshot['email']=='invited@staff.local.org'
                     assert issued['invitation'] not in str(stored.response_snapshot)
                 data=Enrollment(portal='officer',invitation=code,display_name='Test officer')
                 with pytest.raises(HTTPException) as err:
@@ -69,6 +70,9 @@ def test_staff_invitation_transaction():
                 with pytest.raises(HTTPException) as err:
                     await enroll(data,actor(existing),db)
                 assert err.value.status_code==409
+                with pytest.raises(HTTPException) as err:
+                    await enroll(data,actor(other),db)
+                assert err.value.status_code==403
                 assert (await enroll(data,actor(user),db))['status']=='enrolled'
                 with pytest.raises(HTTPException) as err:
                     await enroll(data,actor(other),db)

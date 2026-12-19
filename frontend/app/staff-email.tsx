@@ -2,7 +2,6 @@
 import { useState, useEffect } from 'react';
 import { tr } from '../lib/i18n';
 import { Feedback } from './feedback';
-import StaffInvitations from './staff-invitations';
 import { useWorkspaceController, type WorkspaceProps } from './workspace-shared';
 
 type Dept = { id: string; name: string; code: string };
@@ -18,17 +17,27 @@ type Person = {
 };
 type Approval = {
   id: string;
-  department_id: string;
+  department_id: string | null;
   portal: string;
   name: string;
   email: string;
   status: string;
   model?: number;
 };
-type Slot = { id: string; portal: string; department_id: string; status: string; model?: number };
+type Slot = {
+  id: string;
+  portal: string;
+  department_id: string | null;
+  email?: string;
+  status: string;
+  model?: number;
+  expires_at?: string;
+  created_at?: string;
+};
+type GeneratedInvitation = { id: string; invitation: string; portal: string; expires_at: string };
 
 export default function StaffEmail(props: WorkspaceProps) {
-  const { token, lang, logout } = props,
+  const { token, lang } = props,
     t = (s: string) => tr(lang, s);
   const c = useWorkspaceController(props, 'invitations');
   const [people, setPeople] = useState<Person[]>([]),
@@ -37,6 +46,7 @@ export default function StaffEmail(props: WorkspaceProps) {
     [invites, setInvites] = useState<Slot[]>([]);
   const [edit, setEdit] = useState(''),
     [query, search] = useState('');
+  const [generated, setGenerated] = useState<{ departmentId: string; invitation: GeneratedInvitation } | null>(null);
   async function load() {
     const context = await c.api<{ workflow_version?: number }>('/workspace/role-context');
     if (context.workflow_version !== 43) {
@@ -53,7 +63,7 @@ export default function StaffEmail(props: WorkspaceProps) {
     setDepartments(depts.sort((a, b) => a.code.localeCompare(b.code)));
     setPeople(accounts);
     setPending(approvals.filter((a) => a.status === 'pending'));
-    setInvites(codes.filter((a) => a.status === 'pending' && a.model === 43));
+    setInvites(codes.filter((a) => a.model === 43));
     c.InitialLoaded(true);
   }
   useEffect(() => {
@@ -62,6 +72,26 @@ export default function StaffEmail(props: WorkspaceProps) {
   const admin = (id: string) =>
     people.find((p) => p.active && p.portal === 'department' && p.department_id === id);
   const match = (text: string) => text.toLowerCase().includes(query.toLowerCase().trim());
+  async function copyInvitation(code: string) {
+    try {
+      await navigator.clipboard.writeText(code);
+      c.M('Code copied. Share privately.');
+    } catch {
+      c.M('Copy the code from the field.');
+    }
+  }
+  function revoke(path: string, confirmation: string, invitationId?: string) {
+    if (!window.confirm(t(confirmation))) return;
+    void c.run(async () => {
+      await c.api(path, 'POST');
+      if (invitationId) {
+        setGenerated((current) =>
+          current?.invitation.id === invitationId ? null : current,
+        );
+      }
+      await load();
+    });
+  }
   return (
     <section className="desk">
       <div className="desk-title">
@@ -78,7 +108,7 @@ export default function StaffEmail(props: WorkspaceProps) {
         <fieldset disabled={c.busy}>
           <p>
             {t(
-              'Approve a verified email once. Staff then sign in with that email; no invitation code is needed.',
+              'Each department invitation is bound to its verified email and department. Staff sign in first, then redeem the single-use code once.',
             )}
           </p>
           <label>
@@ -87,11 +117,13 @@ export default function StaffEmail(props: WorkspaceProps) {
           </label>
           {departments.map((d) => {
             const assigned = admin(d.id),
-              approval = pending.find(
+              legacyApproval = pending.find(
                 (p) => p.model === 43 && p.department_id === d.id && p.portal === 'department',
               );
-            const code = invites.find((p) => p.department_id === d.id && p.portal === 'department');
-            const addr = assigned?.email || approval?.email;
+            const code = invites.find(
+              (p) => p.department_id === d.id && p.portal === 'department' && p.status === 'pending',
+            );
+            const addr = assigned?.email || code?.email || legacyApproval?.email;
             if (!match([d.name, d.code, addr].join(' '))) return null;
             return (
               <article className="desk-card" key={d.id}>
@@ -104,42 +136,106 @@ export default function StaffEmail(props: WorkspaceProps) {
                   </div>
                   {assigned ? (
                     <span className="desk-tag">{t('Active')}</span>
-                  ) : approval || code ? (
+                  ) : code ? (
                     <span className="desk-tag">{t('Verification pending')}</span>
+                  ) : legacyApproval ? (
+                    <span className="desk-tag">{t('Reissue the invitation for the new staff role')}</span>
                   ) : (
                     <button type="button" onClick={() => setEdit(edit === d.id ? '' : d.id)}>
-                      {t(edit === d.id ? 'Cancel' : 'Set email')}
+                      {t(edit === d.id ? 'Cancel' : 'Add staff email')}
+                    </button>
+                  )}
+                  {code && !assigned && (
+                    <button
+                      className="secondary"
+                      type="button"
+                      onClick={() =>
+                        revoke(
+                          '/admin/staff-invitations/' + code.id + '/revoke',
+                          'Revoke invitation?',
+                          code.id,
+                        )
+                      }
+                    >
+                      {t('Revoke')}
+                    </button>
+                  )}
+                  {legacyApproval && !assigned && !code && (
+                    <button
+                      className="secondary"
+                      type="button"
+                      onClick={() =>
+                        revoke(
+                          '/admin/staff-email-approvals/' + legacyApproval.id + '/revoke',
+                          'Revoke staff email approval?',
+                        )
+                      }
+                    >
+                      {t('Revoke')}
                     </button>
                   )}
                 </div>
-                {edit === d.id && !assigned && !approval && !code && (
+                {edit === d.id && !assigned && !legacyApproval && !code && (
                   <form
                     className="desk-filter"
                     onSubmit={(e) => {
                       e.preventDefault();
                       const data = new FormData(e.currentTarget);
                       void c.run(async () => {
-                        await c.api('/admin/staff-email-approvals', 'POST', {
-                          portal: 'department',
-                          department_id: d.id,
-                          name: data.get('name'),
-                          email: data.get('email'),
-                        });
+                        const invitation = await c.api<GeneratedInvitation>(
+                          '/admin/staff-invitations',
+                          'POST',
+                          {
+                            portal: 'department',
+                            department_id: d.id,
+                            email: data.get('email'),
+                            expires_hours: Number(data.get('expires_hours')),
+                          },
+                        );
+                        setGenerated({ departmentId: d.id, invitation });
                         setEdit('');
                         await load();
                       });
                     }}
                   >
                     <label>
-                      {t('Display name')}
-                      <input required maxLength={160} name="name" defaultValue={d.name} />
-                    </label>
-                    <label>
                       {t('Staff email')}
                       <input type="email" name="email" required maxLength={254} />
                     </label>
-                    <button>{t('Approve email')}</button>
+                    <label>
+                      {t('Expires in hours')}
+                      <input
+                        type="number"
+                        name="expires_hours"
+                        min={1}
+                        max={72}
+                        defaultValue={24}
+                        required
+                      />
+                    </label>
+                    <button>{t('Generate invitation')}</button>
                   </form>
+                )}
+                {code && <p>{t('Invitation code issued; it is shown only once.')}</p>}
+                {generated?.departmentId === d.id && (
+                  <div className="desk-filter">
+                    <label>
+                      {t('Generated invitation code')}
+                      <input readOnly autoComplete="off" value={generated.invitation.invitation} />
+                    </label>
+                    <p>
+                      {t('Expires')}: {new Date(generated.invitation.expires_at).toLocaleString(lang)}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => void copyInvitation(generated.invitation.invitation)}
+                    >
+                      {t('Copy invitation')}
+                    </button>
+                    <button type="button" onClick={() => setGenerated(null)}>
+                      {t('Hide code')}
+                    </button>
+                  </div>
                 )}
               </article>
             );
@@ -217,7 +313,7 @@ export default function StaffEmail(props: WorkspaceProps) {
             ))}
           <h3>{t('Approved staff emails')}</h3>
           {pending
-            .filter((p) => match(p.email))
+            .filter((p) => p.portal !== 'department' && match(p.email))
             .map((p) => (
               <article key={p.id} className="desk-row">
                 <div>
@@ -241,6 +337,46 @@ export default function StaffEmail(props: WorkspaceProps) {
                 >
                   {t('Revoke')}
                 </button>
+              </article>
+            ))}
+          <h3>{t('Invitation history')}</h3>
+          {invites
+            .filter((invite) => match([
+              invite.email || '',
+              departments.find((d) => d.id === invite.department_id)?.name || '',
+              departments.find((d) => d.id === invite.department_id)?.code || '',
+            ].join(' ')))
+            .map((invite) => (
+              <article key={invite.id} className="desk-row">
+                <div>
+                  <strong>{invite.email || t('Staff email not recorded')}</strong>
+                  <p>
+                    {departments.find((d) => d.id === invite.department_id)?.code ||
+                      t('Department scope')}{' '}
+                    · {t(invite.portal === 'department' ? 'Department administrator' : 'Officer')} ·{' '}
+                    {t(invite.status)}
+                    {invite.expires_at &&
+                      ' · ' +
+                        t('Expires') +
+                        ': ' +
+                        new Date(invite.expires_at).toLocaleString(lang)}
+                  </p>
+                </div>
+                {invite.status === 'pending' && (
+                  <button
+                    className="secondary"
+                    type="button"
+                    onClick={() =>
+                      revoke(
+                        '/admin/staff-invitations/' + invite.id + '/revoke',
+                        'Revoke invitation?',
+                        invite.id,
+                      )
+                    }
+                  >
+                    {t('Revoke')}
+                  </button>
+                )}
               </article>
             ))}
           <details>
@@ -271,10 +407,6 @@ export default function StaffEmail(props: WorkspaceProps) {
               </label>
               <button>{t('Add department')}</button>
             </form>
-          </details>
-          <details>
-            <summary>{t('Advanced staff administration')}</summary>
-            <StaffInvitations token={token} lang={lang} logout={logout} />
           </details>
         </fieldset>
       )}

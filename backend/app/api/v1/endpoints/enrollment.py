@@ -7,7 +7,7 @@ from typing import Literal
 from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
-from sqlalchemy import select, text
+from sqlalchemy import func, or_, select, text
 from sqlalchemy.dialects.postgresql import insert
 from backend.app.core.config import settings
 from backend.app.core.auth import principal
@@ -32,6 +32,7 @@ class InvitationRequest(BaseModel):
     portal: Literal['officer', 'department', 'admin']
     expires_hours: int = Field(default=24, ge=1, le=72)
     department_id: UUID | None = None
+    email: str | None = Field(default=None, min_length=3, max_length=254)
 
 
 async def enrollment_lock(db):
@@ -69,6 +70,12 @@ async def ensure_demo_role(db, portal):
 async def issue_invitation(data: InvitationRequest, response: Response, actor=Depends(principal), db=Depends(get_db_session)):
     if not actor.user_id or not actor.allows('intelligence:admin'):
         raise HTTPException(403, 'Administrator permission required')
+    email = None
+    if data.portal != 'admin':
+        from backend.app.services.staff_email import normalize_email
+        email = normalize_email(data.email)
+        if not email:
+            raise HTTPException(422, 'Valid operational email required')
     code = token_urlsafe(32)
     digest = sha256(code.encode()).hexdigest()
     expires = datetime.now(timezone.utc) + timedelta(hours=data.expires_hours)
@@ -81,15 +88,35 @@ async def issue_invitation(data: InvitationRequest, response: Response, actor=De
             if data.portal=='admin' or not department or not department.is_active:
                 raise HTTPException(422,'Active staff department required')
         await check_slot(db,data.portal,data.department_id)
+        if email:
+            if await db.scalar(select(User.id).where(func.lower(User.email) == email)):
+                raise HTTPException(409, 'Staff email already assigned')
+            pending_email = await db.scalar(select(IdempotencyRecord.id).where(
+                IdempotencyRecord.scope.in_(['staff_email_approval', 'staff_enrollment']),
+                IdempotencyRecord.status == 'pending',
+                IdempotencyRecord.response_snapshot['email'].astext == email,
+                or_(
+                    IdempotencyRecord.scope == 'staff_email_approval',
+                    IdempotencyRecord.expires_at.is_(None),
+                    IdempotencyRecord.expires_at > datetime.now(timezone.utc),
+                ),
+            ).limit(1))
+            if pending_email:
+                raise HTTPException(409, 'Staff email already approved')
         await ensure_demo_role(db, data.portal)
         invite = IdempotencyRecord(scope='staff_enrollment', idempotency_key=digest,
-            request_hash=digest, status='pending', response_snapshot={'model':43,'portal': data.portal, **({'department_id':str(data.department_id)} if data.department_id else {})}, expires_at=expires)
+            request_hash=digest, status='pending', response_snapshot={
+                'model':43,
+                'portal': data.portal,
+                **({'department_id':str(data.department_id)} if data.department_id else {}),
+                **({'email':email} if email else {}),
+            }, expires_at=expires)
         db.add(invite)
         await db.flush()
         db.add(AuditLog(actor_user_id=actor.user_id, actor_type='user', action='identity.staff_invitation_issued',
             subject_type='staff_invitation', subject_id=invite.id, after_snapshot={'portal': data.portal, 'department_id':str(data.department_id) if data.department_id else None, 'expires_at': expires.isoformat()}))
     response.headers['Cache-Control'] = 'no-store'
-    return {'invitation': code, 'portal': data.portal, 'expires_at': expires}
+    return {'id':str(invite.id), 'invitation': code, 'portal': data.portal, 'expires_at': expires}
 
 
 async def initial_admin_invitation(db, digest, portal):
@@ -151,6 +178,12 @@ async def enroll(data: Enrollment, actor=Depends(principal), db=Depends(get_db_s
         else:
             if invite.response_snapshot.get('model')!=43:
                 raise HTTPException(409,'Reissue the invitation for the new staff role')
+            from backend.app.services.staff_email import normalize_email
+            invited_email=normalize_email((invite.response_snapshot or {}).get('email'))
+            if not invited_email:
+                raise HTTPException(403,'Invalid or expired invitation')
+            if normalize_email(actor.verified_email)!=invited_email:
+                raise HTTPException(403,'Invitation email mismatch')
             await check_slot(db,data.portal,department_id,consuming=invite.id)
         await record_email(db,user,actor.verified_email)
         role = await ensure_demo_role(db, data.portal)
@@ -189,6 +222,7 @@ async def list_invitations(actor=Depends(principal),db=Depends(get_db_session)):
     rows=(await db.scalars(select(IdempotencyRecord).where(IdempotencyRecord.scope=='staff_enrollment').order_by((IdempotencyRecord.status=='pending').desc(),IdempotencyRecord.created_at.desc()).limit(500))).all()
     return [{'id':str(x.id),'model':(x.response_snapshot or {}).get('model'),'portal':(x.response_snapshot or {}).get('portal'),
         'department_id':(x.response_snapshot or {}).get('department_id'),
+        'email':(x.response_snapshot or {}).get('email'),
         'status':'expired' if x.status=='pending' and x.expires_at and x.expires_at<=now else x.status,
         'expires_at':x.expires_at,'created_at':x.created_at} for x in rows]
 

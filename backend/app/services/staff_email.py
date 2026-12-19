@@ -50,7 +50,7 @@ async def bind_approved_email(db,subject,email,provider):
     if not approval: return False
     data=approval.response_snapshot or {}
     portal=data.get('portal')
-    if data.get('model')!=43 or data.get('email')!=email or portal not in ('officer','department'):
+    if data.get('model')!=43 or data.get('email')!=email or portal!='officer':
         return False
     from backend.app.services.staff_roles import check_slot, set_membership, record_email
     from backend.app.models.registry import Citizen,Role

@@ -26,6 +26,9 @@ async def list_approvals(response:Response,actor=Depends(principal),db=Depends(g
     return [{'id':str(x.id),'status':x.status,**(x.response_snapshot or {})} for x in rows]
 @router.post('/admin/staff-email-approvals',status_code=201)
 async def approve(data:Approval,actor=Depends(principal),db=Depends(get_db_session)):
+    if data.portal=='department':
+        require_admin(actor)
+        raise HTTPException(409,'Department administrators require a single-use email-bound invitation')
     if not actor.allows('intelligence:admin'):
         if department_scope(actor)!=data.department_id or data.portal!='officer' or data.protected:
             raise HTTPException(403,'Department officer approval required')
