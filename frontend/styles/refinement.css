@@ -29,7 +29,7 @@ html:not([data-service-theme=dark]){
 .civic-workspace .conversation-messages{max-height:clamp(180px,36dvh,480px);overscroll-behavior:contain;scroll-padding:8px}
 .civic-workspace .conversation-bubble{border-radius:18px 18px 18px 4px;line-height:1.55;overflow-wrap:anywhere}
 .civic-workspace .conversation-bubble.citizen{border-radius:18px 18px 4px 18px}
-.civic-workspace .conversation-compose{position:sticky;bottom:8px;z-index:3;background:var(--service-surface);border:1px solid var(--service-line);box-shadow:0 4px 18px #18362c12}
+.civic-workspace .conversation-compose{position:static;z-index:auto;flex-shrink:0;min-width:0;background:var(--service-surface);border:1px solid var(--service-line);box-shadow:0 4px 18px #18362c12}
 .civic-workspace .conversation-compose label{margin:0}
 .civic-workspace .conversation-compose textarea{min-height:64px!important;max-height:160px}
 .civic-workspace .voice-control p{font-size:.8rem;margin:4px 0}
@@ -75,7 +75,6 @@ html:not([data-service-theme=dark]){
  .m45-case-split.has-selection .desk-row{padding:12px;display:grid;grid-template-columns:1fr}
 }
 @media(max-width:1000px){
- .civic-workspace .conversation-compose{bottom:82px}
  .service-toast-stack{bottom:94px}
  .civic-workspace .service-workspace{padding-bottom:110px}
 }
@@ -88,7 +87,6 @@ html:not([data-service-theme=dark]){
  .civic-service .public-header>.actions{gap:8px;flex-wrap:wrap}
  .civic-service .public-header>.actions a{font-size:.8rem}
  .civic-workspace .service-task-heading{padding:6px 10px!important}
- .civic-workspace .conversation-compose{position:static}
  .civic-workspace .conversation-messages{max-height:26dvh}
  .civic-workspace .conversation-compose :is(input,textarea){scroll-margin-bottom:180px;font-size:1rem}
  .civic-workspace .district-board .m45-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
