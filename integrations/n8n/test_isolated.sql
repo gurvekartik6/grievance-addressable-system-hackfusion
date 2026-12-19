@@ -28,7 +28,7 @@ BEGIN
   END IF;
   SELECT * INTO r FROM jansahayak_n8n.record_event(d,e,'execution.officer_reassigned');
   IF r.accepted IS NOT FALSE OR r.http_status <> 409 THEN RAISE EXCEPTION 'Conflicting dispatch'; END IF;
-  SELECT * INTO r FROM jansahayak_n8n.record_event(d,e,'execution.sla_alert');
+  SELECT * INTO r FROM jansahayak_n8n.record_event(d,e,'execution.invalid');
   IF r.http_status <> 400 THEN RAISE EXCEPTION 'Undocumented event'; END IF;
   SELECT * INTO c FROM jansahayak_n8n.claim_callback();
   IF c.dispatch_id IS DISTINCT FROM d OR c.lease_id IS NULL THEN RAISE EXCEPTION 'Claim not returned'; END IF;

@@ -34,7 +34,7 @@ async def seed(db,output, *, source_dir=None):
                 await db.execute(text('SELECT pg_advisory_xact_lock(9050610)'))
                 departments={d.source_department_id:d for d in (await db.scalars(select(Department).where(Department.source_department_id.in_(codes)))).all()}
                 if set(departments)!=set(codes) or any(not d.is_active or d.is_real_contact for d in departments.values()): raise ValueError('All imported synthetic departments must be active')
-                roles={k:await ensure_demo_role(db,k) for k in ('admin','officer','department','field','supervisor')}
+                roles={k:await ensure_demo_role(db,k) for k in ('admin','fixture_reviewer','department','field','supervisor')}
                 citizen=await db.scalar(select(Role).where(Role.code=='self_registered_citizen'))
                 if not citizen:
                     citizen=Role(code='self_registered_citizen',name='Citizen');db.add(citizen);await db.flush()
@@ -66,7 +66,7 @@ async def seed(db,output, *, source_dir=None):
                     pwd=staff_password if portal!='citizen' and staff_password else secrets.token_urlsafe(24)
                     user=User(email=email,display_name=name,preferred_language='en');db.add(user);await db.flush()
                     dep=departments[code].id if code else None
-                    db.add_all([ExternalIdentity(user_id=user.id,provider=PROVIDER,subject=str(user.id)),UserRole(user_id=user.id,role_id=roles[kind if kind in ('field','supervisor') else 'field' if kind=='officer' else portal].id,scope_department_id=dep)])
+                    db.add_all([ExternalIdentity(user_id=user.id,provider=PROVIDER,subject=str(user.id)),UserRole(user_id=user.id,role_id=roles[kind if kind in ('field','supervisor') else 'field' if kind=='officer' else 'fixture_reviewer' if kind=='reviewer' else portal].id,scope_department_id=dep)])
                     if dep:
                         db.add(DepartmentMembership(user_id=user.id,department_id=dep,membership_role=kind,is_primary=True))
                         if kind=='officer': db.add(OfficerProfile(user_id=user.id,designation='Demo field officer',max_active_workload=20))

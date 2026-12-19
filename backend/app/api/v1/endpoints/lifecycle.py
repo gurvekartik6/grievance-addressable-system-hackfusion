@@ -120,3 +120,27 @@ async def resolution_photo(gid:UUID,photo_id:UUID,response:Response,actor=Depend
             raise HTTPException(404,'Photo unavailable')
         response.headers['Cache-Control']='no-store, private'
         return {'image_base64':encoded,'verification':'officer_reported_unverified'}
+
+
+@router.post('/officer/grievances/{gid}/submit-resolution')
+async def submit_resolution(gid:UUID,data:ResolutionProposal,actor=Depends(principal),db=Depends(get_db_session)):
+    """Finish started primary work and submit evidence together, or do neither."""
+    from backend.app.api.v1.endpoints.execution import Update
+    from backend.app.models.registry import WorkOrder
+    from backend.app.services import execution
+    async with db.begin():
+        g,c,d=await context(db,gid)
+        if g.version!=data.version or g.status!='in_progress':
+            execution.deny('Version conflict')
+        a=await execution.acknowledged_assignment(db,gid,d)
+        if a.assignee_user_id!=actor.user_id:
+            raise HTTPException(403,'Assigned officer required')
+        orders=(await db.scalars(select(WorkOrder).where(WorkOrder.grievance_id==gid,
+            WorkOrder.department_id==d,execution.cycle_order_filter(a),WorkOrder.status=='in_progress'))).all()
+        for order in orders:
+            if not any(i.order_id==order.id for i in data.evidence_items):
+                raise HTTPException(422,'Resolution evidence required')
+            await execution.update_order(db,gid,order.id,Update(version=order.version,status='completed'),
+                                         actor,transaction=False)
+            await db.flush()
+        return await operate(db,gid,data.model_copy(update={'version':g.version}),actor,'propose',transaction=False)

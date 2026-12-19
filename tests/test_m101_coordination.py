@@ -65,7 +65,7 @@ async def test_designation_checks_grants(setup,eligible):
     db,g,c,d,s,actor=setup
     uid=uuid4()
     a=NS(id=uuid4(),assignee_user_id=None,version=1)
-    db.scalar.side_effect=[a,NS(id=uid,is_active=True,is_service_account=False),NS(is_available=True,max_active_workload=5),0]
+    db.scalar.side_effect=[a,NS(id=uid,is_active=True,is_service_account=False,email="user@staff.local.org"),uid,NS(is_available=True,max_active_workload=5),0]
     db.execute=AsyncMock(return_value=NS(all=lambda:[('execution:write',d if eligible else s)]))
     data=NS(version=3,assignee_user_id=uid,reason='Synthetic assignment')
     if eligible:
@@ -110,7 +110,7 @@ async def test_designation_enforces_capacity(setup,available,capacity,workload):
     db,g,c,d,s,actor=setup
     uid=uuid4()
     assignment=NS(id=uuid4(),assignee_user_id=None,version=1)
-    db.scalar.side_effect=[assignment,NS(id=uid,is_active=True,is_service_account=False),NS(is_available=available,max_active_workload=capacity),workload]
+    db.scalar.side_effect=[assignment,NS(id=uid,is_active=True,is_service_account=False,email="user@staff.local.org"),uid,NS(is_available=available,max_active_workload=capacity),workload]
     db.execute=AsyncMock(return_value=NS(all=lambda:[('execution:write',d)]))
     with pytest.raises(HTTPException) as err:
         await ex.designate(db,g.id,NS(version=3,assignee_user_id=uid,reason='Synthetic assignment'),actor)

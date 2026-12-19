@@ -19,7 +19,7 @@ def setup(monkeypatch):
     db.scalar=AsyncMock(return_value=None)
     order=NS(id=uuid4(),status='completed',department_id=uuid4())
     db.scalars=AsyncMock(return_value=NS(all=lambda:[order]))
-    monkeypatch.setattr(service,'acknowledged_assignment',AsyncMock(return_value=NS(assigned_at=None)))
+    monkeypatch.setattr(service,'acknowledged_assignment',AsyncMock(return_value=NS(assigned_at=None,assignee_user_id=actor.user_id)))
     monkeypatch.setattr(service,'cycle_order_filter',lambda a: True)
     monkeypatch.setattr(service,'unfinished_support',lambda routes,orders:False)
     monkeypatch.setattr(service,"context",AsyncMock(return_value=(g,c,uuid4())))

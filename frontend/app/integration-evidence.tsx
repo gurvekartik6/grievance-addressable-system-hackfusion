@@ -22,7 +22,8 @@ export default function IntegrationEvidence({token,lang,logout}:{token:string;la
  async function load(){
   if(pending.current)return;
   const n=++generation.current;pending.current=true;B(true);E('');
-  try{const next=await request<Evidence>(token,'/admin/integrations');if(n===generation.current)V(next)}
+  try{const next=await request<Evidence>(token,'/admin/integrations');if(!Array.isArray(next?.channels)||next.channels.some(row=>!row?.channel||!row.counts))throw new Error('Invalid service response. Try again later.');
+   if(n===generation.current)V(next)}
   catch(e){if(n===generation.current){V(null);if(e instanceof ApiError&&e.status===401)logout();E(errorMessage(e))}}
   finally{if(n===generation.current){pending.current=false;B(false)}}
  }

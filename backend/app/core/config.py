@@ -70,6 +70,7 @@ class Settings(BaseSettings):
     sms_service_number: str = ""
     twilio_auth_token: str = Field(default="",repr=False)
     twilio_webhook_url: str = ""
+    n8n_lifecycle_events: bool = False
     n8n_webhook_url: str = ""
     n8n_webhook_token: str = Field(default="",repr=False)
     n8n_callback_secret: str = Field(default="",repr=False)

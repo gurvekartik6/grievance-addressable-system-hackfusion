@@ -1,5 +1,6 @@
 """Bounded local assistance; recommendations never authorize execution."""
 import unicodedata
+import re
 TERMS={
 'C001':('pothole','damaged road','road damage','खड्ड','गड्ढ','रस्ता खराब','सड़क खराब'),
 'C002':('footpath','sidewalk','पदपथ','फुटपाथ'),
@@ -115,6 +116,11 @@ def rank_imported_categories(description,categories):
     matches=[]
     for code,category in categories.items():
         score=sum(len(term) for term in imported_terms(category) if term and term in value)
+        # A reported leak can be separated from the asset by a long location phrase.
+        # Match the imported service label, never a deployment-specific department ID.
+        if ('pipeline leakage' in imported_terms(category) and
+            re.search(r'\b(?:pipe(?:line)?s?)\b[^.!?]{0,120}\bleak(?:ing|s|age|ed)?\b|\bleak(?:ing|s|age|ed)?\b[^.!?]{0,60}\bpipes?(?:line)?\b',value)):
+            score+=30
         if score:
             matches.append((bool(category.sensitive or category.identity_hiding),score,code))
     return [code for _,__,code in sorted(matches,key=lambda x:(-int(x[0]),-x[1],x[2]))[:3]]

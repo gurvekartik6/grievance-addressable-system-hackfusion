@@ -2,12 +2,12 @@
 from datetime import datetime, timezone
 from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import select, or_, and_, func
+from sqlalchemy import select, or_, and_
 from backend.app.core.auth import principal
 from backend.app.infrastructure.database.session import get_db_session
-from backend.app.models.registry import Grievance, GrievanceCategory, Department, User, UserRole, RolePermission, Permission, Assignment, WorkOrder, WorkOrderDependency
+from backend.app.models.registry import Grievance, GrievanceCategory, Department, User, Assignment, WorkOrder, WorkOrderDependency
 from backend.app.services.field_access import field_only, assigned_cases, require_assigned, require_supervisor
-from backend.app.services.worker_isolation import case_filter, staff_filter
+from backend.app.services.worker_isolation import case_filter
 from backend.app.services.governance import context
 from backend.app.services.execution import authorize
 from backend.app.api.v1.endpoints.workspaces.common import capabilities, department_scope
@@ -20,16 +20,8 @@ async def assignee_options(gid:UUID,actor=Depends(principal),db=Depends(get_db_s
     async with db.begin():
         g,c,d=await context(db,gid)
         authorize(actor,d,g,c)
-        eligible=select(UserRole.user_id).join(RolePermission,RolePermission.role_id==UserRole.role_id).join(Permission,Permission.id==RolePermission.permission_id).where(Permission.code=='execution:write',or_(UserRole.scope_department_id.is_(None),UserRole.scope_department_id==d))
-        q=select(User).where(staff_filter(User.id),User.id.in_(eligible),User.is_active.is_(True),User.is_service_account.is_(False))
-        if g.is_sensitive or g.identity_hidden or c.sensitive or c.identity_hiding:
-            sensitive=select(UserRole.user_id).join(RolePermission,RolePermission.role_id==UserRole.role_id).join(Permission,Permission.id==RolePermission.permission_id).where(Permission.code=='review:sensitive',or_(UserRole.scope_department_id.is_(None),UserRole.scope_department_id==d))
-            q=q.where(User.id.in_(sensitive))
-        from backend.app.models.registry import OfficerProfile
-        workload=select(Assignment.assignee_user_id.label('uid'),func.count().label('n')).where(Assignment.status=='assigned').group_by(Assignment.assignee_user_id).subquery()
-        ranked=(await db.execute(q.add_columns(OfficerProfile.max_active_workload,func.coalesce(workload.c.n,0)).join(OfficerProfile,OfficerProfile.user_id==User.id).outerjoin(workload,workload.c.uid==User.id).where(OfficerProfile.is_available.is_(True),func.coalesce(workload.c.n,0)<OfficerProfile.max_active_workload).order_by(func.coalesce(workload.c.n,0),User.display_name,User.id).limit(100))).all()
-        return [{'id':str(u.id),'name':u.display_name,'active_workload':int(n),'capacity':capacity} for u,capacity,n in ranked]
-
+        from backend.app.services.staff_roles import roster
+        return await roster(db,d,bool(g.is_sensitive or g.identity_hidden or c.sensitive or c.identity_hiding))
 @router.get('/workspace/grievances/{gid}/department-detail')
 async def department_detail(gid:UUID,actor=Depends(principal),db=Depends(get_db_session)):
     async with db.begin():
@@ -48,8 +40,11 @@ async def department_detail(gid:UUID,actor=Depends(principal),db=Depends(get_db_
         summaries=[]
         for o,name in (await db.execute(select(WorkOrder,Department.name).join(Department,Department.id==WorkOrder.department_id).where(WorkOrder.grievance_id==gid).order_by(WorkOrder.created_at,WorkOrder.id).limit(100))).all():
             permitted=actor.allows('execution:write',o.department_id) and (not (g.is_sensitive or g.identity_hidden or c.sensitive or c.identity_hiding) or actor.allows('review:sensitive',o.department_id))
-            summaries.append({'id':str(o.id),'title':o.title if permitted else name+' — supporting work order','status':o.status,'department_id':str(o.department_id),'current_cycle':o.id in current_ids})
-        return {'support_blocked':bool(support_blockers),'order_summaries':summaries,'reference':g.public_reference,'description':g.description,'category':c.name,'locality':g.locality_code,'status':g.status,'version':g.version,'due_at':g.due_at,'primary_department_id':str(d),'assignment':{'designated':bool(assignment.assignee_user_id),'acknowledged':bool(assignment.accepted_at),'assigned_to_me':assignment.assignee_user_id==actor.user_id} if assignment else None,'work_order_total':total,'work_order_completed':completed}
+            summaries.append({'id':str(o.id),'title':o.title if permitted else name+' — supporting work order','status':o.status,'department_id':str(o.department_id),'current_cycle':o.id in current_ids,'version':o.version})
+        assignee=await db.get(User,assignment.assignee_user_id) if assignment and assignment.assignee_user_id and not field_only(actor) else None
+        return {'protected':bool(g.is_sensitive or g.identity_hidden or c.sensitive or c.identity_hiding),
+                'assignee_email':assignee.email if assignee else None,'assignee_name':assignee.display_name if assignee else None,
+                'support_blocked':bool(support_blockers),'order_summaries':summaries,'reference':g.public_reference,'description':g.description,'category':c.name,'locality':g.locality_code,'status':g.status,'version':g.version,'due_at':g.due_at,'primary_department_id':str(d),'assignment':{'designated':bool(assignment.assignee_user_id),'acknowledged':bool(assignment.accepted_at),'assigned_to_me':assignment.assignee_user_id==actor.user_id} if assignment else None,'work_order_total':total,'work_order_completed':completed}
 
 
 @router.get('/workspace/support-directory')

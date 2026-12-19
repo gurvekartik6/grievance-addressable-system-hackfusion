@@ -16,7 +16,7 @@ router = APIRouter()
 
 @router.get('/officer/work-orders')
 async def queue(offset: int=Query(0,ge=0), limit: int=Query(50,ge=1,le=100), actor=Depends(principal), db=Depends(get_db_session), case_id:str|None=None):
-    if not actor.user_id or not capabilities(actor)['department']:
+    if not actor.user_id or not any(k=='execution:write' for k,_ in actor.grants):
         raise HTTPException(403,'Forbidden')
     q = select(WorkOrder, Grievance.version, GrievanceCategory.responsible_department_id, Grievance.is_sensitive, Grievance.identity_hidden, GrievanceCategory.sensitive, GrievanceCategory.identity_hiding).join(Grievance, WorkOrder.grievance_id == Grievance.id).join(GrievanceCategory, Grievance.category_id == GrievanceCategory.id).where(case_filter(),scope_filter(actor,'execution:write'), or_(and_(Grievance.is_sensitive.is_(False), Grievance.identity_hidden.is_(False), GrievanceCategory.sensitive.is_(False), GrievanceCategory.identity_hiding.is_(False)), scope_filter(actor,'review:sensitive'))).order_by(WorkOrder.created_at.desc(),WorkOrder.id).offset(offset).limit(limit)
     if field_only(actor): q=q.where(WorkOrder.grievance_id.in_(assigned_cases(actor)))
@@ -35,23 +35,33 @@ async def queue(offset: int=Query(0,ge=0), limit: int=Query(50,ge=1,le=100), act
         grouped.setdefault(oid,[]).append({'id':str(pid),'status':status,'due_at':due})
         if status!='completed':blocked.add(oid)
     return [{'id':str(o.id),'grievance_id':str(o.grievance_id),'department_id':str(o.department_id),'title':o.title,'status':o.status,'due_at':o.due_at,'version':o.version,'grievance_version':v,'primary_access':actor.allows('execution:write',primary) and (not any(protection) or actor.allows('review:sensitive',primary)),'blocked':o.id in blocked,'prerequisites':grouped.get(o.id,[])} for o,v,primary,*protection in rows]
- 
+
 @router.get('/workspace/grievances')
-async def staff_grievances(mode: str=Query(...,pattern='^(officer|department)$'),offset:int=Query(0,ge=0),limit:int=Query(50,ge=1,le=100),search:str|None=Query(None,max_length=100),state:str|None=Query(None,max_length=50),actor=Depends(principal),db=Depends(get_db_session)):
-    capability='review:decide' if mode=='officer' else 'execution:write'
-    if not actor.user_id or not any(code==capability for code,_ in actor.grants):
+async def staff_grievances(mode: str=Query(...,pattern='^(officer|department|disputes)$'),offset:int=Query(0,ge=0),limit:int=Query(50,ge=1,le=100),search:str|None=Query(None,max_length=100),state:str|None=Query(None,max_length=50),actor=Depends(principal),db=Depends(get_db_session)):
+    capability='review:decide' if mode=='disputes' else 'execution:write'
+    if not actor.user_id or (mode=='disputes' and not actor.allows('intelligence:admin')) or (mode!='disputes' and not capabilities(actor)[mode]):
         raise HTTPException(403,'Forbidden')
     dept=GrievanceCategory.responsible_department_id
-    states=('submitted','enrichment_pending','enrichment_delayed','triage','reopened','human_review','resolution_proposed','disputed') if mode=='officer' else ('assignment_pending','assigned','in_progress','awaiting_dependency')
-    q=select(Grievance,Department.name,Department.id).join(GrievanceCategory,Grievance.category_id==GrievanceCategory.id).join(Department,dept==Department.id).where(case_filter(),Grievance.status.in_(states),department_scope(actor,capability,dept),or_(and_(Grievance.is_sensitive.is_(False),Grievance.identity_hidden.is_(False),GrievanceCategory.sensitive.is_(False),GrievanceCategory.identity_hiding.is_(False)),department_scope(actor,'review:sensitive',dept))) 
-    if mode=='department' and field_only(actor): q=q.where(Grievance.id.in_(assigned_cases(actor)))
+    states=('assigned','in_progress','awaiting_dependency','resolution_proposed')
+    if mode=='department':
+        states+=('submitted','enrichment_pending','enrichment_delayed','triage','reopened','human_review','assignment_pending','awaiting_clarification','disputed')
+    if mode=='disputes':
+        states=('reopened','disputed')
+    from backend.app.models.registry import Assignment, CitizenDispute
+    dispute=select(CitizenDispute.id).where(CitizenDispute.grievance_id==Grievance.id,CitizenDispute.status=='submitted').exists()
+    assigned=select(Assignment.id).where(Assignment.grievance_id==Grievance.id,Assignment.status=='assigned',Assignment.assignee_user_id.is_not(None)).exists()
+    q=select(Grievance,Department.name,Department.id,GrievanceCategory.name,dispute,assigned).join(GrievanceCategory,Grievance.category_id==GrievanceCategory.id).join(Department,dept==Department.id).where(case_filter(),Grievance.status.in_(states),department_scope(actor,capability,dept),or_(and_(Grievance.is_sensitive.is_(False),Grievance.identity_hidden.is_(False),GrievanceCategory.sensitive.is_(False),GrievanceCategory.identity_hiding.is_(False)),department_scope(actor,'review:sensitive',dept)))
+    if mode=='disputes': q=q.where(dispute)
+    if field_only(actor): q=q.where(Grievance.id.in_(assigned_cases(actor)))
     if isinstance(search,str) and search.strip():
         term=search.strip()
-        q=q.where(or_(Grievance.public_reference.icontains(term,autoescape=True),Department.name.icontains(term,autoescape=True)))
+        q=q.where(or_(Grievance.public_reference.icontains(term,autoescape=True),Department.name.icontains(term,autoescape=True),GrievanceCategory.name.icontains(term,autoescape=True),Grievance.locality_code.icontains(term,autoescape=True)))
     if isinstance(state,str) and state:
-        q=q.where(Grievance.status==state)
-    q=q.order_by(Grievance.created_at.desc(),Grievance.id).offset(offset).limit(limit)
-    return [{'id':str(g.id),'reference':g.public_reference,'status':g.status,'version':g.version,'department_id':str(did),'department_name':name} for g,name,did in (await db.execute(q)).all()]
+        if state=='unassigned':
+            q=q.where(~assigned,Grievance.status.in_(['triage','reopened','human_review','assignment_pending','assigned','in_progress']),~dispute)
+        else: q=q.where(Grievance.status==state)
+    q=q.order_by(Grievance.due_at.asc().nulls_last(),Grievance.created_at,Grievance.id).offset(offset).limit(limit)
+    return [{'id':str(g.id),'reference':g.public_reference,'status':g.status,'version':g.version,'department_id':str(did),'department_name':name,'category':category,'locality':g.locality_code,'due_at':g.due_at,'dispute':pending,'designated':designated} for g,name,did,category,pending,designated in (await db.execute(q)).all()]
 
 @router.get('/workspace/department-options')
 async def department_options(actor=Depends(principal),db=Depends(get_db_session)):
@@ -66,7 +76,7 @@ async def incident_relationships(gid:UUID,response:Response,mode:str=Query(...,p
     No identities, complaint text, coordinates or hidden member totals are returned."""
     from backend.app.models.registry import GrievanceRelation
     response.headers['Cache-Control']='no-store'
-    cap='review:decide' if mode=='officer' else 'execution:write'
+    cap='review:decide' if mode=='officer' and not field_only(actor) else 'execution:write'
     if not actor.user_id or not any(code==cap for code,_ in actor.grants):
         raise HTTPException(404,'Case unavailable')
     dept=GrievanceCategory.responsible_department_id
@@ -97,7 +107,7 @@ async def incident_relationships(gid:UUID,response:Response,mode:str=Query(...,p
     if not isinstance(prediction,dict):prediction=None
     # Department-wide capacity is restricted to supervisors and reviewers.
     if prediction and field_only(actor):prediction={k:v for k,v in prediction.items() if k not in ('department_active_assignments','available_capacity')}
-    return {'selected_reference':g.public_reference,'protected':False,'coordination':coordination,'prediction':prediction,'members':[{'reference':x.public_reference,'status':x.status,'submitted_at':x.submitted_at,'due_at':x.due_at} for x in rows],'relationships':[{'id':str(x.id),'can_decide':mode=='officer' and not field_only(actor) and actor.allows('review:decide',dept_id),'source_reference':refs[x.source_grievance_id],'target_reference':refs[x.target_grievance_id],'confirmation_status':x.confirmation_status,'confidence':float(x.confidence) if x.confidence is not None else None} for x in links if x.source_grievance_id in refs and x.target_grievance_id in refs],'limit':50}
+    return {'selected_reference':g.public_reference,'protected':False,'coordination':coordination,'prediction':prediction,'members':[{'reference':x.public_reference,'status':x.status,'submitted_at':x.submitted_at,'due_at':x.due_at} for x in rows],'relationships':[{'id':str(x.id),'can_decide':mode=='department' and not field_only(actor) and actor.allows('review:decide',dept_id),'source_reference':refs[x.source_grievance_id],'target_reference':refs[x.target_grievance_id],'confirmation_status':x.confirmation_status,'confidence':float(x.confidence) if x.confidence is not None else None} for x in links if x.source_grievance_id in refs and x.target_grievance_id in refs],'limit':50}
 
 
 class IncidentDecision(BaseModel):

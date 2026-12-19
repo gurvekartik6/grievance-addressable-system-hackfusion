@@ -13,7 +13,7 @@ export async function beginLogin(portal:Portal='citizen',signup=false,renewal=fa
  const redirect=location.origin+'/';
  trustedEndpoint(endpoint!);trustedEndpoint(issuer!);
  sessionStorage.setItem(storage,JSON.stringify({verifier,state,redirect,portal,created:Date.now()}));
- url.search=new URLSearchParams({client_id:client!,audience:audience!,response_type:'code',prompt:renewal?'none':'login',scope:process.env.NEXT_PUBLIC_OIDC_SCOPE||'openid',redirect_uri:redirect,state,code_challenge:await challenge(verifier),code_challenge_method:'S256'}).toString();
+ url.search=new URLSearchParams({client_id:client!,audience:audience!,response_type:'code',prompt:renewal?'none':'login',scope:Array.from(new Set([...(process.env.NEXT_PUBLIC_OIDC_SCOPE||'').split(/\s+/).filter(Boolean),'openid','email'])).join(' '),redirect_uri:redirect,state,code_challenge:await challenge(verifier),code_challenge_method:'S256'}).toString();
  if(signup)url.searchParams.set('screen_hint','signup');
  location.assign(url.toString());
 }

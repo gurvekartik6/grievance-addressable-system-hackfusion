@@ -17,10 +17,8 @@ async def access(actor=Depends(principal)):
 @router.get('/workspace/role-context')
 async def role_context(actor=Depends(principal)):
     # Only return the caller's own role category, not grants, identities or other accounts.
-    role = None
-    if capabilities(actor)['department']:
-        role = 'field' if field_only(actor) else 'supervisor' if any(code=='department:supervise' for code,_ in actor.grants) else 'department'
-    return {'department_role': role}
+    role='officer' if field_only(actor) else 'department' if capabilities(actor)['department'] else None
+    return {'department_role': role,'workflow_version':43}
 
 PUBLIC_STATES = {'submitted','enrichment_pending','enrichment_delayed','triage','awaiting_clarification','human_review','assignment_pending','assigned','in_progress','awaiting_dependency','resolution_proposed','resolved','disputed','reopened','closed'}
 

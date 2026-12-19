@@ -6,7 +6,7 @@ from backend.app.models.registry import (User,UserRole,RolePermission,Permission
 from backend.app.services.worker_isolation import case_filter,staff_filter
 
 async def workload(db,department):
-    grants=select(UserRole.user_id).join(RolePermission,RolePermission.role_id==UserRole.role_id).join(Permission,Permission.id==RolePermission.permission_id).where(Permission.code=='execution:write',UserRole.scope_department_id==department)
+    grants=select(UserRole.user_id).join(RolePermission,RolePermission.role_id==UserRole.role_id).join(Permission,Permission.id==RolePermission.permission_id).where(Permission.code=='field:assigned_only',UserRole.scope_department_id==department)
     members=select(DepartmentMembership.user_id).where(DepartmentMembership.department_id==department,DepartmentMembership.membership_role=='officer')
     capacity=await db.scalar(select(func.coalesce(func.sum(OfficerProfile.max_active_workload),0)).join(User,User.id==OfficerProfile.user_id).where(
         User.id.in_(members),User.id.in_(grants),staff_filter(User.id),User.is_active.is_(True),User.is_service_account.is_(False),OfficerProfile.is_available.is_(True)))

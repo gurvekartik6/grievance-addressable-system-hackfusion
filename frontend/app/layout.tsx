@@ -5,6 +5,7 @@ import '../styles/service-design.css';
 import '../styles/experience.css';
 import '../styles/control-density.css';
 import '../styles/workspace-final.css';
+import '../styles/staff-desk.css';
 import {SessionProvider} from './session';
 import {ToastProvider} from './toast';
 import {PwaProvider} from './pwa-provider';

@@ -31,7 +31,7 @@ def test_staff_invitation_transaction():
                         bootstrap=Role(code='self_registered_citizen',name='Citizen')
                         db.add(bootstrap)
                         await db.flush()
-                    role=Role(code='demo_officer',name='Demo officer')
+                    role=Role(code='enrollment_fixture',name='Test fixture')
                     db.add(role)
                     await db.flush()
                     for name in GRANTS['officer']:
@@ -46,8 +46,8 @@ def test_staff_invitation_transaction():
                     await db.flush()
                     db.add_all([UserRole(user_id=u,role_id=bootstrap.id) for u in (user,other,existing)])
                     db.add(Citizen(user_id=existing))
-                    db.add(IdempotencyRecord(scope='staff_enrollment',idempotency_key=digest,request_hash=digest,status='pending',response_snapshot={'portal':'officer','department_id':str(department)},expires_at=datetime.now(timezone.utc)+timedelta(hours=1)))
-                def actor(u): return Principal(frozenset({('citizen:self',None)}),u)
+                    db.add(IdempotencyRecord(scope='staff_enrollment',idempotency_key=digest,request_hash=digest,status='pending',response_snapshot={'model':43,'portal':'officer','department_id':str(department)},expires_at=datetime.now(timezone.utc)+timedelta(hours=1)))
+                def actor(u): return Principal(frozenset({('citizen:self',None)}),u,f'{u.hex}@staff.local.org')
                 with pytest.raises(HTTPException) as denied:
                     await issue_invitation(InvitationRequest(portal='department'),Response(),actor(user),db)
                 assert denied.value.status_code==403
@@ -75,7 +75,7 @@ def test_staff_invitation_transaction():
                 assert err.value.status_code==403
                 async with db.begin():
                     roles=(await db.scalars(select(Role.code).join(UserRole,UserRole.role_id==Role.id).where(UserRole.user_id==user))).all()
-                    assert roles==['demo_officer']
+                    assert roles==['staff_officer']
                     assert await db.scalar(select(AuditLog.id).where(AuditLog.subject_id==user,AuditLog.action=='identity.staff_enrolled'))
                     assert capabilities(Principal(frozenset((name,department) for name in GRANTS['officer']),user))=={'citizen':False,'officer':True,'department':False,'admin':False}
         finally:

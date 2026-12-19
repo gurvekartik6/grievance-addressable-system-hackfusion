@@ -9,7 +9,7 @@ from sqlalchemy import select
 from backend.app.core.config import settings
 from backend.app.models.registry import Notification,OutboxEvent,AIActionLog
 from backend.app.services.provider_callbacks import json_object
-from backend.app.services.live_communication import EVENT,ASSIGNMENTS
+from backend.app.services.live_communication import EVENT,WORKFLOW_EVENTS
 
 TERMINAL={'workflow_completed','workflow_failed'}
 
@@ -34,7 +34,7 @@ async def observe(db,dispatch_id,source_id,status):
         OutboxEvent.aggregate_id==dispatch_id,OutboxEvent.event_type==EVENT).limit(1).with_for_update())
     if not e:return
     n=await db.scalar(select(Notification).where(Notification.id==dispatch_id).with_for_update())
-    if not n or n.channel!='n8n' or n.template_key not in ASSIGNMENTS or n.recipient_user_id or n.citizen_id:return
+    if not n or n.channel!='n8n' or n.template_key not in WORKFLOW_EVENTS or n.recipient_user_id or n.citizen_id:return
     p=n.payload or {}
     if p.get('simulated') is not False or p.get('event_id')!=str(source_id):return
     source=await db.get(OutboxEvent,source_id)

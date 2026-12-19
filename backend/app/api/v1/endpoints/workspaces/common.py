@@ -3,8 +3,8 @@ from backend.app.models.registry import WorkOrder
 
 def capabilities(actor):
     codes = {code for code, scope in actor.grants}
-    return {'citizen': actor.allows('citizen:self'), 'officer': 'review:decide' in codes,
-            'department': 'execution:write' in codes, 'admin': actor.allows('intelligence:admin')}
+    return {'citizen': actor.allows('citizen:self'), 'officer': 'field:assigned_only' in codes,
+            'department': 'execution:write' in codes and 'field:assigned_only' not in codes, 'admin': actor.allows('intelligence:admin')}
 
 def scope_filter(actor, capability):
     if actor.allows(capability):

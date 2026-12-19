@@ -16,8 +16,11 @@ from backend.app.core.config import settings
 from backend.app.models.registry import Grievance,GrievanceCategory,Notification,OutboxEvent,User,Citizen,AIActionLog,Assignment,UserRole,RolePermission,Permission
 
 EVENT='communication.live'
-EVENTS=frozenset({'grievance.submitted','execution.officer_designated','execution.officer_reassigned','execution.sla_alert','lifecycle.resolved','lifecycle.reopened','lifecycle.clarification_requested','lifecycle.closed'})
+EVENTS=frozenset({'lifecycle.resolution_proposed','execution.assignment_acknowledged','execution.assignment_unavailable','grievance.submitted','execution.officer_designated','execution.officer_reassigned','execution.sla_alert','lifecycle.resolved','lifecycle.reopened','lifecycle.clarification_requested','lifecycle.closed'})
 ASSIGNMENTS=frozenset({'execution.officer_designated','execution.officer_reassigned'})
+
+WORKFLOW_EVENTS=ASSIGNMENTS | {'execution.assignment_acknowledged','execution.assignment_unavailable',
+    'execution.sla_alert','lifecycle.resolution_proposed','lifecycle.resolved'}
 
 def eligible(g,c):
     from backend.app.agents.assistance import protected_description
@@ -76,7 +79,7 @@ async def enqueue_live(db,event,g,c,*,citizen_id=None,user_id=None):
             await enqueue(db,event,g,channel,citizen_id=citizen_id,user_id=user_id)
 
 async def enqueue_n8n(db,event,g,c):
-    if settings.live_channels and eligible(g,c) and event.event_type in ASSIGNMENTS and n8n_ready():
+    if settings.live_channels and eligible(g,c) and event.event_type in (WORKFLOW_EVENTS if settings.n8n_lifecycle_events else ASSIGNMENTS) and n8n_ready():
         # Single dispatch per assignment event, not one per staff recipient.
         await enqueue(db,event,g,'n8n')
 
@@ -136,10 +139,12 @@ async def staff_delivery_allowed(db, uid, g, c, event_type):
         return False
     if event_type in ASSIGNMENTS:
         capabilities=('execution:write',)
-    elif event_type=='execution.sla_alert':
+    elif event_type in ('execution.sla_alert','execution.assignment_unavailable'):
         capabilities=('review:decide','execution:write','intelligence:admin')
     elif event_type=='lifecycle.reopened':
-        capabilities=('review:decide',)
+        capabilities=('intelligence:admin',)
+    elif event_type in ('grievance.submitted','lifecycle.resolution_proposed','execution.assignment_acknowledged'):
+        capabilities=('department:manage',)
     else:
         return False
     from backend.app.core.auth import Principal
@@ -147,10 +152,16 @@ async def staff_delivery_allowed(db, uid, g, c, event_type):
         .select_from(UserRole).join(RolePermission,RolePermission.role_id==UserRole.role_id)
         .join(Permission,Permission.id==RolePermission.permission_id)
         .where(UserRole.user_id==uid))).all()
+    if not settings.isolated_demo_mode:
+        from backend.app.models.registry import Role
+        from backend.app.services.staff_roles import LEGACY
+        if await db.scalar(select(UserRole.id).join(Role,Role.id==UserRole.role_id).where(
+                UserRole.user_id==uid,Role.code.in_(LEGACY)).limit(1)):
+            return False
     actor=Principal(frozenset(tuple(row) for row in rows),uid)
     if not any(actor.allows(cap,c.responsible_department_id) for cap in capabilities):
         return False
-    if any(code=='field:assigned_only' for code,_ in rows):
+    if event_type in ASSIGNMENTS or any(code=='field:assigned_only' for code,_ in rows):
         return bool(await db.scalar(select(Assignment.id).where(
             Assignment.grievance_id==g.id,Assignment.department_id==c.responsible_department_id,
             Assignment.assignee_user_id==uid,Assignment.status=='assigned').limit(1)))
@@ -205,7 +216,7 @@ async def process_live_one(factory):
                     if not await allowed(db,uid,n.channel,claim=True):target=None
                 if n.citizen_id and (not g or g.citizen_id!=n.citizen_id or n.recipient_user_id is not None):target=None
                 if n.recipient_user_id and (not g or not c or not await staff_delivery_allowed(db,uid,g,c,n.template_key)):target=None
-                allowed=eligible(g,c) and n.template_key in EVENTS and payload.get('simulated') is False and ((n.channel=='n8n' and n.template_key in ASSIGNMENTS and n.citizen_id is None and n.recipient_user_id is None and n8n_ready()) or bool(target))
+                allowed=eligible(g,c) and n.template_key in EVENTS and payload.get('simulated') is False and ((n.channel=='n8n' and n.template_key in WORKFLOW_EVENTS and n.citizen_id is None and n.recipient_user_id is None and n8n_ready()) or bool(target))
             if not allowed:
                 n.status='failed';n.last_error='Delivery not authorized or configured';event.status='dead_letter';event.last_error=n.last_error
                 record_dispatch(db,n,'blocked','authorization_or_configuration');return True

@@ -8,7 +8,7 @@ VALIDATE = """const item = $input.first().json;
 const body = item.body;
 const headers = item.headers || {};
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-const eventTypes = new Set(['execution.officer_designated', 'execution.officer_reassigned']);
+const eventTypes = new Set(['execution.officer_designated', 'execution.officer_reassigned','execution.assignment_acknowledged','execution.assignment_unavailable','execution.sla_alert','lifecycle.resolution_proposed','lifecycle.resolved']);
 const valid = body !== null && typeof body === 'object' && !Array.isArray(body)
   && Object.keys(body).sort().join(',') === 'dispatch_id,event_id,event_type'
   && typeof body.dispatch_id === 'string' && uuid.test(body.dispatch_id)

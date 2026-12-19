@@ -1,3 +1,4 @@
+from contextlib import nullcontext
 from datetime import datetime, timezone
 from uuid import uuid4
 from fastapi import HTTPException
@@ -31,8 +32,8 @@ def transition(db,g,target,actor,policy,event):
     db.add_all([GrievanceStatusHistory(grievance_id=g.id,previous_status=previous,new_status=target,changed_by_user_id=actor.user_id),AuditLog(actor_user_id=actor.user_id,actor_type='user',action=event,subject_type='grievance',subject_id=g.id,policy_reference=str(policy.id),correlation_id=correlation,before_snapshot={'status':previous},after_snapshot={'status':target,'version':g.version}),OutboxEvent(aggregate_type='grievance',aggregate_id=g.id,event_type=event,payload={'grievance_id':str(g.id),'version':g.version,'status':target})])
     return correlation
 
-async def open_review(db, grievance_id, version, actor):
-    async with db.begin():
+async def open_review(db, grievance_id, version, actor, *, transaction=True):
+    async with (db.begin() if transaction else nullcontext()):
         g,c,d=await context(db,grievance_id)
         authorize(actor,d,bool(g.is_sensitive or g.identity_hidden or c.sensitive or c.identity_hiding))
         if g.status not in ('triage','reopened') or g.version!=version: raise HTTPException(409,'Case state or version conflict')
@@ -52,11 +53,16 @@ def snapshot_matches(snapshot, policy, department, evaluation):
             and snapshot.get('department_id') == str(department)
             and all(snapshot.get(key) == value for key, value in evaluation.items()))
 
-async def decide(db, review_id, data, actor):
-    async with db.begin():
-        r=await db.scalar(select(HumanReview).where(HumanReview.id==review_id,HumanReview.subject_type=='grievance',HumanReview.review_type=='assignment').with_for_update())
+async def decide(db, review_id, data, actor, *, transaction=True):
+    async with (db.begin() if transaction else nullcontext()):
+        # Consistent lock order for both individual and combined review actions.
+        subject=await db.scalar(select(HumanReview.subject_id).where(HumanReview.id==review_id,
+            HumanReview.subject_type=='grievance',HumanReview.review_type=='assignment'))
+        if subject is None: raise HTTPException(404,'Review unavailable')
+        g,c,d=await context(db,subject)
+        r=await db.scalar(select(HumanReview).where(HumanReview.id==review_id,
+            HumanReview.subject_id==subject).with_for_update())
         if r is None: raise HTTPException(404,'Review unavailable')
-        g,c,d=await context(db,r.subject_id)
         authorize(actor,d,bool(g.is_sensitive or g.identity_hidden or c.sensitive or c.identity_hiding))
         if r.assigned_reviewer_id not in (None,actor.user_id): raise HTTPException(403,'Review assigned to another reviewer')
         if r.status!='pending' or g.status!='human_review' or g.version!=data.expected_grievance_version or r.evidence_snapshot.get('grievance_version')!=g.version: raise HTTPException(409,'Review state or version conflict')

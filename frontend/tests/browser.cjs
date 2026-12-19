@@ -62,7 +62,7 @@ const assert = require('node:assert/strict');
   await page.goto('http://127.0.0.1:3000/how-it-works#portal-guides');
   const guide=page.locator('.user-guide');
   await guide.getByRole('heading',{name:'User guide',exact:true}).waitFor();
-  for(const name of ['Citizen','Grievance officer','Department officer','Administrator']){
+  for(const name of ['Citizen','Officer','Department administrator','Administrator']){
    await guide.getByRole('button',{name,exact:true}).click();
    assert.equal(await guide.locator('.guide-timeline button').count(),5);
    await guide.getByRole('button',{name:'Next step'}).click();
@@ -115,6 +115,8 @@ const assert = require('node:assert/strict');
    if(path.endsWith('/demo-draft/confirm')){assert.equal(route.request().postDataJSON().citizen_confirmed,true);assert.ok(route.request().headers()['idempotency-key']);return route.fulfill({json:{tracking_reference:'TEST-NEW',status:'submitted'}})}
    if(path.endsWith('/citizen/grievances')) return route.fulfill({json:[syntheticCase()]});
    if(path.endsWith('/TEST-1/timeline'))return route.fulfill({json:[{status:'submitted',at:'2026-01-01T00:00:00Z'},{status:'resolved',at:'2026-01-02T00:00:00Z'}]});
+   if(path.endsWith('/workspace/channel-consent'))return route.fulfill({json:{live_enabled:false,channels:[]}});
+   if(path.endsWith('/citizen/external-intake'))return route.fulfill({json:[]});
    if(path.endsWith('/workspace/notifications')&&notificationLoads++===0)return route.fulfill({json:[{id:'demo-notice-1',event:'grievance.submitted',status:'simulated_delivered',channel:'whatsapp',at:'2026-01-01T00:00:00Z',reference:'TEST-1',message:'Synthetic receipt',attempts:1,simulated:true},{id:'demo-notice-2',event:'grievance.submitted',status:'pending',channel:'in_app',at:'2026-01-01T00:00:00Z',reference:'TEST-1'}]});
    if(path.endsWith('/synthetic-case/lifecycle')) return route.fulfill({json:{status:lifecycleStatus,version:lifecycleVersion,resolution:'Synthetic resolution'}});
    if(path.endsWith('/synthetic-case/resolution/dispute')){
@@ -243,7 +245,7 @@ const assert = require('node:assert/strict');
   assert.equal(await page.getByRole('button',{name:'Sign out'}).count(),0);
 
   // Each staff portal uses a separate account and only unlocks after enrollment.
-  for(const [portal,title,heading,menu] of [['officer','Grievance officer','Officer workspace','Reviews'],['department','Department','Department coordination','Execution'],['admin','Administrator','District analytics','Operations']]){
+  for(const [portal,title,heading,menu] of [['officer','Officer','Officer workspace','Queue'],['department','Department administrator','Department coordination','Queue'],['admin','Administrator','District analytics','Operations']]){
    const context=await browser.newContext();
    try{
     const staffPage=await context.newPage();
@@ -252,25 +254,27 @@ const assert = require('node:assert/strict');
     await staffPage.route('https://identity.example.test/oauth/token',route=>route.fulfill({json:{access_token:token,token_type:'Bearer'}}));
     await staffPage.route('https://api.example.test/api/v1/**',async route=>{
      const path=new URL(route.request().url()).pathname;
-     if(path.endsWith('/workspace/access'))return route.fulfill({json:{citizen:!enrolled,officer:enrolled&&(portal==='officer'||portal==='admin'),department:enrolled&&portal==='department',admin:enrolled&&portal==='admin'}});
+     if(path.endsWith('/workspace/access'))return route.fulfill({json:{citizen:!enrolled,officer:enrolled&&portal==='officer',department:enrolled&&portal==='department',admin:enrolled&&portal==='admin'}});
      if(path.endsWith('/workspace/enroll')){
       assert.equal(route.request().postDataJSON().portal,portal);
       assert.equal(route.request().postDataJSON().invitation,'synthetic-invitation-code-123');
       enrolled=true;return route.fulfill({json:{status:'enrolled',portal}});
      }
      if(path.endsWith('/incidents'))return route.fulfill({json:{selected_reference:'TEST-STAFF-001',protected:false,limit:50,members:[{reference:'TEST-STAFF-001',status:'assigned',submitted_at:'2026-01-01T00:00:00Z',due_at:null},{reference:'TEST-RELATED-002',status:'assigned',submitted_at:'2026-01-02T00:00:00Z',due_at:null}],relationships:[{source_reference:'TEST-RELATED-002',target_reference:'TEST-STAFF-001',confidence:0.9,confirmation_status:'suggested'}]}});
-     if(path.endsWith('/workspace/role-context'))return route.fulfill({json:{department_role:portal==='department'?'supervisor':null}});
-     if(path.endsWith('/workspace/grievances'))return route.fulfill({json:[{id:'synthetic-case',reference:'TEST-STAFF-001',status:portal==='department'?'assignment_pending':'triage',version:2,department_id:'synthetic-dept',department_name:'Synthetic department'}]});
+     if(path.endsWith('/workspace/role-context'))return route.fulfill({json:{department_role:portal,workflow_version:43}});
+     if(path.endsWith('/workspace/grievances'))return route.fulfill({json:[{id:'synthetic-case',reference:'TEST-STAFF-001',status:portal==='department'?'triage':'assigned',category:'Road',locality:'Market',designated:portal==='officer',version:2,department_id:'synthetic-dept',department_name:'Synthetic department'}]});
      if(path.endsWith('/action-plan'))return route.fulfill({json:{reference:'TEST-STAFF-001',version:2,status:'assignment_pending',sla:'within_sla',steps:['Confirm approved assignment'],total:0,completed:0,support_blocked:false,proposal:null}});
      if(path.endsWith('/admin/service-health'))return route.fulfill({json:{gemini_configured:true,langfuse_configured:true,worker_status:'recent_activity',worker_last_success:null,worker_last_error:null,oldest_due_event:null}});
-     if(path.endsWith('/department-detail'))return route.fulfill({json:{version:2,primary_department_id:'synthetic-dept',reference:'TEST-STAFF-001',status:'assignment_pending'}});
+     if(path.endsWith('/department-detail'))return route.fulfill({json:{version:2,primary_department_id:'synthetic-dept',reference:'TEST-STAFF-001',category:'Road',description:'Repair the road',order_summaries:[],status:portal==='officer'?'assigned':'triage',assignment:portal==='officer'?{assigned_to_me:true,designated:true,acknowledged:false}:null}});
+     if(path.endsWith('/assignee-options'))return route.fulfill({json:[{id:'off1',name:'Assigned officer',email:'assigned@staff.invalid',active:true,available:true,active_workload:0,capacity:20},{id:'off2',name:'Unavailable',email:'inactive@staff.invalid',active:false,available:false,active_workload:0,capacity:20}]});
+     if(path.endsWith('/department/officers'))return route.fulfill({json:{department_id:'synthetic-dept',department_name:'Water',officers:[{id:'off1',name:'First',email:'assigned@staff.invalid',active:true,active_workload:1,capacity:20}],pending:[]}});
      if(path.endsWith('/lifecycle'))return route.fulfill({json:{status:'triage',version:2}});
      if(path.endsWith('/intelligence/synthetic-examples'))return route.fulfill({json:[{source_id:'SYN-1',category_id:'CAT-1',description:'Fictional water issue'}]});
      if(path.endsWith('/intelligence/synthetic-demo')){assert.deepEqual(route.request().postDataJSON(),{source_id:'SYN-1',consent:true});return route.fulfill({json:{source_id:'SYN-1',category_agreement:true,execution_authorized:false,outcome:'human_review_required',classification:{draft:{category_id:'CAT-1',language:'en',description:'Fictional water issue',locality:''},missing_fields:['locality']},semantic:{hybrid_evidence:[],duplicate_candidates:[]}}})}
      if(path.endsWith('/intelligence'))return route.fulfill({json:{case_summary:{reference:'TEST-STAFF-001',description:'Synthetic complaint',category:'Water',locality:'Demo',language:'en',status:'triage'},outcome:'human_review_required',sla:'within_sla',policy_version:1,version:2,workflow_execution:{type:'intake_advisory',status:'completed',started_at:null,completed_at:null,steps:[{key:'advisory',type:'langgraph',status:'completed',attempts:1,started_at:null,completed_at:null}]},evidence:[],duplicate_candidates:[]}});
      if(path.endsWith('/admin/civic-intelligence'))return route.fulfill({json:{hotspots:[],graph:[],limitations:[],historical_unresolved_workload:{},recommendations:[]}});
-     if(path.endsWith('/admin/staff-departments'))return route.fulfill({json:[{id:'synthetic-department',name:'Synthetic department'}]});
-     if(path.endsWith('/admin/staff-invitations')){assert.equal(route.request().postDataJSON().department_id,'synthetic-department');assert.equal(route.request().postDataJSON().portal,'officer');return route.fulfill({status:201,json:{invitation:'synthetic-generated-invitation-123',portal:'officer',expires_at:'2026-12-01T00:00:00Z'}})}
+     if(path.endsWith('/admin/staff-departments'))return route.fulfill({json:Array.from({length:20},(_,i)=>({id:i===0?'synthetic-department':'dept-'+i,name:'Synthetic department '+(i+1),code:'D'+String(i+1).padStart(3,'0')}))});
+     if(path.endsWith('/admin/staff-invitations')&&route.request().method()==='POST'){assert.equal(route.request().postDataJSON().department_id,'synthetic-department');assert.equal(route.request().postDataJSON().portal,'officer');return route.fulfill({status:201,json:{invitation:'synthetic-generated-invitation-123',portal:'officer',expires_at:'2026-12-01T00:00:00Z'}})}
      if(path.endsWith('/admin/operations'))return route.fulfill({json:{period_start:'2026-01-01T00:00:00Z',period_end:'2026-01-30T00:00:00Z',minimum_sample:5,grievance_statuses:{},sla_statuses:{},work_orders:{},workflow_health:{completed:1},outbox_health:{published:1},audit_activity:{},stage_durations:[],policies:[],limitations:[]}});
      return route.fulfill({json:[]});
     });
@@ -279,6 +283,7 @@ const assert = require('node:assert/strict');
     await staffPage.getByRole('button',{name:'Register as '+title,exact:true}).click();
     await staffPage.waitForURL('https://identity.example.test/authorize**');
     const auth=new URL(staffPage.url());
+    assert.ok(auth.searchParams.get('scope').split(' ').includes('email'));
     assert.equal(auth.searchParams.get('screen_hint'),'signup');
     await staffPage.goto('http://127.0.0.1:3000/?code=synthetic&state='+auth.searchParams.get('state'));
     await staffPage.waitForURL('**/'+portal);
@@ -292,8 +297,32 @@ const assert = require('node:assert/strict');
     await staffPage.getByRole('button',{name:'User guide',exact:true}).click();
     await staffPage.locator('.user-guide').getByRole('heading',{name:'User guide',exact:true}).waitFor();
     await staffPage.getByRole('button',{name:menu,exact:true}).click();
-    if(portal==='admin'){await staffPage.getByRole('heading',{name:'Live operational intelligence'}).waitFor();await staffPage.getByRole('button',{name:'Staff accounts',exact:true}).click();await staffPage.getByText('Advanced staff administration',{exact:true}).click();await staffPage.getByRole('button',{name:'Load departments'}).click();await staffPage.getByLabel('Department scope',{exact:true}).selectOption('synthetic-department');await staffPage.getByRole('button',{name:'Generate invitation'}).click();await staffPage.getByLabel('Generated invitation code').waitFor();assert.equal(await staffPage.getByLabel('Generated invitation code').inputValue(),'synthetic-generated-invitation-123');await staffPage.getByRole('button',{name:'Hide code'}).click();assert.equal(await staffPage.getByLabel('Generated invitation code').count(),0);}
-    if(portal!=='admin'){await staffPage.getByRole('button',{name:'Queue',exact:true}).click();await staffPage.getByText('TEST-STAFF-001',{exact:true}).waitFor();await staffPage.getByLabel('Search cases').fill('not-a-case');await staffPage.getByText('No matching cases.',{exact:true}).waitFor();await staffPage.getByLabel('Search cases').fill('TEST-STAFF');await staffPage.getByRole('button',{name:'Open case',exact:true}).click();const incident=staffPage.getByTestId('incident-map-'+portal);await incident.waitFor();assert.equal(await incident.count(),1);await incident.locator(':scope > h3').waitFor();assert.equal(await incident.locator(':scope > h3').textContent(),'Incident relationship map');await incident.locator('.incident-members').getByText('TEST-RELATED-002',{exact:true}).waitFor();if(portal==='department'){await staffPage.getByRole('button',{name:'Confirm assignment',exact:true}).waitFor();await staffPage.getByRole('heading',{name:'Recommended next actions'}).waitFor();await staffPage.getByText('Confirm approved assignment',{exact:true}).waitFor();assert.equal(await staffPage.getByRole('button',{name:'Create work order',exact:true}).isDisabled(),true)}else{await staffPage.getByRole('button',{name:'Open human assignment review',exact:true}).waitFor();await staffPage.getByText('Advanced tools',{exact:true}).click();await staffPage.getByRole('button',{name:'Intelligence',exact:true}).click();await staffPage.getByRole('button',{name:'Load advisory intelligence',exact:true}).click();await staffPage.getByText('Recorded workflow execution',{exact:true}).waitFor();await staffPage.getByRole('heading',{name:'Six capability evidence',exact:true}).waitFor();await staffPage.getByText('Synthetic complaint',{exact:true}).waitFor();await staffPage.getByText('External AI · Synthetic data only',{exact:true}).click();await staffPage.getByLabel('Synthetic example',{exact:true}).selectOption('SYN-1');assert.equal(await staffPage.getByRole('button',{name:'Run Gemini assessment'}).isDisabled(),true);await staffPage.getByLabel('I agree to send the selected synthetic example to Gemini.').check();await staffPage.getByRole('button',{name:'Run Gemini assessment'}).click();await staffPage.getByRole('heading',{name:'Gemini assessment returned'}).waitFor();await staffPage.getByRole('button',{name:'Open case lifecycle',exact:true}).click();await staffPage.getByRole('button',{name:'Open human assignment review',exact:true}).waitFor()}}
+    if(portal==='admin'){await staffPage.getByRole('heading',{name:'Live operational intelligence'}).waitFor();await staffPage.getByRole('button',{name:'Staff accounts',exact:true}).click();await staffPage.getByRole('heading',{name:'Department administrators · 0/20'}).waitFor();
+      assert.equal(await staffPage.getByRole('button',{name:'Set email',exact:true}).count(),20);
+      await staffPage.getByRole('button',{name:'Set email',exact:true}).first().click();
+      await staffPage.getByLabel('Staff email',{exact:true}).fill('dept@staff.invalid');
+      await staffPage.getByRole('button',{name:'Cancel',exact:true}).click();
+      await staffPage.getByText('Advanced staff administration',{exact:true}).click();await staffPage.getByRole('button',{name:'Load departments'}).click();await staffPage.getByLabel('Department scope',{exact:true}).selectOption('synthetic-department');await staffPage.getByRole('button',{name:'Generate invitation'}).click();await staffPage.getByLabel('Generated invitation code').waitFor();assert.equal(await staffPage.getByLabel('Generated invitation code').inputValue(),'synthetic-generated-invitation-123');await staffPage.getByRole('button',{name:'Hide code'}).click();assert.equal(await staffPage.getByLabel('Generated invitation code').count(),0);}
+    if(portal!=='admin'){await staffPage.getByRole('button',{name:'Queue',exact:true}).click();await staffPage.getByText('TEST-STAFF-001',{exact:true}).waitFor();await staffPage.getByLabel('Search cases').fill('not-a-case');await staffPage.getByText('No matching cases.',{exact:true}).waitFor();await staffPage.getByLabel('Search cases').fill('TEST-STAFF');await staffPage.getByRole('button',{name:'Open case',exact:true}).click();
+     await staffPage.getByText('Incident relationship map',{exact:true}).first().click();
+     const incident=staffPage.getByTestId('incident-map-'+portal);await incident.waitFor();assert.equal(await incident.count(),1);await incident.locator(':scope > h3').waitFor();assert.equal(await incident.locator(':scope > h3').textContent(),'Incident relationship map');await incident.locator('.incident-members').getByText('TEST-RELATED-002',{exact:true}).waitFor();
+     if(portal==='department'){
+       const picker=staffPage.getByLabel('Assigned officer',{exact:false}).first();
+       assert.equal(await picker.locator('option[value=off2]').isDisabled(),true);
+       await picker.selectOption('off1');
+       await staffPage.getByLabel('Assignment reason').fill('Reviewed the evidence');
+       assert.equal(await staffPage.getByRole('button',{name:'Approve and assign'}).isEnabled(),true);
+       await staffPage.getByRole('button',{name:'Officers',exact:true}).click();
+       await staffPage.getByText('assigned@staff.invalid',{exact:true}).waitFor();
+       await staffPage.getByRole('button',{name:'Deactivate'}).waitFor();
+       await staffPage.getByText('Advanced tools',{exact:true}).click();
+       await staffPage.getByRole('button',{name:'Intelligence',exact:true}).click();await staffPage.getByRole('button',{name:'Load advisory intelligence',exact:true}).click();await staffPage.getByText('Recorded workflow execution',{exact:true}).waitFor();await staffPage.getByRole('heading',{name:'Six capability evidence',exact:true}).waitFor();await staffPage.getByText('Synthetic complaint',{exact:true}).waitFor();await staffPage.getByText('External AI · Synthetic data only',{exact:true}).click();await staffPage.getByLabel('Synthetic example',{exact:true}).selectOption('SYN-1');assert.equal(await staffPage.getByRole('button',{name:'Run Gemini assessment'}).isDisabled(),true);await staffPage.getByLabel('I agree to send the selected synthetic example to Gemini.').check();await staffPage.getByRole('button',{name:'Run Gemini assessment'}).click();await staffPage.getByRole('heading',{name:'Gemini assessment returned'}).waitFor();await staffPage.getByRole('button',{name:'Open case lifecycle',exact:true}).click();
+       await staffPage.getByRole('button',{name:'Approve and assign',exact:true}).waitFor()
+     }else{
+       await staffPage.getByRole('button',{name:'Accept complaint',exact:true}).waitFor();
+       assert.equal(await staffPage.getByRole('button',{name:'Approve and assign'}).count(),0)
+     }
+    }
     assert.equal(await staffPage.getByRole('link',{name:'Citizen portal'}).count(),0);
     await assertControlDensity(staffPage,'.service-navigation button','Workspace navigation '+portal);
     await assertResponsive(staffPage,'Staff portal '+portal);

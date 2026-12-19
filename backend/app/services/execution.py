@@ -1,3 +1,4 @@
+from contextlib import nullcontext
 """Human-operated execution. All case mutations serialize on the grievance row."""
 from datetime import datetime, timezone
 from uuid import uuid4
@@ -61,9 +62,9 @@ def record(db,g,actor,p,event,details):
     db.add_all([AuditLog(actor_user_id=actor.user_id,actor_type='user',action=event,subject_type='grievance',subject_id=g.id,policy_reference=str(p.id),correlation_id=str(uuid4()),after_snapshot=details),OutboxEvent(aggregate_type='grievance',aggregate_id=g.id,event_type=event,payload={'grievance_id':str(g.id),**details})])
 
 
-async def assign(db,gid,version,actor):
+async def assign(db,gid,version,actor, *, transaction=True):
     require_supervisor(actor)
-    async with db.begin():
+    async with (db.begin() if transaction else nullcontext()):
         g,c,d=await context(db,gid); authorize(actor,d,g,c)
         if g.status!='assignment_pending' or g.version!=version: deny()
         p=await approved(db,g,c,d)
@@ -94,8 +95,8 @@ def unfinished_support(routes,orders):
     return any(r.confirmation_status=='suggested' or (r.confirmation_status=='confirmed' and not any(o.department_id==r.department_id and o.status=='completed' for o in orders)) for r in routes)
 
 
-async def create_order(db,gid,data,actor):
-    async with db.begin():
+async def create_order(db,gid,data,actor, *, transaction=True):
+    async with (db.begin() if transaction else nullcontext()):
         g,c,d=await context(db,gid)
         await require_assigned(db,actor,gid)
         target=data.department_id; authorize(actor,target,g,c)
@@ -106,6 +107,8 @@ async def create_order(db,gid,data,actor):
         route=await db.scalar(select(GrievanceDepartment).where(GrievanceDepartment.grievance_id==gid,GrievanceDepartment.department_id==target,GrievanceDepartment.confirmation_status=='confirmed'))
         if not dep or not dep.is_active or not route: deny('Confirmed active routing required')
         a=await acknowledged_assignment(db,gid,d)
+        if target==d and a.assignee_user_id!=actor.user_id:
+            raise HTTPException(403,'Assigned officer required')
         orders=(await db.scalars(select(WorkOrder).where(WorkOrder.grievance_id==gid))).all()
         if len(orders)>=100 or not set(data.dependencies)<= {o.id for o in orders if o.created_at>=a.assigned_at}: deny('Invalid dependencies or order limit')
         if data.dependencies:
@@ -120,8 +123,8 @@ async def create_order(db,gid,data,actor):
         return {'order_id':str(oid),'version':g.version}
 
 
-async def update_order(db,gid,oid,data,actor):
-    async with db.begin():
+async def update_order(db,gid,oid,data,actor, *, transaction=True):
+    async with (db.begin() if transaction else nullcontext()):
         g,c,d=await context(db,gid)
         await require_assigned(db,actor,gid)
         o=await db.scalar(select(WorkOrder).where(WorkOrder.id==oid,WorkOrder.grievance_id==gid).with_for_update())
@@ -130,6 +133,8 @@ async def update_order(db,gid,oid,data,actor):
         if g.status not in ('assigned','in_progress') or o.version!=data.version: deny()
         p=await approved(db,g,c,d)
         assignment=await acknowledged_assignment(db,gid,d)
+        if o.department_id==d and assignment.assignee_user_id!=actor.user_id:
+            raise HTTPException(403,'Assigned officer required')
         if o.created_at<assignment.assigned_at: deny('Work order belongs to a previous cycle')
         if (o.status,data.status) not in {('created','in_progress'),('in_progress','completed')}: deny('Invalid order transition')
         pending=await db.scalar(select(WorkOrder.id).join(WorkOrderDependency,WorkOrderDependency.depends_on_work_order_id==WorkOrder.id).where(WorkOrderDependency.work_order_id==oid,WorkOrder.status!='completed').limit(1))
@@ -162,11 +167,11 @@ async def coordinate(db,gid,data,actor):
         record(db,g,actor,p,'execution.support_confirmed',{'department_id':str(data.department_id),'version':g.version})
         return {'version':g.version}
 
-async def designate(db,gid,data,actor,reassign=False):
-    from backend.app.models.registry import User, UserRole, RolePermission, Permission
+async def designate(db,gid,data,actor,reassign=False, *, transaction=True):
+    from backend.app.models.registry import User, UserRole, RolePermission, Permission, Role, DepartmentMembership
     from backend.app.core.auth import Principal
     require_supervisor(actor)
-    async with db.begin():
+    async with (db.begin() if transaction else nullcontext()):
         g,c,d=await context(db,gid)
         authorize(actor,d,g,c)
         if g.status not in ('assigned','in_progress') or g.version!=data.version: deny()
@@ -178,6 +183,15 @@ async def designate(db,gid,data,actor,reassign=False):
         previous=a.assignee_user_id
         user=await db.scalar(select(User).where(User.id==data.assignee_user_id,staff_filter(User.id)).with_for_update())
         if not user or not user.is_active or user.is_service_account: deny('Assignee unavailable')
+        from backend.app.services.staff_roles import OFFICERS
+        from backend.app.core.config import settings
+        roles=OFFICERS|({'demo_field'} if settings.isolated_demo_mode else set())
+        if (user.id==actor.user_id or not user.email or not await db.scalar(select(UserRole.id)
+                .join(Role,Role.id==UserRole.role_id)
+                .join(DepartmentMembership,DepartmentMembership.user_id==UserRole.user_id)
+                .where(UserRole.user_id==user.id,Role.code.in_(roles),UserRole.scope_department_id==d,
+                    DepartmentMembership.department_id==d,DepartmentMembership.membership_role=='officer'))):
+            deny('Assignee unavailable')
         grants=(await db.execute(select(Permission.code,UserRole.scope_department_id).select_from(UserRole).join(RolePermission,RolePermission.role_id==UserRole.role_id).join(Permission,Permission.id==RolePermission.permission_id).where(UserRole.user_id==user.id))).all()
         authorize(Principal(frozenset(tuple(row) for row in grants),user.id),d,g,c)
         from backend.app.models.registry import OfficerProfile
@@ -192,8 +206,8 @@ async def designate(db,gid,data,actor,reassign=False):
         record(db,g,actor,p,'execution.officer_reassigned' if reassign else 'execution.officer_designated',{'assignment_id':str(a.id),'previous_assignee':str(previous) if previous else None,'version':g.version})
         return {'assignment_id':str(a.id),'version':g.version}
 
-async def acknowledge(db,gid,version,actor):
-    async with db.begin():
+async def acknowledge(db,gid,version,actor, *, transaction=True):
+    async with (db.begin() if transaction else nullcontext()):
         g,c,d=await context(db,gid)
         await require_assigned(db,actor,gid)
         authorize(actor,d,g,c)

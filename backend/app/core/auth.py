@@ -4,7 +4,7 @@ from uuid import UUID
 import asyncio
 import jwt
 from backend.app.core.oidc import decode_access
-from fastapi import Depends, HTTPException
+from fastapi import Depends, HTTPException, Request
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy import select, text
 from backend.app.core.config import settings
@@ -27,7 +27,7 @@ class Principal:
     def allows(self, capability, department=None):
         return (capability, None) in self.grants or (department is not None and (capability, department) in self.grants)
 
-async def verify_token(credentials: HTTPAuthorizationCredentials | None = Depends(bearer)):
+async def verify_token(credentials: HTTPAuthorizationCredentials | None = Depends(bearer), request: Request = None):
     if not credentials:
         raise HTTPException(401, 'Bearer token required', headers={'WWW-Authenticate': 'Bearer'})
     if len(credentials.credentials)>8192:
@@ -48,7 +48,15 @@ async def verify_token(credentials: HTTPAuthorizationCredentials | None = Depend
         if not isinstance(claims['sub'], str) or not claims['sub'] or len(claims['sub'])>255:
             raise jwt.InvalidTokenError('Invalid subject')
         from backend.app.services.staff_email import verified_email
-        return VerifiedSubject(claims['sub'],verified_email(claims,settings))
+        email=verified_email(claims,settings)
+        # Standard Auth0 API access tokens often omit email claims. Do not
+        # overwrite an explicit verification failure or call UserInfo on every API request.
+        if (request and request.url.path.endswith(('/workspace/access','/workspace/enroll'))
+                and not email and settings.oidc_email_verified_claim not in claims
+                and 'email' in str(claims.get('scope','')).split()):
+            from backend.app.core.verified_identity import userinfo_email
+            email=await asyncio.to_thread(userinfo_email,settings.oidc_issuer,credentials.credentials,claims['sub'])
+        return VerifiedSubject(claims['sub'],email)
     except jwt.PyJWKClientConnectionError:
         raise HTTPException(503, "Identity provider unavailable") from None
     except (jwt.InvalidTokenError, jwt.PyJWKClientError, ValueError):
@@ -92,7 +100,9 @@ async def principal(subject=Depends(verify_token)):
     async with AsyncSessionFactory() as session:
         from backend.app.services.staff_email import bind_approved_email
         if getattr(subject,'email',None):
-            await bind_approved_email(session,str(subject),subject.email,settings.oidc_provider)
+            from backend.app.services.staff_roles import sync_email
+            await sync_email(session,str(subject),provider,subject.email)
+            await bind_approved_email(session,str(subject),subject.email,provider)
         query = select(Permission.code, UserRole.scope_department_id).select_from(User).join(
             ExternalIdentity, ExternalIdentity.user_id == User.id).join(UserRole, UserRole.user_id == User.id).join(
             RolePermission, RolePermission.role_id == UserRole.role_id).join(Permission, Permission.id == RolePermission.permission_id).where(
@@ -106,7 +116,14 @@ async def principal(subject=Depends(verify_token)):
         from backend.app.services.demo_identity import PROVIDER, credential_current
         if provider==PROVIDER and not await credential_current(session,user_id,getattr(subject,'credential_version',None)):
             raise HTTPException(401,'Session expired; sign in again')
-        return Principal(frozenset(tuple(row) for row in (await session.execute(query.where(User.id == user_id))).all()), user_id, getattr(subject, "email", None))
+        from backend.app.services.staff_roles import LEGACY
+        from backend.app.models.registry import Department
+        rows=(await session.execute(query.add_columns(Role.code).join(Role,Role.id==UserRole.role_id)
+            .where(User.id == user_id, UserRole.scope_department_id.is_(None) |
+                   UserRole.scope_department_id.in_(select(Department.id).where(Department.is_active.is_(True)))))).all()
+        # Unmapped legacy grants stay in the audit trail until explicitly confirmed.
+        grants=frozenset((code,scope) for code,scope,role in rows if provider==PROVIDER or role not in LEGACY)
+        return Principal(grants, user_id, getattr(subject, 'email', None))
     raise HTTPException(503, 'Identity store unavailable')
 
 def require(capability):

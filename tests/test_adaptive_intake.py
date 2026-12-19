@@ -24,3 +24,17 @@ def test_reported_population_and_duration():
     assert data['affected_population']['count']==30
     assert data['affected_population']['verification']=='citizen_reported'
     assert data['duration_as_reported']=='3 days'
+
+
+def test_pipeline_leaking_with_location_beats_generic_water_supply():
+    from types import SimpleNamespace
+    from backend.app.agents.assistance import rank_imported_categories
+
+    description = ("A water supply pipeline near the main market in Mudkhed has been leaking "
+                   "for three days. Residents are experiencing insufficient water supply.")
+    def category(name):
+        return SimpleNamespace(name=name, sensitive=False, identity_hiding=False)
+    choices = {'C003':category('Pipeline leakage'), 'C004':category('Irregular water supply')}
+    assert rank_imported_categories(description,choices)[0]=='C003'
+    assert locality_proposal(description)=='Mudkhed'
+    assert resolved_locality(description,'Explicit locality')[0]=='Explicit locality'

@@ -34,9 +34,9 @@ class WorkflowTests(unittest.TestCase):
         def item(body, header=None):
             return {"body":body,"headers":{"idempotency-key":event["dispatch_id"] if header is None else header,
                                          "authorization":"Bearer test-only-not-a-secret"}}
-        good = [item(event), item(dict(event,event_type="execution.officer_reassigned"))]
+        good = [item(event)] + [item(dict(event,event_type=k)) for k in ('execution.officer_reassigned','execution.assignment_acknowledged','execution.assignment_unavailable','execution.sla_alert','lifecycle.resolution_proposed','lifecycle.resolved')]
         bad = [item(None), item([]), item("test"), item({}), item(dict(event,extra="private data")),
-               item(dict(event,event_type="execution.sla_alert")),item(dict(event,event_type=None)),
+               item(dict(event,event_type="execution.invalid")),item(dict(event,event_type=None)),
                item(dict(event,dispatch_id="invalid")),item(dict(event,event_id="invalid")),
                item(dict(event,dispatch_id=123)),item(dict(event,event_id=None)),item(event,"wrong"),
                {"body": event,"headers":{}}, {"headers": {}}, item(dict(event,event_id=event["event_id"].upper()))]
@@ -49,8 +49,8 @@ console.log(JSON.stringify(results));
         result = subprocess.run(["node","-e",script,self.nodes["Validate event contract"]["parameters"]["jsCode"],
                                  json.dumps(good+bad)],capture_output=True,text=True,check=True)
         results = json.loads(result.stdout)
-        self.assertEqual(results[:2],[dict(valid=True,**x["body"]) for x in good])
-        self.assertEqual(results[2:],[{"valid":False}]*len(bad))
+        self.assertEqual(results[:len(good)],[dict(valid=True,**x["body"]) for x in good])
+        self.assertEqual(results[len(good):],[{"valid":False}]*len(bad))
 
     def test_callback_transport_contract(self):
         p = self.nodes["Send signed completion"]["parameters"]

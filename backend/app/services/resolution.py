@@ -1,3 +1,4 @@
+from contextlib import nullcontext
 """Human resolution and citizen acceptance; serialized on the grievance."""
 from datetime import datetime, timezone
 from uuid import uuid4
@@ -11,8 +12,8 @@ from backend.app.domain.policy import evaluate
 def conflict():
     raise HTTPException(409, "Resolution state or version conflict")
 
-async def operate(db, gid, data, actor, action):
-    async with db.begin():
+async def operate(db, gid, data, actor, action, *, transaction=True):
+    async with (db.begin() if transaction else nullcontext()):
         g,c,d = await context(db,gid)
         if action in ("accept","dispute"):
             owner = await db.get(Citizen,g.citizen_id) if g.citizen_id else None
@@ -36,6 +37,8 @@ async def operate(db, gid, data, actor, action):
         if action == "propose":
             await approved(db,g,c,d)
             assignment=await acknowledged_assignment(db,gid,d)
+            if assignment.assignee_user_id!=actor.user_id:
+                raise HTTPException(403,'Assigned officer required')
             orders = (await db.scalars(select(WorkOrder).where(WorkOrder.grievance_id==gid,cycle_order_filter(assignment)))).all()
             if not orders or any(o.status!="completed" for o in orders) or not data.text.strip():
                 conflict()

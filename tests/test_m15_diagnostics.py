@@ -37,9 +37,14 @@ def test_provider_http_diagnostics_do_not_expose_response(monkeypatch):
     from backend.app.agents import gemini
     def fail(*args,**kwargs):
         raise urllib.error.HTTPError('https://example.invalid/private',503,'private response',{},None)
-    monkeypatch.setattr(gemini.urllib.request,'urlopen',fail)
+    # Mock the opener used by the no-redirect adapter. Patching urlopen alone
+    # leaves the real transport reachable during unit tests.
+    fake_opener=Mock()
+    fake_opener.open.side_effect=fail
+    monkeypatch.setattr(gemini.urllib.request,'build_opener',lambda *handlers:fake_opener)
     monkeypatch.setattr(gemini.time,'sleep',lambda *args:None)
     with pytest.raises(GeminiFailure) as exc:
         gemini.Gemini(key='synthetic-key').classify('Synthetic road issue',{'C001':'Road'})
+    assert fake_opener.open.call_count==2
     assert exc.value.diagnostics()=={'phase':'classification','http_status':503}
     assert 'private' not in str(exc.value)

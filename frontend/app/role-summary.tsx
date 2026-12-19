@@ -1,8 +1,82 @@
-import {tr} from '../lib/i18n';
-import {TaskIcon} from './workspace-navigation';
-type Row={status:string};
-export default function RoleSummary({lang,route,role,ready,cases,orders,reviewCount}:{lang:string;route:number;role:string|null;ready:boolean;cases:Row[];orders:Row[];reviewCount:number}){
- const t=(s:string)=>tr(lang,s);
- const data=route===1?[['queue','Loaded cases',cases.length],['reviews','Pending reviews',reviewCount],['lifecycle','Resolution proposed',cases.filter(c=>c.status==='resolution_proposed').length]] as const:role==='field'?[['queue','Loaded cases',cases.length],['execution','Loaded work orders',orders.length],['reviews','Completed work orders',orders.filter(o=>o.status==='completed').length]] as const:[['queue','Loaded cases',cases.length],['coordination','Assignment pending',cases.filter(c=>c.status==='assignment_pending').length],['execution','Loaded work orders',orders.length]] as const;
- return <section className="role-summary"><h2>{t(route===1?'Review and resolve grievances':role==='field'?'My assigned work':role==='supervisor'?'Department supervisor':'Manage department work')}</h2><p className="experience-caption">{t('Counts reflect loaded records, not all district cases.')}</p><div className="role-summary-grid">{data.map(([icon,label,count])=><article key={label}><span className="task-icon"><TaskIcon name={icon}/></span><small>{t(label)}</small><strong>{ready?count:'—'}</strong></article>)}</div></section>
+'use client';
+import { useState, useEffect } from 'react';
+import { tr } from '../lib/i18n';
+import {
+  useWorkspaceController,
+  type WorkspaceProps,
+  type Lifecycle,
+  type StaffCase,
+} from './workspace-shared';
+import { Feedback } from './feedback';
+
+export default function Disputes(props: WorkspaceProps) {
+  const c = useWorkspaceController(props, 'disputes');
+  const [rows, setRows] = useState<StaffCase[]>([]),
+    [item, setItem] = useState<Lifecycle & { id: string }>(),
+    [reason, setReason] = useState('');
+  const t = (s: string) => tr(props.lang, s);
+  async function load() {
+    setItem(undefined);
+    setReason('');
+    setRows(await c.api<StaffCase[]>('/workspace/grievances?mode=disputes'));
+  }
+  useEffect(() => {
+    void c.run(load, true);
+  }, [props.token]);
+  return (
+    <section className="desk">
+      <Feedback busy={c.busy} message={c.message} error={c.failed} lang={props.lang} />
+      <fieldset disabled={c.busy}>
+        <button onClick={() => c.run(load, true)}>{t('Refresh cases')}</button>
+        {!rows.length && !c.busy && <p>{t('No records.')}</p>}
+        {rows.map((row) => (
+          <article key={row.id} className="desk-card">
+            <div className="desk-title">
+              <strong>
+                {row.department_name} · {row.reference}
+              </strong>
+              <button
+                onClick={() =>
+                  c.run(async () => {
+                    setReason('');
+                    setItem({
+                      ...(await c.api<Lifecycle>('/officer/grievances/' + row.id + '/lifecycle')),
+                      id: row.id,
+                    });
+                  }, true)
+                }
+              >
+                {t('Open case')}
+              </button>
+            </div>
+            {item?.id === row.id && (
+              <form
+                onSubmit={c.submit(async () => {
+                  await c.api('/officer/grievances/' + row.id + '/resolution/dispute-review', 'POST', {
+                    version: item.version,
+                    text: reason,
+                    outcome: 'reopen',
+                  });
+                  await load();
+                })}
+              >
+                <p>{item.resolution}</p>
+                <p>{item.dispute}</p>
+                <label>
+                  {t('Response or decision reason')}
+                  <textarea
+                    required
+                    value={reason}
+                    onChange={(e) => setReason(e.target.value)}
+                    maxLength={4000}
+                  />
+                </label>
+                <button disabled={!reason.trim()}>{t('Return for fresh work')}</button>
+              </form>
+            )}
+          </article>
+        ))}
+      </fieldset>
+    </section>
+  );
 }

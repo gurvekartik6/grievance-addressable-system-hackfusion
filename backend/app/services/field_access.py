@@ -9,7 +9,7 @@ def field_only(actor):
 
 def require_supervisor(actor):
     if field_only(actor):
-        raise HTTPException(403,'Supervisor permission required')
+        raise HTTPException(403,'Department administrator required')
 
 def assigned_cases(actor):
     return select(Assignment.grievance_id).where(Assignment.assignee_user_id==actor.user_id,Assignment.status=='assigned')

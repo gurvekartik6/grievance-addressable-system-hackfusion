@@ -40,7 +40,7 @@ async def sync_directory(db):
     return count
 
 async def bind_approved_email(db,subject,email,provider):
-    # Only new identities can bind. Never convert or merge existing accounts.
+    # A profile-free registration may finish a pending verified enrollment.
     if not email: return False
     q=select(IdempotencyRecord).where(IdempotencyRecord.scope==APPROVAL_SCOPE,IdempotencyRecord.idempotency_key==key(email),IdempotencyRecord.status=='pending')
     if not await db.scalar(q): return False
@@ -50,21 +50,34 @@ async def bind_approved_email(db,subject,email,provider):
     if not approval: return False
     data=approval.response_snapshot or {}
     portal=data.get('portal')
-    if data.get('email')!=email or portal not in ('officer','department','admin','field','supervisor'): return False
-    if await db.scalar(select(ExternalIdentity.id).where(ExternalIdentity.provider==provider,ExternalIdentity.subject==subject)): return False
-    if await db.scalar(select(User.id).where(User.email==email)): raise HTTPException(409,'Staff email already assigned')
-    scope=UUID(data['department_id']) if data.get('department_id') else None
-    if portal!='admin':
-        department=await db.get(Department,scope) if scope else None
-        if not department or not department.is_active: raise HTTPException(403,'Staff department unavailable')
-    elif scope is not None: raise HTTPException(403,'Staff enrollment unavailable')
+    if data.get('model')!=43 or data.get('email')!=email or portal not in ('officer','department'):
+        return False
+    from backend.app.services.staff_roles import check_slot, set_membership, record_email
+    from backend.app.models.registry import Citizen,Role
     from backend.app.api.v1.endpoints.enrollment import ensure_demo_role
-    role=await ensure_demo_role(db,portal)
-    user=User(display_name=data['name'],email=email,preferred_language='en',is_active=True,is_service_account=False)
-    db.add(user);await db.flush()
-    db.add_all([ExternalIdentity(user_id=user.id,provider=provider,subject=subject),UserRole(user_id=user.id,role_id=role.id,scope_department_id=scope)])
-    if scope: db.add(DepartmentMembership(user_id=user.id,department_id=scope,is_primary=True,membership_role='supervisor' if portal=='supervisor' else 'officer'))
-    if portal!='admin': db.add(OfficerProfile(user_id=user.id,designation='Field officer' if portal=='field' else 'Department supervisor' if portal=='supervisor' else portal,max_active_workload=0 if portal=='supervisor' else 20))
+    scope=UUID(data['department_id']) if data.get('department_id') else None
+    await check_slot(db,portal,scope,consuming=approval.id)
+    role=await ensure_demo_role(db,'restricted_officer' if portal=='officer' and data.get('protected') else portal)
+    user=await db.scalar(select(User).join(ExternalIdentity,ExternalIdentity.user_id==User.id).where(
+        ExternalIdentity.provider==provider,ExternalIdentity.subject==subject).with_for_update(of=User))
+    if user:
+        grants=(await db.execute(select(UserRole,Role.code).join(Role,Role.id==UserRole.role_id)
+            .where(UserRole.user_id==user.id))).all()
+        if (not user.is_active or user.is_service_account or len(grants)!=1 or
+            grants[0][1]!='self_registered_citizen' or
+            await db.scalar(select(Citizen.id).where(Citizen.user_id==user.id))):
+            return False
+        await record_email(db,user,email)
+        await db.delete(grants[0][0])
+        user.display_name=data['name']
+    else:
+        user=User(display_name=data['name'],preferred_language='en',is_active=True,is_service_account=False)
+        await record_email(db,user,email)
+        db.add(user)
+        await db.flush()
+        db.add(ExternalIdentity(user_id=user.id,provider=provider,subject=subject))
+    db.add(UserRole(user_id=user.id,role_id=role.id,scope_department_id=scope))
+    await set_membership(db,user,scope,portal)
     approval.status='completed';approval.resource_type='user';approval.resource_id=user.id
     db.add(AuditLog(actor_user_id=user.id,actor_type='user',action='identity.staff_email_bound',subject_type='user',subject_id=user.id,after_snapshot={'portal':portal}))
     await db.commit()

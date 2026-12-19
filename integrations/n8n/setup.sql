@@ -27,7 +27,7 @@ CREATE TABLE jansahayak_n8n.callback_key (
 CREATE TABLE jansahayak_n8n.dispatch_journal (
   dispatch_id uuid PRIMARY KEY,
   event_id uuid NOT NULL,
-  event_type text NOT NULL CHECK (event_type IN ('execution.officer_designated','execution.officer_reassigned')),
+  event_type text NOT NULL CHECK (event_type IN ('execution.officer_designated','execution.officer_reassigned','execution.assignment_acknowledged','execution.assignment_unavailable','execution.sla_alert','lifecycle.resolution_proposed','lifecycle.resolved')),
   recorded_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   callback_state text NOT NULL DEFAULT 'pending' CHECK (callback_state IN ('pending','leased','acknowledged','exhausted')),
   attempts integer NOT NULL DEFAULT 0 CHECK (attempts BETWEEN 0 AND 8),
@@ -49,7 +49,7 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $func
 DECLARE stored_id uuid;
 BEGIN
   IF p_dispatch IS NULL OR p_event IS NULL OR p_type IS NULL OR
-     p_type NOT IN ('execution.officer_designated','execution.officer_reassigned') THEN
+     p_type NOT IN ('execution.officer_designated','execution.officer_reassigned','execution.assignment_acknowledged','execution.assignment_unavailable','execution.sla_alert','lifecycle.resolution_proposed','lifecycle.resolved') THEN
     RETURN QUERY SELECT false, NULL::uuid, 400;
     RETURN;
   END IF;

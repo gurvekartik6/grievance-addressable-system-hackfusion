@@ -10,7 +10,7 @@ import ExternalIntake from './external-intake';
 import WorkspaceNavigation,{WorkspaceOverview} from './workspace-navigation';
 import WorkspaceHeading from './workspace-heading';
 import UserGuide from './user-guide';
-import RoleSummary from './role-summary';
+
 import {useToast} from './toast';
 import CommunicationSimulator from './communication-simulator';
 import type {Observation} from './evidence-comparison';

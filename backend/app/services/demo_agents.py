@@ -102,8 +102,8 @@ async def no_officer(db,g,p):
 async def auto_assign(db,event):
     started=datetime.now(timezone.utc)
     # Human approval remains mandatory under the deployed category policy.
-    # Production automation is opt-in and restricted to active real departments.
-    if not (settings.isolated_demo_mode or (settings.environment=='production' and settings.production_auto_assignment)):return
+    # A named department administrator selects the officer in production.
+    if not settings.isolated_demo_mode:return
     from backend.app.services.execution import approved
     from backend.app.services.governance import context
     g,c,d=await context(db,event.aggregate_id)
@@ -186,7 +186,7 @@ async def predictive_monitor(db):
 
 async def retry_unavailable_assignment(db):
     """Bounded, durable retry of an already escalated case; never bypass approval."""
-    if not (settings.isolated_demo_mode or (settings.environment=='production' and settings.production_auto_assignment)):return False
+    if not settings.isolated_demo_mode:return False
     from fastapi import HTTPException
     now=datetime.now(timezone.utc)
     async with db.begin():

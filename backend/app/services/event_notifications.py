@@ -30,10 +30,12 @@ async def notify(db,event):
     from backend.app.core.auth import Principal
     d=c.responsible_department_id
     if settings.live_channels:await enqueue_n8n(db,event,g,c)
-    if event.event_type in ('jurisdiction.transferred','review.requested','lifecycle.resolution_proposed','lifecycle.disputed','lifecycle.reopened','lifecycle.clarification_answered','enrichment.manual_triage'):
-        capabilities={'review:decide'}
+    if event.event_type in ('grievance.submitted','jurisdiction.transferred','review.requested','lifecycle.resolution_proposed','lifecycle.disputed','lifecycle.reopened','lifecycle.clarification_answered','enrichment.manual_triage'):
+        capabilities={'intelligence:admin'} if event.event_type in ('lifecycle.reopened','lifecycle.disputed') else {'department:manage'}
     elif event.event_type in ('review.decision_recorded','execution.officer_designated','execution.officer_reassigned','execution.dependency_escalated','execution.support_confirmed','execution.support_requested','execution.support_cancelled'):
-        capabilities={'execution:write'}
+        capabilities={'execution:write'} if event.event_type in ('execution.officer_designated','execution.officer_reassigned') else {'department:manage'}
+    elif event.event_type in ('execution.assignment_acknowledged','lifecycle.dispute_reviewed'):
+        capabilities={'department:manage'}
     elif event.event_type in ('execution.sla_alert','execution.assignment_unavailable'):
         capabilities={'review:decide','execution:write','intelligence:admin'}
     else: return
@@ -46,10 +48,24 @@ async def notify(db,event):
         target=event.payload.get('department_id')
         if target: departments.add(UUID(target))
     rows=(await db.execute(select(UserRole.user_id,Permission.code,UserRole.scope_department_id).join(User,User.id==UserRole.user_id).join(RolePermission,RolePermission.role_id==UserRole.role_id).join(Permission,Permission.id==RolePermission.permission_id).where(staff_filter(User.id),User.is_active.is_(True),User.is_service_account.is_(False),Permission.code.in_(capabilities|{'review:sensitive','field:assigned_only'}),or_(UserRole.scope_department_id.is_(None),UserRole.scope_department_id.in_(departments))))).all()
+    if not settings.isolated_demo_mode:
+        from backend.app.models.registry import Role
+        from backend.app.services.staff_roles import LEGACY
+        legacy=set((await db.scalars(select(UserRole.user_id).join(Role,Role.id==UserRole.role_id)
+            .where(Role.code.in_(LEGACY),UserRole.user_id.in_({uid for uid,_,_ in rows})))).all())
+        rows=[row for row in rows if row[0] not in legacy]
     grants={}
     for uid,code,scope in rows: grants.setdefault(uid,set()).add((code,scope))
     protected=bool(g.is_sensitive or g.identity_hidden or c.sensitive or c.identity_hiding or protected_description(g.description))
     assigned=set((await db.scalars(select(Assignment.assignee_user_id).where(Assignment.grievance_id==g.id,Assignment.status=='assigned',Assignment.assignee_user_id.is_not(None)))).all())
+    if event.event_type in ('grievance.submitted','jurisdiction.transferred') and not settings.isolated_demo_mode:
+        from backend.app.services.staff_roles import roster
+        staffed=any(('department:manage',d) in ps for ps in grants.values())
+        if not staffed or not any(u['available'] for u in await roster(db,d,protected)):
+            from backend.app.services.governance import active_policy
+            from backend.app.services.demo_agents import no_officer
+            if g.status in ('submitted','enrichment_pending','enrichment_delayed','triage','human_review','assignment_pending'):
+                await no_officer(db,g,await active_policy(db,c.id))
     selected=None
     if settings.isolated_demo_mode and event.event_type in ('execution.officer_designated','execution.officer_reassigned','execution.sla_alert','review.decision_recorded','execution.assignment_unavailable'):
         from backend.app.models.registry import DepartmentMembership
@@ -59,6 +75,7 @@ async def notify(db,event):
         if selected is not None and uid not in selected and not any(code=='intelligence:admin' for code,_ in permissions):continue
         target=Principal(frozenset(permissions),uid)
         if any(code=='field:assigned_only' for code,_ in permissions) and uid not in assigned:continue
+        if event.event_type in ('execution.officer_designated','execution.officer_reassigned') and uid not in assigned:continue
         if any(target.allows(cap,department) and (not protected or target.allows('review:sensitive',department)) for cap in capabilities for department in departments):
             await in_app(user_id=uid,template='staff.queue_updated',payload={})
             if not protected and settings.live_channels:

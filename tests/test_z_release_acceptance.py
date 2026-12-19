@@ -27,10 +27,10 @@ def test_signed_identity_multi_role_grievance_lifecycle(monkeypatch):
     public=private.public_key().public_bytes(serialization.Encoding.PEM,serialization.PublicFormat.SubjectPublicKeyInfo).decode()
     for key,value in {"oidc_issuer":"https://acceptance.example.test/","oidc_audience":"release-acceptance","oidc_jwks_url":"","oidc_public_key":public,"oidc_provider":"release-acceptance","oidc_auto_provision_citizens":True}.items():
         monkeypatch.setattr(settings,key,value)
-    subjects={role:"test-"+role+"-"+uuid4().hex for role in ("admin","citizen","reviewer","primary","support","arbiter","outsider")}
+    subjects={role:"test-"+role+"-"+uuid4().hex for role in ("admin","citizen","reviewer","primary","support","arbiter","outsider","legacy","newdept")}
     def token(role,audience="release-acceptance"):
         now=datetime.now(timezone.utc)
-        return jwt.encode({"sub":subjects[role],"iss":settings.oidc_issuer,"aud":audience,"iat":now,"exp":now+timedelta(minutes=10)},private,algorithm="RS256")
+        return jwt.encode({"sub":subjects[role],"email":subjects[role]+"@staff.local.org","email_verified":True,"iss":settings.oidc_issuer,"aud":audience,"iat":now,"exp":now+timedelta(minutes=10)},private,algorithm="RS256")
     async def run():
         d,s,c,a=[uuid4() for _ in range(4)]
         try:
@@ -66,11 +66,35 @@ def test_signed_identity_multi_role_grievance_lifecycle(monkeypatch):
                 wrong=await client.get("/api/v1/workspace/access",headers={"Authorization":"Bearer "+token("citizen","wrong-audience")})
                 assert wrong.status_code==401
                 assert (await call("admin","GET","/workspace/access"))["admin"]
+                # Simulate an old login with a missing email and a different historic grant.
+                legacy_user,legacy_role,fresh_dept=uuid4(),uuid4(),uuid4()
+                async with AsyncSessionFactory() as db,db.begin():
+                    db.add_all([User(id=legacy_user,display_name="Legacy"),
+                        Role(id=legacy_role,code="demo_department",name="Old department"),
+                        Department(id=fresh_dept,code=fresh_dept.hex,name="Fresh "+fresh_dept.hex)])
+                    await db.flush()
+                    permission=await db.scalar(select(Permission.id).where(Permission.code=="review:decide"))
+                    db.add_all([RolePermission(role_id=legacy_role,permission_id=permission),
+                        ExternalIdentity(user_id=legacy_user,provider=settings.oidc_provider,subject=subjects["legacy"]),
+                        UserRole(user_id=legacy_user,role_id=legacy_role,scope_department_id=d)])
+                assert not any((await call("legacy","GET","/workspace/access")).values())
+                old=next(row for row in await call("admin","GET","/admin/staff-accounts") if row["id"]==str(legacy_user))
+                assert old["legacy"] and old["email"]==subjects["legacy"]+"@staff.local.org"
+                await call("admin","POST","/admin/staff-accounts/"+old["id"]+"/update",
+                    {"portal":"officer","active":True,"department_id":str(s)})
+                assert (await call("legacy","GET","/workspace/access"))["officer"]
+                approved_email={"name":"New department","portal":"department","department_id":str(fresh_dept),
+                    "email":subjects["newdept"]+"@staff.local.org"}
+                await call("admin","POST","/admin/staff-email-approvals",approved_email,201)
+                await call("admin","POST","/admin/staff-email-approvals",
+                    {**approved_email,"email":"another@staff.local.org"},409)
+                assert (await call("newdept","GET","/workspace/access"))["department"]
+                assert (await call("newdept","GET","/department/officers"))["department_id"]==str(fresh_dept)
                 for role in ("citizen","outsider","reviewer","primary","support","arbiter"):
                     assert (await call(role,"GET","/workspace/access"))["citizen"]
                 await call("citizen","POST","/admin/staff-invitations",{"portal":"department"},403)
                 await call("admin","POST","/admin/staff-invitations",{"portal":"department"},422)
-                for role,portal,department in (("reviewer","officer",d),("arbiter","officer",d),("primary","department",d),("support","department",s)):
+                for role,portal,department in (("reviewer","department",d),("primary","officer",d),("support","department",s)):
                     invite=await call("admin","POST","/admin/staff-invitations",{"portal":portal,"department_id":str(department)},201)
                     await call(role,"POST","/workspace/enroll",{"portal":portal,"display_name":"Synthetic "+role,"invitation":invite["invitation"]})
                     access=await call(role,"GET","/workspace/access")
@@ -88,8 +112,13 @@ def test_signed_identity_multi_role_grievance_lifecycle(monkeypatch):
                 confirm={"expected_draft_version":draft["version"],"citizen_confirmed":True,"confirmed_fields":fields}
                 receipt=await call("citizen","POST",path+"/confirm",confirm,extra={"Idempotency-Key":uuid4().hex})
                 gid=UUID(receipt["grievance_id"]); base="/officer/grievances/"+str(gid); citizen="/citizen/grievances/"+str(gid)
+                await call("newdept","GET","/workspace/grievances/"+str(gid)+"/assignee-options",status=403)
+                await call("primary","GET","/workspace/grievances/"+str(gid)+"/assignee-options",status=403)
+                queue=await call("reviewer","GET","/workspace/grievances?mode=department")
+                assert any(x["id"]==str(gid) for x in queue)
+                assert not await call("primary","GET","/workspace/grievances?mode=officer")
                 await call("outsider","GET",citizen+"/lifecycle",status=404)
-                await call("primary","POST",base+"/assignment",{"version":1},409)
+                await call("reviewer","POST",base+"/assignment",{"version":1},409)
                 async with AsyncSessionFactory() as db:
                     async with db.begin():
                         event=await db.scalar(select(OutboxEvent).where(OutboxEvent.aggregate_id==gid,OutboxEvent.event_type=="grievance.submitted"))
@@ -119,23 +148,23 @@ def test_signed_identity_multi_role_grievance_lifecycle(monkeypatch):
                 await call("reviewer","POST","/workspace/notifications/"+notes[0]["id"]+"/read")
                 rejected=await call("reviewer","POST","/review-tasks/"+review["review_id"]+"/decisions",{"expected_grievance_version":review["version"],"decision":"reject","reason_code":"EVIDENCE_INSUFFICIENT","reason_summary":"Synthetic request for further evidence"})
                 assert rejected["status"]=="triage"
-                await call("primary","POST",base+"/assignment",{"version":rejected["version"]},409)
+                await call("reviewer","POST",base+"/assignment",{"version":rejected["version"]},409)
                 review=await call("reviewer","POST",base+"/review",{"expected_grievance_version":rejected["version"]})
                 decision_body={"expected_grievance_version":review["version"],"decision":"approve_for_assignment","reason_code":"EVIDENCE_SUFFICIENT","reason_summary":"Synthetic approval"}
                 decision_path="/api/v1/review-tasks/"+review["review_id"]+"/decisions"
-                attempts=await asyncio.gather(*(client.post(decision_path,json=decision_body,headers={"Authorization":"Bearer "+token(role)}) for role in ("reviewer","arbiter")))
+                attempts=await asyncio.gather(*(client.post(decision_path,json=decision_body,headers={"Authorization":"Bearer "+token(role)}) for role in ("reviewer","admin")))
                 assert sorted(x.status_code for x in attempts) in ([200,403],[200,409])
                 decision=next(x.json() for x in attempts if x.status_code==200)
-                plan=await call("primary","GET",base+"/action-plan")
+                plan=await call("reviewer","GET",base+"/action-plan")
                 assert plan["steps"]==["Confirm approved assignment"] and plan["execution_authorized"] is False
                 await call("support","GET",base+"/action-plan",status=403)
-                assigned=await call("primary","POST",base+"/assignment",{"version":decision["version"]})
-                detail=await call("primary","GET","/workspace/grievances/"+str(gid)+"/department-detail")
+                assigned=await call("reviewer","POST",base+"/assignment",{"version":decision["version"]})
+                detail=await call("reviewer","GET","/workspace/grievances/"+str(gid)+"/department-detail")
                 assert detail["version"]==assigned["version"]
-                await call("primary","POST",base+"/work-orders",{"version":assigned["version"],"department_id":str(d),"title":"Unassigned","instructions":"Must be rejected","dependencies":[]},409)
-                options=await call("primary","GET","/workspace/grievances/"+str(gid)+"/assignee-options")
+                await call("reviewer","POST",base+"/work-orders",{"version":assigned["version"],"department_id":str(d),"title":"Unassigned","instructions":"Must be rejected","dependencies":[]},409)
+                options=await call("reviewer","GET","/workspace/grievances/"+str(gid)+"/assignee-options")
                 designated_id=next(x["id"] for x in options if x["name"]=="Synthetic primary")
-                assigned=await call("primary","POST",base+"/assignment/designate",{"version":detail["version"],"assignee_user_id":designated_id,"reason":"Synthetic assignment"})
+                assigned=await call("reviewer","POST",base+"/assignment/designate",{"version":detail["version"],"assignee_user_id":designated_id,"reason":"Synthetic assignment"})
                 order_body={"version":assigned["version"],"department_id":str(d),"title":"Primary synthetic work","instructions":"Synthetic work only","dependencies":[]}
                 await call("primary","POST",base+"/work-orders",order_body,409)
                 await call("admin","POST","/admin/staff-accounts/"+designated_id+"/update",{"active":False,"department_ids":[str(d)]},409)
@@ -146,8 +175,8 @@ def test_signed_identity_multi_role_grievance_lifecycle(monkeypatch):
                 started=await call("primary","PATCH",base+"/work-orders/"+oid,{"version":1,"status":"in_progress"})
                 await call("primary","PATCH",base+"/work-orders/"+oid,{"version":1,"status":"completed"},409)
                 case=await call("primary","GET","/workspace/grievances/"+str(gid)+"/department-detail")
-                requested=await call("primary","POST",base+"/support-requests",{"version":case["version"],"department_id":str(s)})
-                await call("primary","POST",base+"/support-requests/accept",{"version":requested["version"],"department_id":str(s)},403)
+                requested=await call("reviewer","POST",base+"/support-requests",{"version":case["version"],"department_id":str(s)})
+                await call("reviewer","POST",base+"/support-requests/accept",{"version":requested["version"],"department_id":str(s)},403)
                 await call("primary","POST",base+"/resolution/propose",{"version":requested["version"],"text":"Premature resolution"},409)
                 accepted=await call("support","POST",base+"/support-requests/accept",{"version":requested["version"],"department_id":str(s)})
                 await call("primary","POST",base+"/resolution/propose",{"version":accepted["version"],"text":"Premature resolution"},409)
@@ -172,22 +201,34 @@ def test_signed_identity_multi_role_grievance_lifecycle(monkeypatch):
                 resolved=await call("reviewer","POST",base+"/resolution/approve",{"version":proposed["version"]})
                 disputed=await call("citizen","POST",citizen+"/resolution/dispute",{"version":resolved["version"],"text":"Synthetic issue remains"})
                 await call("reviewer","POST",base+"/resolution/dispute-review",{"version":disputed["version"],"text":"Synthetic review","outcome":"reopen"},403)
-                reopened=await call("arbiter","POST",base+"/resolution/dispute-review",{"version":disputed["version"],"text":"Independent synthetic review","outcome":"reopen"})
+                reopened=await call("admin","POST",base+"/resolution/dispute-review",{"version":disputed["version"],"text":"Independent synthetic review","outcome":"reopen"})
                 assert reopened["status"]=="reopened"
-                review=await call("reviewer","POST",base+"/review",{"expected_grievance_version":reopened["version"]})
-                decision=await call("reviewer","POST","/review-tasks/"+review["review_id"]+"/decisions",{"expected_grievance_version":review["version"],"decision":"approve_for_assignment","reason_code":"EVIDENCE_SUFFICIENT","reason_summary":"Synthetic reapproval"})
-                assigned=await call("primary","POST",base+"/assignment",{"version":decision["version"]})
-                assigned=await call("primary","POST",base+"/assignment/designate",{"version":assigned["version"],"assignee_user_id":designated_id,"reason":"Fresh cycle assignment"})
-                acknowledged=await call("primary","POST",base+"/assignment/acknowledge",{"version":assigned["version"]})
+                claim={"version":reopened["version"],"assignee_user_id":designated_id,"reason":"Approved follow-up"}
+                await call("reviewer","POST",base+"/assign-officer",{**claim,"assignee_user_id":str(a)},409)
+                assert (await call("reviewer","GET",base+"/lifecycle"))["status"]=="reopened"
+                assigned=await call("reviewer","POST",base+"/assign-officer",claim)
+                await call("reviewer","POST",base+"/assign-officer",claim,409)
+                assert any(x["id"]==str(gid) for x in await call("primary","GET","/workspace/grievances?mode=officer"))
+                await call("reviewer","POST",base+"/accept",{"version":assigned["version"]},403)
+                changed=await call("reviewer","POST","/department/officers/"+designated_id+"/status",{"active":False})
+                assert changed["returned"]==1
+                people=await call("reviewer","GET","/workspace/grievances/"+str(gid)+"/assignee-options")
+                assert not people[0]["active"] and not people[0]["available"]
+                await call("reviewer","POST",base+"/assign-officer",{**claim,"version":assigned["version"]+1},409)
+                await call("primary","GET","/workspace/access",status=403)
+                await call("reviewer","POST","/department/officers/"+designated_id+"/status",{"active":True})
+                queue=await call("reviewer","GET","/workspace/grievances?mode=department&state=unassigned")
+                claim["version"]=next(x["version"] for x in queue if x["id"]==str(gid))
+                assigned=await call("reviewer","POST",base+"/assign-officer",claim)
+                order=await call("primary","POST",base+"/accept",{"version":assigned["version"]})
+                await call("primary","POST",base+"/accept",{"version":assigned["version"]},409)
                 fresh_detail=await call("primary","GET","/workspace/grievances/"+str(gid)+"/department-detail")
-                assert fresh_detail["work_order_total"]==0 and not fresh_detail["support_blocked"]
-                order=await call("primary","POST",base+"/work-orders",{"version":acknowledged["version"],"department_id":str(d),"title":"Fresh synthetic repair","instructions":"Synthetic follow-up","dependencies":[]})
+                assert fresh_detail["work_order_total"]==1 and not fresh_detail["support_blocked"]
                 fresh=order["order_id"]
                 started=await call("primary","PATCH",base+"/work-orders/"+fresh,{"version":1,"status":"in_progress"})
-                await call("primary","PATCH",base+"/work-orders/"+fresh,{"version":started["version"],"status":"completed"})
                 detail=await call("primary","GET","/workspace/grievances/"+str(gid)+"/department-detail")
-                await call("primary","POST",base+"/resolution/propose",{"version":detail["version"],"text":"Old cycle evidence","evidence_items":[{"order_id":oid,"observation":"Old evidence"}]},422)
-                proposed=await call("primary","POST",base+"/resolution/propose",{"version":detail["version"],"text":"Synthetic follow-up resolution","evidence_items":[{"order_id":fresh,"observation":"Fresh evidence"}]})
+                await call("primary","POST",base+"/submit-resolution",{"version":detail["version"],"text":"Old cycle evidence","evidence_items":[{"order_id":oid,"observation":"Old evidence"}]},422)
+                proposed=await call("primary","POST",base+"/submit-resolution",{"version":detail["version"],"text":"Synthetic follow-up resolution","evidence_items":[{"order_id":fresh,"observation":"Fresh evidence"}]})
                 resolved=await call("reviewer","POST",base+"/resolution/approve",{"version":proposed["version"]})
                 closed=await call("citizen","POST",citizen+"/resolution/accept",{"version":resolved["version"]})
                 assert closed["status"]=="closed"
@@ -201,9 +242,19 @@ def test_signed_identity_multi_role_grievance_lifecycle(monkeypatch):
                 accounts=await call("admin","GET","/admin/staff-accounts")
                 primary=next(x for x in accounts if x["name"]=="Synthetic primary" and str(d) in x["department_ids"])
                 await call("admin","POST","/admin/staff-accounts/"+primary["id"]+"/update",{"active":True,"department_ids":[]},422)
-                await call("admin","POST","/admin/staff-accounts/"+primary["id"]+"/update",{"active":True,"department_ids":[str(d),str(s)]})
-                await call("admin","POST","/admin/staff-accounts/"+primary["id"]+"/update",{"active":False,"department_ids":[str(d),str(s)]})
+                await call("admin","POST","/admin/staff-accounts/"+primary["id"]+"/update",{"active":True,"department_ids":[str(d),str(s)]},422)
+                await call("admin","POST","/admin/staff-accounts/"+primary["id"]+"/update",{"active":False,"department_ids":[str(d)]})
                 await call("primary","GET","/workspace/access",status=403)
+                await call("reviewer","POST","/department/officers/"+designated_id+"/status",{"active":True})
+                await call("support","POST","/department/officers/"+designated_id+"/status",{"active":False},404)
+                await call("admin","POST","/admin/staff-invitations",{"portal":"department","department_id":str(d)},409)
+                await call("admin","POST","/admin/staff-invitations",{"portal":"admin"},409)
+                team=await call("reviewer","GET","/department/officers")
+                assert len(team["officers"])==1 and team["officers"][0]["email"]==subjects["primary"]+"@staff.local.org"
+                await call("primary","GET","/department/officers",status=403)
+                await call("reviewer","POST","/admin/staff-email-approvals",{"email":subjects["arbiter"]+"@staff.local.org","name":"Second officer","portal":"officer","department_id":str(d)},201)
+                assert (await call("arbiter","GET","/workspace/access"))["officer"]
+                assert len((await call("reviewer","GET","/department/officers"))["officers"])==2
                 async with AsyncSessionFactory() as db:
                     assert (await db.get(Grievance,gid)).status=="closed"
                     from backend.app.models.registry import Assignment

@@ -2,7 +2,7 @@ from typing import Literal
 from uuid import UUID
 from fastapi import APIRouter,Depends,HTTPException,Response
 from pydantic import BaseModel,ConfigDict,Field
-from sqlalchemy import select
+from sqlalchemy import select,func
 from sqlalchemy.exc import IntegrityError
 from backend.app.core.department_names import normalize_department_name, normalized_department_name_sql
 from backend.app.core.auth import principal
@@ -10,35 +10,35 @@ from backend.app.infrastructure.database.session import get_db_session
 from backend.app.api.v1.endpoints.enrollment import require_admin,enrollment_lock
 from backend.app.services.staff_email import APPROVAL_SCOPE,DIRECTORY_SCOPE,normalize_email,key
 from backend.app.models.registry import IdempotencyRecord,Department,User,AuditLog
+from backend.app.services.staff_roles import check_slot,department_scope,roster,change_status
 router=APIRouter()
 class Approval(BaseModel):
     model_config=ConfigDict(extra='forbid',str_strip_whitespace=True)
     email:str=Field(min_length=3,max_length=254)
     name:str=Field(min_length=1,max_length=160)
-    portal:Literal['officer','department','admin','field','supervisor']
+    portal:Literal['officer','department']
+    protected:bool=False
     department_id:UUID|None=None
 @router.get('/admin/staff-email-approvals')
 async def list_approvals(response:Response,actor=Depends(principal),db=Depends(get_db_session)):
     require_admin(actor);response.headers['Cache-Control']='no-store'
-    rows=(await db.scalars(select(IdempotencyRecord).where(IdempotencyRecord.scope==APPROVAL_SCOPE).order_by(IdempotencyRecord.created_at.desc()).limit(200))).all()
+    rows=(await db.scalars(select(IdempotencyRecord).where(IdempotencyRecord.scope==APPROVAL_SCOPE).order_by((IdempotencyRecord.status=='pending').desc(),IdempotencyRecord.created_at.desc()).limit(1000))).all()
     return [{'id':str(x.id),'status':x.status,**(x.response_snapshot or {})} for x in rows]
 @router.post('/admin/staff-email-approvals',status_code=201)
 async def approve(data:Approval,actor=Depends(principal),db=Depends(get_db_session)):
-    require_admin(actor)
+    if not actor.allows('intelligence:admin'):
+        if department_scope(actor)!=data.department_id or data.portal!='officer' or data.protected:
+            raise HTTPException(403,'Department officer approval required')
     email=normalize_email(data.email)
     if not email: raise HTTPException(422,'Valid operational email required')
     async with db.begin():
         await enrollment_lock(db)
-        if data.portal=='admin':
-            if data.department_id: raise HTTPException(422,'Invalid department scope')
-        else:
-            department=await db.get(Department,data.department_id) if data.department_id else None
-            if not department or not department.is_active: raise HTTPException(422,'Active staff department required')
-        if await db.scalar(select(User.id).where(User.email==email)): raise HTTPException(409,'Staff email already assigned')
+        await check_slot(db,data.portal,data.department_id)
+        if await db.scalar(select(User.id).where(func.lower(User.email)==email)): raise HTTPException(409,'Staff email already assigned')
         digest=key(email)
         row=await db.scalar(select(IdempotencyRecord).where(IdempotencyRecord.scope==APPROVAL_SCOPE,IdempotencyRecord.idempotency_key==digest).with_for_update())
         if row and row.status!='revoked': raise HTTPException(409,'Staff email already approved')
-        snapshot={'email':email,'name':data.name,'portal':data.portal,'department_id':str(data.department_id) if data.department_id else None}
+        snapshot={'model':43,'protected':data.protected,'email':email,'name':data.name,'portal':data.portal,'department_id':str(data.department_id) if data.department_id else None}
         if row: row.status='pending';row.response_snapshot=snapshot
         else:
             row=IdempotencyRecord(scope=APPROVAL_SCOPE,idempotency_key=digest,request_hash=digest,status='pending',response_snapshot=snapshot)
@@ -47,11 +47,14 @@ async def approve(data:Approval,actor=Depends(principal),db=Depends(get_db_sessi
     return {'status':'pending'}
 @router.post('/admin/staff-email-approvals/{approval_id}/revoke')
 async def revoke(approval_id:UUID,actor=Depends(principal),db=Depends(get_db_session)):
-    require_admin(actor)
     async with db.begin():
         await enrollment_lock(db)
         row=await db.scalar(select(IdempotencyRecord).where(IdempotencyRecord.id==approval_id,IdempotencyRecord.scope==APPROVAL_SCOPE).with_for_update())
         if not row or row.status!='pending': raise HTTPException(409,'Approval no longer pending')
+        if not actor.allows('intelligence:admin'):
+            data=row.response_snapshot or {}
+            if data.get('department_id')!=str(department_scope(actor)) or data.get('portal')!='officer' or data.get('protected'):
+                raise HTTPException(403,'Department officer approval required')
         row.status='revoked'
         db.add(AuditLog(actor_user_id=actor.user_id,actor_type='user',action='identity.staff_email_revoked',subject_type='staff_email_approval',subject_id=row.id))
     return {'status':'revoked'}
@@ -81,3 +84,27 @@ async def create_department(data:NewDepartment,actor=Depends(principal),db=Depen
             return {'id':str(d.id),'name':d.name,'code':d.code}
     except IntegrityError as exc:
         raise HTTPException(409,'Department conflicts with an existing record. Select the existing department instead.') from exc
+
+
+@router.get('/department/officers')
+async def team(response:Response,actor=Depends(principal),db=Depends(get_db_session)):
+    response.headers['Cache-Control']='private, no-store'
+    d=department_scope(actor)
+    department=await db.get(Department,d)
+    if not department or not department.is_active:
+        raise HTTPException(403,'Department unavailable')
+    r=IdempotencyRecord
+    pending=(await db.scalars(select(r).where(r.scope==APPROVAL_SCOPE,r.status=='pending',
+        r.response_snapshot['model'].astext=='43',r.response_snapshot['portal'].astext=='officer',
+        r.response_snapshot['department_id'].astext==str(d)))).all()
+    return {'department_id':str(d),'department_name':department.name,'officers':await roster(db,d),
+        'pending':[{'id':str(x.id),**x.response_snapshot} for x in pending]}
+
+class Status(BaseModel):
+    model_config=ConfigDict(extra='forbid')
+    active:bool
+
+@router.post('/department/officers/{uid}/status')
+async def officer_status(uid:UUID,data:Status,actor=Depends(principal),db=Depends(get_db_session)):
+    async with db.begin():
+        return await change_status(db,actor,uid,data.active)

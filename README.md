@@ -1,6 +1,16 @@
 # JanSahayak AI
 
-Multilingual public grievance management and agent-assisted case coordination. The platform separates citizen intake, independent review, department execution and administration. It is a release candidate, not an authorized government service or a verified production release.
+Multilingual public grievance management and agent-assisted case coordination. Citizens submit complaints to departments. Department administrators assign work and verify results, officers handle their own cases and the system administrator reviews disputes. It is a release candidate, not an authorized government service or a verified production release.
+
+## M43.1 staff access
+
+1. Sign in to **Admin → Staff accounts**. Each active department has a separate administrator slot. The reference directory supplies 20 departments. Search by code, name or email. Choose **Set email**, enter a real address and select **Approve email**. Pending addresses do not grant access until a verified Auth0 sign-in. The app does not create mailboxes or send passwords.
+2. For returning staff, sign in once to synchronize the verified address on the same issuer and subject. In **Staff accounts**, expand the matching account marked **Review required**, confirm its role and one department, then save. A missing or conflicting address is never inferred. Preserve existing assignments by mapping their owners to Officer in the same department. Reassign open work before moving an officer to a different role or department. Revoke and reissue unused invitations and approvals that predate M43.1. If you preapproved a returning staff member before their first sign-in, revoke the pending approval and confirm their existing account instead.
+3. In **Department → Officers**, add verified officer addresses, monitor workload and activate or deactivate accounts. Deactivating an officer returns unfinished work to **Queue → Unassigned**. The application checks account status on each request. Provider sign-in and the Auth0 account itself are separate.
+4. In **Queue**, the department administrator checks the case, selects an available officer, records the reason and chooses **Approve and assign**. The officer selects **Accept complaint**, **Start work** and **Submit resolution** with evidence. The department verifies the result. The citizen can close it or dispute it. **Admin → Disputes** handles independent review.
+5. Protected assignments require explicit clearance in **Admin → Staff accounts**. Keep the initial system administrator account. Additional system administrator invitations are disabled. A legacy role alone cannot confer the new permissions.
+
+Deploy the API and worker from the same revision as the frontend. The new staff screens require workflow version 43. This release uses existing tables and initializes scoped grants transactionally. No production reseed is needed. Auth0 must supply a verified email in the signed API access token or via UserInfo for the same subject. The login flow always requests openid and email. The prior production auto-assignment switch has no effect on the new manual assignment path.
 
 ## Architecture
 
@@ -87,16 +97,16 @@ The seed creates 21 scoped identities per department plus four global isolated i
 - Routine autonomous fulfillment is restricted to authorized isolated synthetic cases with validated mock receipts. It does not represent real civic work.
 - Historical evidence, sentiment and predicted SLA warnings are advisory.
 - Resend, WhatsApp, Twilio SMS and n8n have opt-in live dispatch adapters and signed callbacks. External structured intake uses verified consent and expiring account-bound capabilities. Simulation is explicitly distinguished from external delivery; real provider provisioning is not claimed.
-- Production officer assignment and inspection dispatch are opt-in and require current approval, active real departments and eligible staff. A workflow callback never establishes actual civic completion.
+- A department administrator approves and assigns each complaint. Officer acceptance creates the primary work order inside the same transaction. A workflow callback never establishes actual civic completion.
 - Review, execution, resolution, dispute and audit records remain persistent.
 
 See [live communication configuration](docs/LIVE_COMMUNICATION.md) and [release operations](docs/08_release_runbook.md). Older milestone reports in `docs/` are historical records, not current installation instructions.
 
 ## Incident coordination and predictive SLA
 
-Independent reviewers can confirm or reject suggested relationships between currently eligible cases. Confirmed members retain their own tracking, permissions, work orders and resolution decisions. The worker may prefer an eligible officer already assigned to the lead case after independent approval. Lead-case work events produce replay-safe in-app progress notices to confirmed members, without copying evidence or closing their complaints. This is coordination, not automatic shared fulfillment.
+Department administrators can confirm or reject suggested relationships between currently eligible cases. Confirmed members retain their own tracking, permissions, work orders and resolution decisions. The department administrator chooses an eligible officer for each case. Lead-case work events produce replay-safe in-app progress notices to confirmed members, without copying evidence or closing their complaints. This is coordination, not automatic shared fulfillment.
 
-The predictive worker uses verified historical duration, elapsed case and stage time, scoped department capacity, blocked work orders and recurrence counts. Its estimates are uncalibrated advisories; deadlines, approvals and officer authority are unchanged. Supervisor and reviewer views show recommended interventions.
+The predictive worker uses verified historical duration, elapsed case and stage time, scoped department capacity, blocked work orders and recurrence counts. Its estimates are uncalibrated advisories; deadlines, approvals and officer authority are unchanged. Department administrators can review recommended interventions.
 
 ## Release checks
 

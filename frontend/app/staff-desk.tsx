@@ -1,0 +1,170 @@
+'use client';
+import { useEffect, useState } from 'react';
+import { tr } from '../lib/i18n';
+import { ApiError } from '../lib/api';
+import {
+  WorkspaceFrame,
+  useWorkspaceController,
+  type WorkspaceProps,
+  type Lifecycle,
+} from './workspace-shared';
+import StaffQueue, { emptyFilter, type Filter, type CaseRow } from './staff-queue';
+import Team, { type Officer } from './team';
+import CaseActions, { type Detail } from './case-actions';
+import SupportRequests from './support-requests';
+import AgentIntelligence from './agent-intelligence';
+import { SiteEvidence, JurisdictionTransfers, CommunityPublication } from './civic-access';
+
+export default function StaffDesk({ department, ...props }: WorkspaceProps & { department: boolean }) {
+  const { lang, token, logout } = props;
+  const controller = useWorkspaceController(props, 'queue');
+  const { api, run, show, change, InitialLoaded, initialLoaded } = controller;
+  const [cases, setCases] = useState<CaseRow[]>([]),
+    [filter, setFilter] = useState(emptyFilter);
+  const [selected, select] = useState<Detail | null>(null);
+  const [compatible, setCompatible] = useState(false);
+  const [focus, setFocus] = useState('');
+  const mode = department ? 'department' : 'officer';
+  const t = (s: string) => tr(lang, s);
+  async function load(f: Filter) {
+    const params = new URLSearchParams({ mode, offset: String(f.offset), limit: '50' });
+    if (f.query) params.set('search', f.query);
+    if (f.state) params.set('state', f.state);
+    const rows = await api<CaseRow[]>('/workspace/grievances?' + params);
+    setCases(rows);
+    setFilter(f);
+    InitialLoaded(true);
+  }
+  const refresh = () => void run(() => load(filter), true);
+  useEffect(() => {
+    void run(async () => {
+      const context = await api<{ workflow_version: number }>('/workspace/role-context');
+      if (context.workflow_version !== 43) {
+        controller.Failed(true);
+        controller.M('Staff setup requires the updated API.');
+        return;
+      }
+      setCompatible(true);
+      await load(emptyFilter);
+    }, true);
+  }, [token]);
+  async function detail(id: string) {
+    const base = '/workspace/grievances/' + id;
+    const data = await api<Detail>(base + '/department-detail');
+    const [life, people] = await Promise.all([
+      department ? api<Lifecycle>('/officer/grievances/' + id + '/lifecycle') : undefined,
+      department &&
+      ['triage', 'reopened', 'human_review', 'assignment_pending', 'assigned', 'in_progress'].includes(
+        data.status,
+      )
+        ? api<Officer[]>(base + '/assignee-options')
+        : [],
+    ]);
+    if (life && life.version !== data.version) throw new ApiError(409, 'Version conflict');
+    select({ ...data, id, life, people });
+    setFocus(id);
+  }
+  function open(id: string) {
+    void run(async () => {
+      await detail(id);
+      change('queue');
+    }, true);
+  }
+  function back() {
+    select(null);
+    change('queue');
+    refresh();
+  }
+  async function act(path: string, body: object, method = 'POST', done = false) {
+    if (!selected) return;
+    await run(async () => {
+      await api('/officer/grievances/' + selected.id + path, method, body);
+      const id = selected.id;
+      select(null);
+      await load(filter);
+      if (!done) await detail(id);
+    });
+  }
+  const menus = !compatible
+    ? ['queue', 'notifications', 'guide']
+    : department
+      ? [
+          'queue',
+          'team',
+          'coordination',
+          'intelligence',
+          'jurisdiction',
+          'communityPublication',
+          'siteEvidence',
+          'notifications',
+          'guide',
+        ]
+      : ['queue', 'siteEvidence', 'notifications', 'guide'];
+  return (
+    <WorkspaceFrame
+      controller={{
+        ...controller,
+        change: (m) => {
+          select(null);
+          change(m);
+          if (m === 'queue') refresh();
+        },
+      }}
+      props={props}
+      route={department ? 2 : 1}
+      menus={menus}
+    >
+      {!compatible && !controller.busy && (
+        <button onClick={() => window.location.reload()}>{t('Refresh')}</button>
+      )}
+      {compatible &&
+        show('queue') &&
+        (!initialLoaded && !controller.busy ? (
+          <button onClick={refresh}>{t('Refresh cases')}</button>
+        ) : selected ? (
+          <CaseActions
+            key={selected.id + selected.version}
+            {...props}
+            item={selected}
+            department={department}
+            back={back}
+            refresh={() => open(selected.id)}
+            act={act}
+            intelligence={() => change('intelligence')}
+          />
+        ) : (
+          initialLoaded && (
+            <StaffQueue
+              lang={lang}
+              department={department}
+              cases={cases}
+              open={open}
+              filter={filter}
+              search={(f) => void run(() => load(f), true)}
+            />
+          )
+        ))}
+      {department && show('team') && <Team {...props} />}
+      {department && show('coordination') && (
+        <SupportRequests {...props} cases={cases} onChange={refresh} />
+      )}
+      {department && show('intelligence') && (
+        <AgentIntelligence
+          token={token}
+          lang={lang}
+          cases={cases}
+          initialId={focus}
+          onReview={open}
+          logout={logout}
+        />
+      )}
+      {department && show('jurisdiction') && (
+        <JurisdictionTransfers {...props} cases={cases} onRefresh={refresh} />
+      )}
+      {department && show('communityPublication') && (
+        <CommunityPublication {...props} cases={cases} onRefresh={refresh} />
+      )}
+      {show('siteEvidence') && <SiteEvidence {...props} cases={cases} onRefresh={refresh} />}
+    </WorkspaceFrame>
+  );
+}

@@ -1,0 +1,378 @@
+'use client';
+import { useState } from 'react';
+import { tr } from '../lib/i18n';
+import IncidentView from './incident-view';
+import { PhotoPairInput, RecordedObservation, type PhotoInput } from './evidence-comparison';
+import type { WorkspaceProps, Lifecycle } from './workspace-shared';
+import { Deadline } from './staff-queue';
+import type { Officer } from './team';
+
+type Order = {
+  id: string;
+  title: string;
+  department_id: string;
+  current_cycle: boolean;
+  status: string;
+  version: number;
+};
+export type Detail = {
+  id: string;
+  reference: string;
+  status: string;
+  category: string;
+  locality: string;
+  description: string;
+  due_at: string | null;
+  version: number;
+  primary_department_id: string;
+  protected: boolean;
+  assignee_email?: string;
+  assignee_name?: string;
+  support_blocked: boolean;
+  order_summaries: Order[];
+  people: Officer[];
+  life?: Lifecycle;
+  assignment?: { designated: boolean; acknowledged: boolean; assigned_to_me: boolean };
+};
+type Props = WorkspaceProps & {
+  item: Detail;
+  department: boolean;
+  back: () => void;
+  refresh: () => void;
+  intelligence: () => void;
+  act: (path: string, body: object, method?: string, done?: boolean) => Promise<void>;
+};
+export default function CaseActions({
+  item: g,
+  lang,
+  token,
+  logout,
+  act,
+  department,
+  back,
+  refresh,
+  intelligence,
+}: Props) {
+  const t = (s: string) => tr(lang, s);
+  const [officer, setOfficer] = useState(''),
+    [reason, setReason] = useState(''),
+    [question, setQuestion] = useState('');
+  const [summary, setSummary] = useState(''),
+    [observations, observe] = useState<Record<string, string>>({});
+  const [before, setBefore] = useState(''),
+    [after, setAfter] = useState('');
+  const [photos, update] = useState<PhotoInput>({}),
+    [photoBusy, setPhotoBusy] = useState(false);
+  const [more, setMore] = useState(false);
+  const { version, status, assignment, life } = g;
+  const active = ['assigned', 'in_progress'].includes(status);
+  const orders = (g.order_summaries || []).filter((o) => o.current_cycle);
+  const primary = orders.filter((o) => o.department_id === g.primary_department_id);
+  const ready =
+    primary.length > 0 &&
+    orders.every(
+      (o) =>
+        o.status === 'completed' ||
+        (o.department_id === g.primary_department_id && o.status === 'in_progress'),
+    );
+  const eligible = g.people.filter((p) => p.available && p.email !== g.assignee_email);
+  const reassign = !!assignment?.designated;
+  const waiting = !!life?.dispute || status === 'disputed';
+  return (
+    <section className="desk">
+      <div className="desk-title">
+        <button className="secondary" type="button" onClick={back}>
+          ← {t('Queue')}
+        </button>
+        <button className="secondary" type="button" onClick={refresh}>
+          {t('Refresh')}
+        </button>
+      </div>
+      <article className="desk-card">
+        <div className="desk-title">
+          <h3>{t(g.category)}</h3>
+          <span className="desk-tag">{t(status.replaceAll('_', ' '))}</span>
+        </div>
+        <small>{g.reference}</small>
+        <p>
+          <strong>{t('Locality')}</strong> · {g.locality || '—'}
+        </p>
+        <p className="desk-report">{g.description}</p>
+        <Deadline date={g.due_at} lang={lang} />
+        {life?.clarifications?.map((row, i) => (
+          <p key={i}>
+            {row.question} <strong>{row.response}</strong>
+          </p>
+        ))}
+        {reassign && department && (
+          <p>
+            {t('Assigned officer')} ·{' '}
+            <strong>{g.assignee_email || g.assignee_name || t('Verification pending')}</strong> ·{' '}
+            {t(assignment?.acknowledged ? 'Accepted' : 'Pending')}
+          </p>
+        )}
+      </article>
+      {department ? (
+        <div className="desk-card">
+          {waiting && <p>{t('Independent dispute review required before new assignment')}</p>}
+          {['submitted', 'enrichment_pending', 'enrichment_delayed'].includes(status) && (
+            <>
+              <p>{t('Review the complaint while analysis is pending.')}</p>
+              <button onClick={() => act('/prepare-review', { expected_grievance_version: version })}>
+                {t('Prepare for manual review')}
+              </button>
+            </>
+          )}
+          {!waiting &&
+            (['triage', 'reopened', 'human_review', 'assignment_pending'].includes(status) ||
+              active) && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (officer && reason.trim())
+                    void act(
+                      '/assign-officer',
+                      { version, assignee_user_id: officer, reason: reason.trim() },
+                      'POST',
+                      true,
+                    );
+                }}
+              >
+                <h3>{t(reassign ? 'Reassign officer' : 'Assign complaint')}</h3>
+                {!eligible.length && (
+                  <p role="status">
+                    {t('No eligible officer. Check availability and clearance in Officers.')}
+                  </p>
+                )}
+                <label>
+                  {t('Assigned officer')}
+                  <select required value={officer} onChange={(e) => setOfficer(e.target.value)}>
+                    <option value="">{t('Choose officer')}</option>
+                    {g.people.map((p) => (
+                      <option
+                        key={p.id}
+                        disabled={!p.available || p.email === g.assignee_email}
+                        value={p.id}
+                      >
+                        {p.email || p.name} ·{' '}
+                        {t(!p.active ? 'Inactive' : !p.available ? 'Unavailable' : 'Active')} ·{' '}
+                        {p.active_workload}/{p.capacity}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  {t('Assignment reason')}
+                  <input
+                    maxLength={1000}
+                    required
+                    value={reason}
+                    onChange={(e) => setReason(e.target.value)}
+                  />
+                </label>
+                <button disabled={!officer || !reason.trim()}>
+                  {t(reassign ? 'Reassign officer' : 'Approve and assign')}
+                </button>
+              </form>
+            )}
+          {status === 'triage' && (
+            <details>
+              <summary>{t('Request clarification')}</summary>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void act('/clarification', { version, text: question }, 'POST', true);
+                }}
+              >
+                <label>
+                  {t('Question')}
+                  <textarea
+                    required
+                    maxLength={4000}
+                    value={question}
+                    onChange={(e) => setQuestion(e.target.value)}
+                  />
+                </label>
+                <button disabled={!question.trim()}>{t('Request clarification')}</button>
+              </form>
+            </details>
+          )}
+          {status === 'awaiting_clarification' && <p>{t('Awaiting clarification')}</p>}
+          {status === 'resolution_proposed' && (
+            <>
+              <h3>{t('Resolution summary')}</h3>
+              <p>{life?.resolution}</p>
+              {life?.observations?.map((item, i) => (
+                <RecordedObservation key={i} item={item} token={token} lang={lang} gid={g.id} />
+              ))}
+              <button
+                disabled={!life?.resolution}
+                onClick={() => act('/resolution/approve', { version }, 'POST', true)}
+              >
+                {t('Approve resolution')}
+              </button>
+            </>
+          )}
+        </div>
+      ) : (
+        <div className="desk-card">
+          {status === 'resolution_proposed' && <p>{t('Awaiting department verification')}</p>}
+          {active && assignment?.assigned_to_me && !assignment.acknowledged && (
+            <button onClick={() => act('/accept', { version })}>{t('Accept complaint')}</button>
+          )}
+          {active && assignment?.assigned_to_me && assignment.acknowledged && (
+            <>
+              {!primary.length && (
+                <button onClick={() => act('/prepare-work', { version })}>{t('Prepare work')}</button>
+              )}
+              {primary
+                .filter((o) => o.status === 'created')
+                .map((o) => (
+                  <div key={o.id}>
+                    {primary.length > 1 && <p>{o.title}</p>}
+                    <button
+                      onClick={() =>
+                        act(
+                          '/work-orders/' + o.id,
+                          { version: o.version, status: 'in_progress' },
+                          'PATCH',
+                        )
+                      }
+                    >
+                      {t('Start work')}
+                    </button>
+                  </div>
+                ))}
+              {(orders.length > 1 || g.support_blocked) &&
+                primary
+                  .filter((o) => o.status === 'in_progress')
+                  .map((o) => (
+                    <div key={o.id}>
+                      <p>{o.title}</p>
+                      <button
+                        onClick={() =>
+                          act(
+                            '/work-orders/' + o.id,
+                            { version: o.version, status: 'completed' },
+                            'PATCH',
+                          )
+                        }
+                      >
+                        {t('Mark completed')}
+                      </button>
+                    </div>
+                  ))}
+              {g.support_blocked && <p>{t('Pending or unfinished departmental support')}</p>}
+              {ready && !g.support_blocked && (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void act(
+                      '/submit-resolution',
+                      {
+                        version,
+                        text: summary.trim(),
+                        evidence_items: orders.map((o) => ({
+                          order_id: o.id,
+                          observation: observations[o.id]?.trim(),
+                          ...(o.id === primary[0]?.id
+                            ? {
+                                ...photos,
+                                before_observation: before.trim(),
+                                after_observation: after.trim(),
+                              }
+                            : {}),
+                        })),
+                      },
+                      'POST',
+                      true,
+                    );
+                  }}
+                >
+                  <label>
+                    {t('Resolution summary')}
+                    <textarea
+                      required
+                      value={summary}
+                      maxLength={4000}
+                      onChange={(e) => setSummary(e.target.value)}
+                    />
+                  </label>
+                  {orders.map((o) => (
+                    <label key={o.id}>
+                      {t('Evidence')} {orders.length > 1 && o.title}
+                      <textarea
+                        maxLength={1000}
+                        required
+                        value={observations[o.id] || ''}
+                        onChange={(e) => observe({ ...observations, [o.id]: e.target.value })}
+                      />
+                    </label>
+                  ))}
+                  <details>
+                    <summary>{t('Before and after')}</summary>
+                    <label>
+                      {t('Before')}
+                      <textarea
+                        maxLength={1000}
+                        value={before}
+                        onChange={(e) => setBefore(e.target.value)}
+                      />
+                    </label>
+                    <label>
+                      {t('After')}
+                      <textarea
+                        maxLength={1000}
+                        value={after}
+                        onChange={(e) => setAfter(e.target.value)}
+                      />
+                    </label>
+                  </details>
+                  {!g.protected && (
+                    <details>
+                      <summary>{t('Site evidence')}</summary>
+                      <PhotoPairInput
+                        lang={lang}
+                        value={photos}
+                        onChange={update}
+                        onBusy={setPhotoBusy}
+                      />
+                    </details>
+                  )}
+                  <button
+                    disabled={
+                      photoBusy ||
+                      Boolean(before.trim()) !== Boolean(after.trim()) ||
+                      !summary.trim() ||
+                      orders.some((o) => !observations[o.id]?.trim()) ||
+                      Boolean(photos.before_photo) !== Boolean(photos.after_photo)
+                    }
+                  >
+                    {t('Submit resolution')}
+                  </button>
+                </form>
+              )}
+            </>
+          )}
+        </div>
+      )}
+      {department && (
+        <button className="secondary" onClick={intelligence}>
+          {t('Intelligence')}
+        </button>
+      )}
+      <details onToggle={(e) => setMore(e.currentTarget.open)}>
+        <summary>{t('Incident relationship map')}</summary>
+        {more && (
+          <IncidentView
+            token={token}
+            id={g.id}
+            mode={department ? 'department' : 'officer'}
+            lang={lang}
+            logout={logout}
+          />
+        )}
+      </details>
+    </section>
+  );
+}

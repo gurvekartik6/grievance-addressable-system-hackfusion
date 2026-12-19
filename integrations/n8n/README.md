@@ -1,9 +1,8 @@
 # JanSahayak AI — n8n assignment event integration
 
-This is an importable, inactive n8n workflow for the two existing backend events
-`execution.officer_designated` and `execution.officer_reassigned`. It accepts only
-the three dispatch metadata fields and a matching Idempotency-Key; it does not
-receive names, complaint text, location, contact details, or grievance IDs.
+The inactive export accepts assignment and reassignment by default. For an existing journal, apply [upgrade_m43.sql](upgrade_m43.sql) as the owner of the dedicated journal database, then import and activate the updated export with the existing credentials. Fresh installations use [setup.sql](setup.sql). Set N8N_LIFECYCLE_EVENTS=true on the API and worker only after the journal and workflow are ready.
+
+The optional events cover officer acceptance, an unavailable assignment, SLA alerts, resolution proposals and verified resolutions. The workflow accepts only three dispatch metadata fields and a matching Idempotency-Key. Names, complaint text, locations, contact details and grievance IDs stay outside this workflow.
 
 An actual assignment event is recorded once in a separate PostgreSQL journal.
 Only after the database commits the record does the webhook return
