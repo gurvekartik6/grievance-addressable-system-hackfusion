@@ -6,7 +6,7 @@ import os
 from datetime import datetime,timezone,timedelta
 from hashlib import sha256
 from uuid import uuid4
-from sqlalchemy import select, update, text
+from sqlalchemy import select, update
 from sqlalchemy.dialects.postgresql import insert
 from backend.app.models.registry import IdempotencyRecord
 from backend.app.agents.gemini import Gemini,GeminiFailure

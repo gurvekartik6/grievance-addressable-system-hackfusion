@@ -8,7 +8,7 @@ from backend.app.core.department_names import normalize_department_name, normali
 from backend.app.core.auth import principal
 from backend.app.infrastructure.database.session import get_db_session
 from backend.app.api.v1.endpoints.enrollment import require_admin,enrollment_lock
-from backend.app.services.staff_email import APPROVAL_SCOPE,DIRECTORY_SCOPE,normalize_email,key
+from backend.app.services.staff_email import APPROVAL_SCOPE,DIRECTORY_SCOPE,normalize_email,key,has_pending_invite
 from backend.app.models.registry import IdempotencyRecord,Department,User,AuditLog
 from backend.app.services.staff_roles import check_slot,department_scope,roster,change_status
 router=APIRouter()
@@ -38,6 +38,8 @@ async def approve(data:Approval,actor=Depends(principal),db=Depends(get_db_sessi
         await enrollment_lock(db)
         await check_slot(db,data.portal,data.department_id)
         if await db.scalar(select(User.id).where(func.lower(User.email)==email)): raise HTTPException(409,'Staff email already assigned')
+        if await has_pending_invite(db,email):
+            raise HTTPException(409,'Staff email already approved')
         digest=key(email)
         row=await db.scalar(select(IdempotencyRecord).where(IdempotencyRecord.scope==APPROVAL_SCOPE,IdempotencyRecord.idempotency_key==digest).with_for_update())
         if row and row.status!='revoked': raise HTTPException(409,'Staff email already approved')
@@ -64,7 +66,12 @@ async def revoke(approval_id:UUID,actor=Depends(principal),db=Depends(get_db_ses
 @router.get('/admin/department-contact-directory')
 async def directory(response:Response,actor=Depends(principal),db=Depends(get_db_session)):
     require_admin(actor);response.headers['Cache-Control']='no-store'
-    rows=(await db.execute(select(IdempotencyRecord,Department.id,Department.name).join(Department,Department.id==IdempotencyRecord.resource_id).where(IdempotencyRecord.scope==DIRECTORY_SCOPE).order_by(Department.name).limit(200))).all()
+    r = IdempotencyRecord
+    preferred = (select(r.id).where(r.scope==DIRECTORY_SCOPE, r.resource_id==Department.id)
+        .order_by((r.status=='configured').desc(),r.updated_at.desc(),r.id)
+        .correlate(Department).limit(1).scalar_subquery())
+    rows = (await db.execute(select(r, Department.id, Department.name).select_from(Department)
+        .join(r, r.id==preferred).where(Department.is_active.is_(True)).order_by(Department.name))).all()
     return [{'department_id':str(department_id),'department':name,**(row.response_snapshot or {})} for row,department_id,name in rows]
 
 class DepartmentContactEmail(BaseModel):
@@ -83,7 +90,8 @@ async def set_department_contact_email(department_id:UUID,data:DepartmentContact
         row=await db.scalar(select(IdempotencyRecord).where(
             IdempotencyRecord.scope==DIRECTORY_SCOPE,
             IdempotencyRecord.resource_id==department_id,
-        ).order_by(IdempotencyRecord.created_at.desc()).limit(1).with_for_update())
+        ).order_by((IdempotencyRecord.status=='configured').desc(),
+            IdempotencyRecord.updated_at.desc(),IdempotencyRecord.id).limit(1).with_for_update())
         snapshot=dict(row.response_snapshot or {}) if row else {}
         snapshot.update({
             'email':email,
@@ -91,10 +99,11 @@ async def set_department_contact_email(department_id:UUID,data:DepartmentContact
             'operational':True,
         })
         if row:
+            row.request_hash=key(email)
             row.status='configured'
             row.response_snapshot=snapshot
         else:
-            digest=key('department-contact:'+str(department_id))
+            digest=key(department.source_department_id or 'department-contact:'+str(department_id))
             row=IdempotencyRecord(
                 scope=DIRECTORY_SCOPE,
                 idempotency_key=digest,
@@ -112,7 +121,7 @@ async def set_department_contact_email(department_id:UUID,data:DepartmentContact
             action='department.contact_email_updated',
             subject_type='department',
             subject_id=department_id,
-            after_snapshot={'email':email},
+            after_snapshot={'operational':True},
         ))
     return {'department_id':str(department_id),'email':email,'operational':True}
 
@@ -128,14 +137,14 @@ async def create_department(data:NewDepartment,actor=Depends(principal),db=Depen
     try:
         async with db.begin():
             await enrollment_lock(db)
-            if await db.scalar(select(Department.id).where(Department.code==data.code.upper())): raise HTTPException(409,'Department already exists')
-            if await db.scalar(select(Department.id).where(Department.is_active.is_(True),normalized_department_name_sql(Department.name)==name.lower()).limit(1)): raise HTTPException(409,'A department with this name already exists. Select the existing department instead.')
+            if await db.scalar(select(Department.id).where(func.upper(Department.code)==data.code.upper()).limit(1)): raise HTTPException(409,'Department code already exists')
+            if await db.scalar(select(Department.id).where(Department.is_active.is_(True),normalized_department_name_sql(Department.name)==name.lower()).limit(1)): raise HTTPException(409,'Department name already exists')
             d=Department(code=data.code.upper(),name=name,is_active=True,is_real_contact=False)
             db.add(d);await db.flush()
             db.add(AuditLog(actor_user_id=actor.user_id,actor_type='user',action='department.created',subject_type='department',subject_id=d.id,after_snapshot={'code':d.code}))
             return {'id':str(d.id),'name':d.name,'code':d.code}
     except IntegrityError as exc:
-        raise HTTPException(409,'Department conflicts with an existing record. Select the existing department instead.') from exc
+        raise HTTPException(409,'Department already exists') from exc
 
 
 @router.get('/department/officers')

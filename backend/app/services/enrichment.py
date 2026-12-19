@@ -5,7 +5,7 @@ import json
 from backend.app.core.config import settings
 from datetime import datetime, timezone
 from uuid import uuid4
-from backend.app.models.registry import (Grievance, GrievanceStatusHistory, AuditLog, WorkflowExecution, WorkflowStep, AIActionLog, AgentRun)
+from backend.app.models.registry import (GrievanceStatusHistory, AuditLog, WorkflowExecution, WorkflowStep, AIActionLog, AgentRun)
 from backend.app.services.governance import context, active_policy
 from backend.app.agents.workflow import build_intake_graph
 from backend.app.agents.tracing import trace_step

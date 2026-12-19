@@ -5,7 +5,6 @@ from datetime import datetime,timedelta,timezone
 from hashlib import sha256
 import hmac
 import json
-import re
 from urllib.parse import parse_qs,urlsplit
 from fastapi import HTTPException
 from sqlalchemy import select,text

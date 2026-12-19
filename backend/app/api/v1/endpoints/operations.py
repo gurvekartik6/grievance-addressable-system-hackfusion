@@ -3,7 +3,7 @@ from datetime import datetime, timezone, timedelta
 from fastapi import APIRouter, Depends, HTTPException, Query
 from uuid import UUID
 import os
-from sqlalchemy import select, func, and_
+from sqlalchemy import select, func
 from backend.app.core.auth import principal
 from backend.app.infrastructure.database.session import get_db_session
 from backend.app.models.registry import (Grievance, GrievanceCategory, GrievanceStatusHistory, WorkflowExecution, OutboxEvent, SLARecord, PolicyVersion, AuditLog, WorkOrder, Department)

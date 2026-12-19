@@ -7,7 +7,6 @@ from uuid import uuid4
 from fastapi import HTTPException
 from fastapi.encoders import jsonable_encoder
 from sqlalchemy import select,func,text
-from sqlalchemy.dialects.postgresql import insert
 from backend.app.models.registry import IdempotencyRecord,ExternalIdentity,AgentRun,AgentToolCall,AIActionLog
 from backend.app.services.demo_identity import enabled,PROVIDER
 from backend.app.services.agent_tools import execute_citizen_tool

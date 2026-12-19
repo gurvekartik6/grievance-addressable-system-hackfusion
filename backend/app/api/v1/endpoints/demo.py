@@ -4,7 +4,6 @@ from backend.app.infrastructure.database.session import get_db_session
 from backend.app.services.demo_identity import enabled,authenticate,renew
 from backend.app.core.auth import bearer
 from fastapi.security import HTTPAuthorizationCredentials
-from backend.app.core.rate_limits import take_quota
 from collections import OrderedDict
 from time import monotonic
 router=APIRouter()

@@ -3,7 +3,7 @@ from contextlib import nullcontext
 from datetime import datetime, timezone
 from uuid import uuid4
 from fastapi import HTTPException
-from sqlalchemy import select, and_, or_
+from sqlalchemy import select
 from backend.app.models.registry import Citizen, ResolutionRecord, CitizenDispute, WorkOrder, Assignment, GrievanceDepartment
 from backend.app.services.governance import context, active_policy, transition, authorize
 from backend.app.services.execution import approved, authorize as execution_authorize, acknowledged_assignment, cycle_order_filter, unfinished_support

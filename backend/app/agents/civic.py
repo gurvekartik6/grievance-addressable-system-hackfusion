@@ -1,6 +1,6 @@
 """Synthetic-only aggregate intelligence; no external calls or business mutations."""
 from collections import Counter, defaultdict
-from datetime import date, timedelta, datetime
+from datetime import timedelta, datetime
 from hashlib import sha256
 import json
 import math

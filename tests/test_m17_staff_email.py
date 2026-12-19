@@ -156,3 +156,7 @@ def test_department_invitation_rejects_nonmatching_verified_email(email):
             Enrollment(portal='department',invitation='single-use-code-123456789012',display_name='Staff'),
             actor=actor,db=Database()))
     assert exc.value.status_code==403
+
+@pytest.mark.parametrize("bad",["a..b@org.in","a@org..in","b@-host.in","c@bad-.in",".staff@dept.in","staff.@dept.in"])
+def test_malformed_staff_addresses_rejected(bad):
+    assert normalize_email(bad) is None

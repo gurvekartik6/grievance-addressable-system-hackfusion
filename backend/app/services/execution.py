@@ -4,11 +4,11 @@ from datetime import datetime, timezone
 from uuid import uuid4
 from fastapi import HTTPException
 from sqlalchemy import select, func
-from backend.app.models.registry import (Assignment, WorkOrder, WorkOrderDependency, Department, GrievanceCategory, GrievanceDepartment, HumanReview, AuditLog, OutboxEvent)
+from backend.app.models.registry import (Assignment, WorkOrder, WorkOrderDependency, Department, GrievanceDepartment, HumanReview, AuditLog, OutboxEvent)
 from backend.app.services.governance import context, active_policy, snapshot_matches, transition
 from backend.app.domain.policy import evaluate
 from backend.app.services.field_access import require_assigned, require_supervisor
-from backend.app.services.worker_isolation import case_filter,staff_filter
+from backend.app.services.worker_isolation import staff_filter
 
 
 def deny(message='Execution conflict'):

@@ -45,7 +45,6 @@ async def notifications(actor=Depends(principal), db=Depends(get_db_session), of
 
 @router.post('/workspace/notifications/{notification_id}/read')
 async def read_notification(notification_id: str,actor=Depends(principal),db=Depends(get_db_session)):
-    from uuid import UUID
     try: nid=UUID(notification_id)
     except ValueError: raise HTTPException(404,'Notification unavailable') from None
     if not actor.user_id: raise HTTPException(403,'Forbidden')

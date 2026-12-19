@@ -43,7 +43,6 @@ async def prepare(grievance_id:UUID,data:Version,actor=Depends(principal),db=Dep
 @router.post('/officer/grievances/{grievance_id}/retry-enrichment')
 async def retry_enrichment(grievance_id:UUID,data:Version,actor=Depends(principal),db=Depends(get_db_session)):
     from fastapi import HTTPException
-    from backend.app.models.registry import OutboxEvent
     async with db.begin():
         g,c,d=await governance.context(db,grievance_id)
         governance.authorize(actor,d,bool(g.is_sensitive or g.identity_hidden or c.sensitive or c.identity_hiding))

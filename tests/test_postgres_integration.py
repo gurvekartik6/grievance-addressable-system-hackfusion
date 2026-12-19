@@ -17,6 +17,19 @@ def test_ingestion_twice():
                 datasets = load_all_datasets()
                 await ingest(session,datasets)
                 await ingest(session,datasets)
+                from backend.app.services.staff_email import sync_directory, DIRECTORY_SCOPE
+                from backend.app.models.registry import IdempotencyRecord
+                assert await sync_directory(session) == 20
+                async with session.begin():
+                    contact = await session.scalar(select(IdempotencyRecord).where(
+                        IdempotencyRecord.scope == DIRECTORY_SCOPE,
+                        IdempotencyRecord.resource_id == stable_id("department", "D002")))
+                    contact.status = "configured"
+                    contact.idempotency_key = "legacy-contact"
+                    contact.response_snapshot = {"email":"local@staff.local.org","operational":True}
+                assert await sync_directory(session) == 0
+                assert len((await session.scalars(select(IdempotencyRecord).where(
+                    IdempotencyRecord.scope == DIRECTORY_SCOPE))).all()) == 20
                 assert await session.scalar(select(func.count()).select_from(Department).where(Department.id.in_([stable_id("department", row["department_id"]) for row in datasets["department_directory.csv"]])))==20
                 assert await session.scalar(select(func.count()).select_from(GrievanceCategory).where(GrievanceCategory.id.in_([stable_id("category", row["category_id"]) for row in datasets["grievance_category_master.csv"]])))==30
                 assert await session.scalar(select(func.count()).select_from(EvidenceRecord).where(EvidenceRecord.id.in_([stable_id("history", row["grievance_id"]) for row in datasets["mock_grievance_history.csv"]])))==800

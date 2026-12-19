@@ -17,6 +17,23 @@ logger = get_logger(__name__)
 STATUS_MESSAGES = {400:'Invalid request.',401:'Your session expired. Sign in again.',403:'Your account does not have permission for this action.',404:'This record is unavailable.',405:'This action is not supported.',408:'Request timed out. Refresh the record before retrying.',413:'Request exceeds the upload limit.',415:'Unsupported request content type.',409:'State changed. Reload the record before retrying.',422:'Check the required fields and try again.',429:'Too many requests. Try again shortly.',503:'Service temporarily unavailable. Try again later.'}
 # Only fixed, reviewed business-rule strings reach the public API. Never echo database or provider errors.
 SAFE_RULES = frozenset({
+    'Use the Department administrator portal for this code.',
+    'Use the Officer portal for this code.',
+
+    'Department administrator already active or pending',
+    'Verified sign-in email required',
+    'Reissue the invitation for the new staff role',
+    'Staff email changed. Contact your administrator.',
+    'Department administrators require a single-use email-bound invitation',
+    'Sign in with the verified email used for this invitation.',
+    'Department name already exists',
+    'Department code already exists',
+    'Department already exists',
+    'Choose exactly one department',
+    'Confirm the new staff role',
+    'Approval no longer pending',
+    'Invitation no longer pending',
+
     'Resolution evidence exceeds the upload limit.','Continue securely in the portal','Consent unavailable or expired','Three distinct confirmed citizens are required for publication','Subscription limit reached','Citizen photo limit reached','Transfer requires an ordinary unassigned triage case','Channel not available for this account','A matching verified sign-in email is required','Verification already pending. Wait for expiry or withdraw consent to restart.','Verify channel first','External intake unavailable','Review current draft version first','Choose an exact category','Incident relationship changed','Incident cases are no longer compatible','Incident group requires independent review',
     "Before and after observations must be paired",
     "Before and after photos must be paired",

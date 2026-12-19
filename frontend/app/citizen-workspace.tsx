@@ -1,6 +1,6 @@
 'use client';
 import {useState,useEffect} from 'react';
-import {ApiError,ClientInputError,type Draft,type Fields,type Category,type Case,type Review} from '../lib/api';
+import {ApiError,ClientInputError,type Draft,type Fields,type Category,type Case} from '../lib/api';
 import {tr} from '../lib/i18n';
 import {EmptyState} from './service-ui';
 import {WorkspaceFrame,useWorkspaceController,Panel,ResultDetails,downloadReceipt,downloadResolution,empty,type WorkspaceProps,type Lifecycle} from './workspace-shared';
@@ -14,7 +14,7 @@ export default function CitizenWorkspace(props:WorkspaceProps){
  const {token,lang,w,logout}=props;
  const {online}=usePwa();
  const controller=useWorkspaceController(props,'chat');
- const {view,View,busy,M,Failed,InitialLoaded,api,run,submit,show,matches}=controller;
+ const {View,busy,InitialLoaded,api,run,submit,show,matches}=controller;
  const [voiceTranscript,VoiceTranscript]=useState(''),[progressId,ProgressId]=useState('');
  const [name,N]=useState(''),[categories,C]=useState<Category[]>([]),[fields,F]=useState<Fields>(empty),[draft,D]=useState<Draft|null>(null),[confirmed,CF]=useState(false),[receipt,R]=useState<unknown>(null),[savedDrafts,SavedDrafts]=useState<Draft[]|null>(null),[draftOffset,DraftOffset]=useState(0),[cases,CS]=useState<Case[]>([]),[ref,Ref]=useState('');
  const [caseOffset,CaseOffset]=useState(0),[timeline,Timeline]=useState<{status:string;at:string}[]>([]),[timelineId,TimelineId]=useState('');

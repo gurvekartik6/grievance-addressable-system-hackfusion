@@ -1,6 +1,6 @@
 """Explicitly approved public summaries; no personal or case identifiers leave this service."""
 from uuid import UUID,uuid4,uuid5,NAMESPACE_URL
-from datetime import datetime,timezone,timedelta
+from datetime import datetime,timedelta
 from sqlalchemy import select,func
 from sqlalchemy.dialects.postgresql import insert
 from backend.app.models.registry import (Grievance,GrievanceCategory,GrievanceRelation,Department,IdempotencyRecord,Notification,User,Citizen,OutboxEvent,GrievanceDepartment)

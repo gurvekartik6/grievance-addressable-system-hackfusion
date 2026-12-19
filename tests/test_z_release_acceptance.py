@@ -28,9 +28,9 @@ def test_signed_identity_multi_role_grievance_lifecycle(monkeypatch):
     for key,value in {"oidc_issuer":"https://acceptance.example.test/","oidc_audience":"release-acceptance","oidc_jwks_url":"","oidc_public_key":public,"oidc_provider":"release-acceptance","oidc_auto_provision_citizens":True}.items():
         monkeypatch.setattr(settings,key,value)
     subjects={role:"test-"+role+"-"+uuid4().hex for role in ("admin","citizen","reviewer","primary","support","arbiter","outsider","legacy","newdept")}
-    def token(role,audience="release-acceptance"):
+    def token(role,audience="release-acceptance",verified=True):
         now=datetime.now(timezone.utc)
-        return jwt.encode({"sub":subjects[role],"email":subjects[role]+"@staff.local.org","email_verified":True,"iss":settings.oidc_issuer,"aud":audience,"iat":now,"exp":now+timedelta(minutes=10)},private,algorithm="RS256")
+        return jwt.encode({"sub":subjects[role],"email":subjects[role]+"@staff.local.org","email_verified":verified,"iss":settings.oidc_issuer,"aud":audience,"iat":now,"exp":now+timedelta(minutes=10)},private,algorithm="RS256")
     async def run():
         d,s,c,a=[uuid4() for _ in range(4)]
         try:
@@ -66,6 +66,24 @@ def test_signed_identity_multi_role_grievance_lifecycle(monkeypatch):
                 wrong=await client.get("/api/v1/workspace/access",headers={"Authorization":"Bearer "+token("citizen","wrong-audience")})
                 assert wrong.status_code==401
                 assert (await call("admin","GET","/workspace/access"))["admin"]
+                # Exercise actual department forms and errors through HTTP, including a fresh directory.
+                depts = "/admin/staff-departments"
+                new = {"code":"qa-dept_02","name":"   Test   Services  "}
+                await call("citizen","POST",depts,new,403)
+                created = await call("admin","POST",depts,new,201)
+                assert created["name"]=="Test Services" and created["code"]=="QA-DEPT_02"
+                assert created in await call("admin","GET",depts)
+                assert (await call("admin","POST",depts,{**new,"name":"Other"},409))["message"]=="Department code already exists"
+                assert (await call("admin","POST",depts,{"name":"TEST  services","code":"other"},409))["message"]=="Department name already exists"
+                url=depts+"/"+created["id"]+"/contact-email"
+                contact={"email":"Desk@staff.local.org"}
+                await call("citizen","PUT",url,contact,403)
+                await call("admin","PUT",url,{"email":"desk@staff..org"},422)
+                assert (await call("admin","PUT",url,contact))["email"]=="desk@staff.local.org"
+                await call("admin","PUT",url,{"email":"desk2@staff.local.org"})
+                directory=await call("admin","GET","/admin/department-contact-directory")
+                assert [r["email"] for r in directory if r["department_id"]==created["id"]]==["desk2@staff.local.org"]
+                assert not any(row["email"]=="desk2@staff.local.org" for row in await call("admin","GET","/admin/staff-accounts"))
                 # Simulate an old login with a missing email and a different historic grant.
                 legacy_user,legacy_role,fresh_dept=uuid4(),uuid4(),uuid4()
                 async with AsyncSessionFactory() as db,db.begin():
@@ -89,11 +107,48 @@ def test_signed_identity_multi_role_grievance_lifecycle(monkeypatch):
                 department_invite=await call("admin","POST","/admin/staff-invitations",{
                     "portal":"department","department_id":str(fresh_dept),
                     "email":subjects["newdept"]+"@staff.local.org"},201)
+                conflict=await call("admin","POST","/admin/staff-invitations",{
+                    "portal":"department","department_id":str(fresh_dept),"email":"other@staff.local.org"},409)
+                assert conflict["message"]=="Department administrator already active or pending"
+                wrong_portal=await call("newdept","POST","/workspace/enroll",{
+                    "portal":"officer","display_name":"Wrong portal","invitation":department_invite["invitation"]},403)
+                assert wrong_portal["message"]=="Use the Department administrator portal for this code."
+                other_user=await call("outsider","POST","/workspace/enroll",{
+                    "portal":"officer","display_name":"Other","invitation":department_invite["invitation"]},403)
+                assert "Department administrator" not in other_user["message"]
+                listing=await call("admin","GET","/admin/staff-invitations")
+                assert department_invite["invitation"] not in str(listing)
+                assert any(row["id"]==department_invite["id"] and row["status"]=="pending" for row in listing)
+                wrong_email=await call("outsider","POST","/workspace/enroll",{
+                    "portal":"department","display_name":"Wrong","invitation":department_invite["invitation"]},403)
+                assert wrong_email["message"]=="Sign in with the verified email used for this invitation."
+                unverified=await call("newdept","POST","/workspace/enroll",{
+                    "portal":"department","display_name":"Unverified","invitation":department_invite["invitation"]},403,
+                    {"Authorization":"Bearer "+token("newdept",verified=False)})
+                assert unverified["message"]=="Verified sign-in email required"
                 await call("newdept","POST","/workspace/enroll",{
                     "portal":"department","display_name":"New department",
-                    "invitation":department_invite["invitation"]})
+                    "invitation":"  "+department_invite["invitation"]+"\n"})
                 assert (await call("newdept","GET","/workspace/access"))["department"]
                 assert (await call("newdept","GET","/department/officers"))["department_id"]==str(fresh_dept)
+                # Both orderings must reserve the same normalized address, even across departments.
+                invites="/admin/staff-invitations"
+                approvals="/admin/staff-email-approvals"
+                ticket={"portal":"officer","department_id":created["id"],"email":"one@staff.local.org"}
+                direct={**ticket,"department_id":str(fresh_dept),"email":"ONE@staff.local.org","name":"Officer"}
+                issued=await call("admin","POST",invites,ticket,201)
+                assert (await call("newdept","POST",approvals,direct,409))["message"]=="Staff email already approved"
+                await call("admin","POST",invites+"/"+issued["id"]+"/revoke")
+                revoked=await call("outsider","POST","/workspace/enroll",{
+                    "portal":"officer","display_name":"Officer","invitation":issued["invitation"]},403)
+                assert "expired" in revoked["message"]
+                await call("newdept","POST",approvals,direct,201)
+                await call("admin","POST",invites,ticket,409)
+                pending=next(r for r in await call("admin","GET",approvals) if r["email"]==ticket["email"])
+                await call("newdept","POST",approvals+"/"+pending["id"]+"/revoke")
+                await call("admin","POST",invites,ticket,201)
+                await call("admin","POST","/admin/staff-accounts/"+old["id"]+"/update",
+                    {"portal":"officer","active":False,"department_id":str(uuid4())},422)
                 for role in ("citizen","outsider","reviewer","primary","support","arbiter"):
                     assert (await call(role,"GET","/workspace/access"))["citizen"]
                 await call("citizen","POST","/admin/staff-invitations",{"portal":"department"},403)

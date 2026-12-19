@@ -1,6 +1,6 @@
 'use client';
 import {useState} from 'react';
-import {type Review,type Report} from '../lib/api';
+import {type Report} from '../lib/api';
 import {tr} from '../lib/i18n';
 
 import {WorkspaceFrame,useWorkspaceController,Panel,ResultDetails,type WorkspaceProps} from './workspace-shared';
@@ -12,9 +12,9 @@ import StaffEmail from './staff-email';
 import {KnowledgeGraph,SimulationResult} from './civic-visuals';
 import HotspotMap from './hotspot-map';
 export default function AdminWorkspace(props:WorkspaceProps){
- const {token,lang,w,logout}=props;
+ const {token,lang,logout}=props;
  const controller=useWorkspaceController(props,'operations');
- const {view,View,busy,M,Failed,InitialLoaded,api,run,submit,show,matches}=controller;
+ const {api,run,submit,show}=controller;
 
  const [result,RE]=useState<unknown>(null),[report,RP]=useState<Report|null>(null),[scenario,SC]=useState({queue:120,staff:5,jobs_per_staff_day:6,arrivals_per_day:20,sla_days:7}),[simulation,SM]=useState<unknown>(null),[graphFilter,GF]=useState('');
  const [failedEvents,FailedEvents]=useState<{id:string;event_type:string;attempt_count:number;retryable:boolean}[]|null>(null);

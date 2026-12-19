@@ -66,7 +66,7 @@ async def check_slot(db, portal, department_id, *, exclude=None, consuming=None)
             r.response_snapshot["model"].astext == "43",
             r.status == "pending",
             r.id != consuming,
-            (r.expires_at.is_(None)) | (r.expires_at > datetime.now(UTC)),
+            (r.scope == 'staff_email_approval') | (r.expires_at > datetime.now(UTC)),
         )
         .limit(1)
     )
@@ -77,7 +77,8 @@ async def check_slot(db, portal, department_id, *, exclude=None, consuming=None)
 async def record_email(db, user, email):
     from backend.app.services.staff_email import normalize_email
 
-    if not normalize_email(email):
+    email = normalize_email(email)
+    if not email:
         raise HTTPException(403, "Verified sign-in email required")
     if user.email and user.email.lower() != email:
         raise HTTPException(409, "Staff email changed. Contact your administrator.")
