@@ -2,7 +2,8 @@
 import asyncio
 import os
 from datetime import datetime,timezone
-from uuid import UUID
+from uuid import UUID,uuid4
+from backend.app.agents.tracing import trace_step
 from fastapi import APIRouter,Depends,HTTPException,Response
 from pydantic import BaseModel,ConfigDict,Field
 from sqlalchemy import select
@@ -22,6 +23,12 @@ class Intake(BaseModel):
 async def intake(data:Intake,response:Response,actor=Depends(principal),db=Depends(get_db_session)):
     if not actor.user_id or not actor.allows('citizen:self'): raise HTTPException(403,'Citizen permission required')
     response.headers['Cache-Control']='no-store'
+    trace_id=uuid4().hex
+    with trace_step('intake_advisory',trace_id) as traced:
+        result=await intake_advisory(data,db)
+    return {**result,'trace_reference':trace_id if traced else None}
+
+async def intake_advisory(data,db):
     catalog=select(GrievanceCategory,Department.name).join(Department,Department.id==GrievanceCategory.responsible_department_id).where(Department.is_active.is_(True),GrievanceCategory.sla_days.is_not(None))
     rows=list((await db.execute(catalog.order_by(GrievanceCategory.code,GrievanceCategory.id).limit(501))).all())
     truncated=len(rows)>500
@@ -37,8 +44,9 @@ async def intake(data:Intake,response:Response,actor=Depends(principal),db=Depen
     selected=next((c for c,_ in rows if c.id==data.category_candidate),None)
     from backend.app.agents.intake_hints import hints,review_priority
     from backend.app.agents.adaptive_intake import resolved_locality
-    locality,location_source=resolved_locality(data.description,data.locality_reference)
-    extracted=hints(data.description,locality)
+    with trace_step('classification'):
+        locality,location_source=resolved_locality(data.description,data.locality_reference)
+        extracted=hints(data.description,locality)
     protected=bool(protected_description(data.description) or (selected and (selected.sensitive or selected.identity_hiding)) or any(item['protected'] for item in candidates))
     # Optional private semantic ranking: never transmit citizen text externally.
     mode='local_adaptive_assistance'
@@ -46,7 +54,8 @@ async def intake(data:Intake,response:Response,actor=Depends(principal),db=Depen
     if model_path and data.description and not protected and not selected and rows:
         from backend.app.agents.private_semantic import rank_categories
         try:
-            ranked=await asyncio.wait_for(asyncio.to_thread(rank_categories,model_path,data.description,[(str(c.id),c.name,name) for c,name in rows if not c.sensitive and not c.identity_hiding]),timeout=3)
+            with trace_step('retrieval'):
+                ranked=await asyncio.wait_for(asyncio.to_thread(rank_categories,model_path,data.description,[(str(c.id),c.name,name) for c,name in rows if not c.sensitive and not c.identity_hiding]),timeout=3)
             existing={item['id']:item for item in candidates}
             for code in ranked:
                 c,name=by_code[code]
