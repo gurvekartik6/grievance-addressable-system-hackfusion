@@ -12,6 +12,18 @@ from backend.app.core.config import settings
 from backend.app.domain.grievance import missing_fields, sla_due, validate_transition
 from backend.app.agents.assistance import protected_description
 
+def should_queue_citizen_receipt(account, protected: bool) -> bool:
+    """Only queue a receipt for a non-protected case and a bound citizen email."""
+    return bool(
+        not protected
+        and settings.live_channels
+        and settings.resend_api_key
+        and settings.resend_from_email
+        and account is not None
+        and account.email
+    )
+
+
 class CitizenService:
     def __init__(self, session, user_id):
         self.db = session
@@ -165,10 +177,9 @@ class CitizenService:
             ])
             # Queue a privacy-minimal receipt only for an eligible case and a
             # verified OIDC email already bound to this exact citizen account.
-            if (not protected and settings.live_channels and settings.resend_api_key
-                    and settings.resend_from_email):
+            if not protected and settings.live_channels and settings.resend_api_key and settings.resend_from_email:
                 account = await self.db.get(User, self.user_id)
-                if account and account.email:
+                if should_queue_citizen_receipt(account, protected):
                     self.db.add(OutboxEvent(
                         aggregate_type='grievance', aggregate_id=g.id,
                         event_type='citizen.email_receipt', payload={}

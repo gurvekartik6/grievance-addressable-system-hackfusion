@@ -1,18 +1,24 @@
 """Durable, privacy-minimal Resend acknowledgement for citizen submissions.
 
-The event is written in the same transaction as grievance registration. It is
-claimed before network I/O and uses the outbox UUID as Resend's idempotency key.
-Only the verified email bound to the submitting OIDC identity is used.
+The event is written in the same transaction as grievance registration. Delivery
+uses the outbox UUID as Resend's idempotency key and never includes complaint data.
 """
 import asyncio
+import logging
 from datetime import datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
 from urllib.error import HTTPError
+
 from sqlalchemy import select
 
 from backend.app.core.config import settings
 from backend.app.models.registry import (
     Citizen, ExternalIdentity, Grievance, GrievanceCategory, OutboxEvent, User,
 )
+
+logger = logging.getLogger(__name__)
+MAX_ATTEMPTS = 5
+LEASE_SECONDS = 300
 
 
 def receipt_text(reference: str) -> str:
@@ -25,19 +31,59 @@ def receipt_text(reference: str) -> str:
     )
 
 
+def retry_delay(attempt: int, retry_after=None) -> int:
+    """Bounded exponential backoff; honour a valid provider Retry-After value."""
+    if retry_after is not None:
+        try:
+            return max(5, min(900, int(retry_after)))
+        except (TypeError, ValueError):
+            try:
+                parsed = parsedate_to_datetime(str(retry_after))
+                if parsed.tzinfo is None:
+                    parsed = parsed.replace(tzinfo=timezone.utc)
+                seconds = int((parsed - datetime.now(timezone.utc)).total_seconds())
+                return max(5, min(900, seconds))
+            except (TypeError, ValueError, OverflowError):
+                pass
+    return max(30, min(900, 30 * (2 ** max(0, attempt - 1))))
+
+
+def retryable_http_status(status: int) -> bool:
+    return status == 408 or status == 409 or status == 429 or 500 <= status <= 599
+
+
+async def _record_failure(factory, event_id, attempt, message, retry_after=None):
+    now = datetime.now(timezone.utc)
+    async with factory() as db:
+        async with db.begin():
+            row = await db.scalar(
+                select(OutboxEvent).where(OutboxEvent.id == event_id).with_for_update()
+            )
+            if row is None or row.status != "pending" or row.attempt_count != attempt:
+                return
+            if attempt >= MAX_ATTEMPTS:
+                row.status = "dead_letter"
+                row.last_error = message
+                return
+            row.status = "pending"
+            row.available_at = now + timedelta(seconds=retry_delay(attempt, retry_after))
+            row.last_error = message
+
+
 async def process_citizen_receipt(factory) -> bool:
-    """Send one queued citizen receipt; return whether an event was handled."""
+    """Send one queued citizen receipt with bounded, idempotent retries."""
     if not (settings.live_channels and settings.resend_api_key and settings.resend_from_email):
         return False
 
     async with factory() as db:
         async with db.begin():
+            now = datetime.now(timezone.utc)
             event = await db.scalar(
                 select(OutboxEvent)
                 .where(
                     OutboxEvent.event_type == "citizen.email_receipt",
                     OutboxEvent.status == "pending",
-                    OutboxEvent.available_at <= datetime.now(timezone.utc),
+                    OutboxEvent.available_at <= now,
                 )
                 .order_by(OutboxEvent.created_at, OutboxEvent.id)
                 .limit(1)
@@ -70,6 +116,7 @@ async def process_citizen_receipt(factory) -> bool:
                     or not grievance.public_reference):
                 event.status = "dead_letter"
                 event.last_error = "Receipt not eligible: verified citizen destination unavailable"
+                logger.warning("Citizen receipt ineligible event_id=%s", event.id)
                 return True
 
             from backend.app.services.staff_email import normalize_email
@@ -77,16 +124,20 @@ async def process_citizen_receipt(factory) -> bool:
             if not target:
                 event.status = "dead_letter"
                 event.last_error = "Receipt not eligible: invalid verified destination"
+                logger.warning("Citizen receipt has invalid destination event_id=%s", event.id)
                 return True
 
-            event.status = "dead_letter"
+            # Keep the event pending with a lease. A process crash during provider I/O
+            # therefore becomes retryable, while the stable idempotency key prevents
+            # duplicate Resend submissions within the provider's idempotency window.
             event.attempt_count += 1
-            event.last_error = "Delivery outcome unknown; reconcile with Resend"
+            attempt = event.attempt_count
+            event.available_at = now + timedelta(seconds=LEASE_SECONDS)
+            event.last_error = "Resend delivery attempt in progress"
             event_id = event.id
             reference = grievance.public_reference
             recipient = target
 
-    # Never hold a database transaction open during provider I/O.
     from backend.app.services.live_communication import post_json
     try:
         result = await asyncio.to_thread(
@@ -103,27 +154,26 @@ async def process_citizen_receipt(factory) -> bool:
                 "text": receipt_text(reference),
             },
         )
-        receipt_id = result.get("id")
+        receipt_id = result.get("id") if isinstance(result, dict) else None
         if not isinstance(receipt_id, str) or not receipt_id or len(receipt_id) > 180:
             raise ValueError("Invalid Resend acknowledgement")
     except HTTPError as exc:
-        if exc.code == 429:
-            try:
-                delay = max(5, min(900, int(exc.headers.get("Retry-After", "30"))))
-            except (ValueError, TypeError, AttributeError):
-                delay = 30
-            async with factory() as db:
-                async with db.begin():
-                    row = await db.scalar(
-                        select(OutboxEvent).where(OutboxEvent.id == event_id).with_for_update()
-                    )
-                    if row and row.status == "dead_letter" and row.attempt_count < 5:
-                        row.status = "pending"
-                        row.available_at = datetime.now(timezone.utc) + timedelta(seconds=delay)
-                        row.last_error = "Resend rate limit"
+        retry_after = exc.headers.get("Retry-After") if exc.headers else None
+        message = f"Resend HTTP {exc.code}"
+        await _record_failure(
+            factory, event_id, attempt,
+            message if retryable_http_status(exc.code) else message + " (permanent)",
+            retry_after if retryable_http_status(exc.code) else None,
+        )
+        logger.warning("Citizen receipt provider response event_id=%s status=%s", event_id, exc.code)
         return True
-    except Exception:
-        # A timeout or transport failure is ambiguous. Do not blindly resend.
+    except Exception as exc:
+        error_type = type(exc).__name__
+        await _record_failure(factory, event_id, attempt, f"Resend transport failure ({error_type})")
+        logger.warning(
+            "Citizen receipt provider transport failure event_id=%s error_type=%s",
+            event_id, error_type,
+        )
         return True
 
     async with factory() as db:
@@ -131,8 +181,9 @@ async def process_citizen_receipt(factory) -> bool:
             row = await db.scalar(
                 select(OutboxEvent).where(OutboxEvent.id == event_id).with_for_update()
             )
-            if row and row.status == "dead_letter":
+            if row and row.status == "pending" and row.attempt_count == attempt:
                 row.status = "published"
                 row.published_at = datetime.now(timezone.utc)
                 row.last_error = None
+                logger.info("Citizen receipt accepted by Resend event_id=%s", event_id)
     return True
