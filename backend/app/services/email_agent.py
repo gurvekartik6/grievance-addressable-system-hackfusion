@@ -1,0 +1,26 @@
+"""Deterministic, privacy-preserving transactional email agent."""
+from html import escape
+
+MESSAGES = {
+    "en": ("Grievance registered", "Your grievance has been registered successfully.", "Account update", "An update is available in your account.", "Sign in to JanSahayak AI to view the details."),
+    "hi": ("शिकायत दर्ज हुई", "आपकी शिकायत सफलतापूर्वक दर्ज हो गई है।", "खाते की सूचना", "आपके खाते में नई सूचना उपलब्ध है।", "विवरण देखने के लिए JanSahayak AI में साइन इन करें।"),
+    "mr": ("तक्रार नोंदवली", "आपली तक्रार यशस्वीरीत्या नोंदवली आहे.", "खात्याची सूचना", "आपल्या खात्यात नवीन सूचना उपलब्ध आहे.", "तपशील पाहण्यासाठी JanSahayak AI मध्ये साइन इन करा."),
+    "gu": ("ફરિયાદ નોંધાઈ", "તમારી ફરિયાદ સફળતાપૂર્વક નોંધાઈ છે.", "ખાતાની માહિતી", "તમારા ખાતામાં નવી માહિતી ઉપલબ્ધ છે.", "વિગતો જોવા JanSahayak AI માં સાઇન ઇન કરો."),
+    "te": ("ఫిర్యాదు నమోదైంది", "మీ ఫిర్యాదు విజయవంతంగా నమోదైంది.", "ఖాతా సమాచారం", "మీ ఖాతాలో కొత్త సమాచారం అందుబాటులో ఉంది.", "వివరాల కోసం JanSahayak AI లో సైన్ ఇన్ చేయండి."),
+}
+
+def compose(event, language="en", *, citizen=False, reply=None):
+    """Never include complaint text, personal details or untrusted HTML."""
+    lang = str(language or "en").lower().replace("_", "-").split("-")[0]
+    registered, confirmation, update, notice, action = MESSAGES.get(lang, MESSAGES["en"])
+    subject, message = (registered, confirmation) if citizen and event == "grievance.submitted" else (update, notice)
+    if reply:
+        message = reply
+    text = f"{message}\n\n{action}\n\nJanSahayak AI"
+    html = (
+        '<div style="font-family:Arial,sans-serif;max-width:600px;margin:auto;padding:24px;color:#172033">'
+        '<h2 style="color:#174a7e">JanSahayak AI</h2>'
+        f'<h3>{escape(subject)}</h3><p>{escape(message)}</p><p>{escape(action)}</p>'
+        '<hr><p>JanSahayak AI</p></div>'
+    )
+    return {"subject": f"JanSahayak AI — {subject}", "text": text, "html": html}
