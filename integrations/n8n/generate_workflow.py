@@ -8,7 +8,7 @@ VALIDATE = """const item = $input.first().json;
 const body = item.body;
 const headers = item.headers || {};
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-const eventTypes = new Set(['execution.officer_designated', 'execution.officer_reassigned','execution.assignment_acknowledged','execution.assignment_unavailable','execution.sla_alert','lifecycle.resolution_proposed','lifecycle.resolved']);
+const eventTypes = new Set(['execution.officer_designated', 'execution.officer_reassigned','execution.assignment_acknowledged','execution.assignment_unavailable','execution.sla_alert','lifecycle.resolution_proposed','lifecycle.resolved','grievance.submitted','lifecycle.reopened','lifecycle.clarification_requested','lifecycle.closed']);
 const valid = body !== null && typeof body === 'object' && !Array.isArray(body)
   && Object.keys(body).sort().join(',') === 'dispatch_id,event_id,event_type'
   && typeof body.dispatch_id === 'string' && uuid.test(body.dispatch_id)
@@ -48,7 +48,7 @@ respond("Acknowledge committed event",[960,-100],
     '={{ $json.accepted === true ? {accepted:true,dispatch_id:$json.dispatch_id} : {accepted:false,error:"dispatch_conflict"} }}',
     "={{ $json.http_status }}")
 boolean_if("Accepted event?",[1200,-100],"={{ $json.accepted === true }}")
-add("Retry due callbacks","scheduleTrigger",1.2,[1200,200],{"rule":{"interval":[{"field":"minutes","minutesInterval":5}]}})
+add("Retry due callbacks","scheduleTrigger",1.2,[1200,200],{"rule":{"interval":[{"field":"minutes","minutesInterval":15}]}})
 postgres("Claim and sign callback",[1440,0],"SELECT * FROM jansahayak_n8n.claim_callback()")
 boolean_if("Callback available?",[1680,0],"={{ typeof $json.dispatch_id === 'string' && typeof $json.lease_id === 'string' && typeof $json.body === 'string' && typeof $json.signature === 'string' && typeof $json.stamp === 'string' }}")
 add("Send signed completion","httpRequest",4.2,[1920,0],{
@@ -59,6 +59,7 @@ add("Send signed completion","httpRequest",4.2,[1920,0],{
     "sendBody":True,"contentType":"raw","rawContentType":"application/json","body":"={{ $json.body }}",
     "options":{"timeout":15000,"redirect":{"redirect":{"followRedirects":False}},
                "response":{"response":{"fullResponse":True,"neverError":True,"responseFormat":"json"}}}})
+nodes[-1]["onError"]="continueRegularOutput"
 postgres("Settle current lease",[2160,0],
     "SELECT jansahayak_n8n.finish_callback($1::uuid, $2::uuid, $3::boolean) AS applied",
     "={{ [$('Claim and sign callback').first().json.dispatch_id, $('Claim and sign callback').first().json.lease_id, $json.statusCode === 200 && $json.body?.received === true] }}")

@@ -71,7 +71,7 @@ def eligible_fixture():
     event = NS(
         id=uuid4(), aggregate_type="grievance", aggregate_id=uuid4(),
         status="pending", attempt_count=0, available_at=None, created_at=None,
-        last_error=None, published_at=None,
+        last_error=None, published_at=None, payload={"binding":binding()},
     )
     grievance = NS(
         id=event.aggregate_id, category_id=uuid4(), citizen_id=uuid4(),
@@ -80,7 +80,7 @@ def eligible_fixture():
     )
     category = NS(sensitive=False, identity_hiding=False)
     citizen = NS(user_id=uuid4())
-    user = NS(id=citizen.user_id, email="citizen@example.com", is_active=True, is_service_account=False)
+    user = NS(id=citizen.user_id, email="citizen@fixture.org", is_active=True, is_service_account=False)
     objects = {Grievance: grievance, GrievanceCategory: category, Citizen: citizen, User: user}
     return event, objects
 
@@ -93,18 +93,17 @@ async def test_successful_resend_request_publishes_event(monkeypatch):
     monkeypatch.setattr(citizen_receipt.settings, "resend_api_key", "test-key")
     monkeypatch.setattr(citizen_receipt.settings, "resend_from_email", "sender@example.com")
     event, objects = eligible_fixture()
-    provider = Mock(return_value={"id": "re_test_123"})
-    monkeypatch.setattr("backend.app.services.live_communication.post_json", provider)
+    provider = Mock(return_value="re_test_123")
+    monkeypatch.setattr("backend.app.services.resend_client.send_email", provider)
     factory = make_factory(event, objects, [event, object(), event])
 
     assert await citizen_receipt.process_citizen_receipt(factory)
     assert event.status == "published"
     assert event.attempt_count == 1
     args = provider.call_args.args
-    assert args[0] == "https://api.resend.com/emails"
-    assert args[1]["Idempotency-Key"] == str(event.id)
-    assert args[2]["to"] == ["citizen@example.com"]
-    assert "Street light not working" not in args[2]["text"]
+    assert args[0] == 'citizen@fixture.org'
+    assert args[2] == event.id
+    assert 'Street light not working' not in args[1]['text']
 
 
 @pytest.mark.asyncio
@@ -115,7 +114,7 @@ async def test_provider_429_retries_with_same_event_id(monkeypatch):
     event, objects = eligible_fixture()
     headers = {"Retry-After": "45"}
     provider = Mock(side_effect=HTTPError("https://api.resend.com/emails", 429, "rate limited", headers, None))
-    monkeypatch.setattr("backend.app.services.live_communication.post_json", provider)
+    monkeypatch.setattr("backend.app.services.resend_client.send_email", provider)
     factory = make_factory(event, objects, [event, object(), event])
 
     assert await citizen_receipt.process_citizen_receipt(factory)
@@ -131,7 +130,7 @@ async def test_transport_failure_is_retryable_not_silently_dead_lettered(monkeyp
     monkeypatch.setattr(citizen_receipt.settings, "resend_api_key", "test-key")
     monkeypatch.setattr(citizen_receipt.settings, "resend_from_email", "sender@example.com")
     event, objects = eligible_fixture()
-    monkeypatch.setattr("backend.app.services.live_communication.post_json", Mock(side_effect=TimeoutError()))
+    monkeypatch.setattr("backend.app.services.resend_client.send_email", Mock(side_effect=TimeoutError()))
     factory = make_factory(event, objects, [event, object(), event])
 
     assert await citizen_receipt.process_citizen_receipt(factory)
@@ -149,7 +148,7 @@ async def test_protected_grievance_never_calls_provider(monkeypatch):
     from backend.app.models.registry import Grievance
     objects[Grievance].is_sensitive = True
     provider = Mock()
-    monkeypatch.setattr("backend.app.services.live_communication.post_json", provider)
+    monkeypatch.setattr("backend.app.services.resend_client.send_email", provider)
     factory = make_factory(event, objects, [event])
 
     assert await citizen_receipt.process_citizen_receipt(factory)
@@ -173,7 +172,7 @@ def test_confirmation_queues_receipt_in_the_same_transaction(monkeypatch):
 
     collector = Collector()
     grievance_id = uuid4()
-    account = NS(email="citizen@example.com")
+    account = NS(email="citizen@fixture.org")
     assert citizen_service.queue_citizen_receipt(collector, grievance_id, account, False)
     assert len(collector.items) == 1
     event = collector.items[0]
@@ -181,7 +180,7 @@ def test_confirmation_queues_receipt_in_the_same_transaction(monkeypatch):
     assert event.aggregate_type == "grievance"
     assert event.aggregate_id == grievance_id
     assert event.event_type == "citizen.email_receipt"
-    assert event.payload == {}
+    assert event.payload == {'binding':binding()}
 
 
 def test_citizen_receipt_queue_requires_bound_email(monkeypatch):
@@ -191,8 +190,8 @@ def test_citizen_receipt_queue_requires_bound_email(monkeypatch):
     monkeypatch.setattr(citizen_service.settings, "resend_api_key", "test-key")
     monkeypatch.setattr(citizen_service.settings, "resend_from_email", "sender@example.com")
     assert not citizen_service.should_queue_citizen_receipt(NS(email=None), False)
-    assert not citizen_service.should_queue_citizen_receipt(NS(email="citizen@example.com"), True)
-    assert citizen_service.should_queue_citizen_receipt(NS(email="citizen@example.com"), False)
+    assert not citizen_service.should_queue_citizen_receipt(NS(email="citizen@fixture.org"), True)
+    assert citizen_service.should_queue_citizen_receipt(NS(email="citizen@fixture.org"), False)
 
 
 @pytest.mark.asyncio
@@ -209,13 +208,13 @@ async def test_userinfo_email_fallback_applies_to_citizen_confirmation(monkeypat
     monkeypatch.setattr(auth, "decode_access", lambda token, settings: {
         "sub": "auth0|citizen-1", "scope": "openid email", "aud": "jansahayak-api",
     })
-    userinfo = Mock(return_value="citizen@example.com")
+    userinfo = Mock(return_value="citizen@fixture.org")
     monkeypatch.setattr("backend.app.core.verified_identity.userinfo_email", userinfo)
     credentials = NS(credentials="synthetic-token")
     request = NS(url=NS(path="/api/v1/citizen/drafts/123/confirm"))
 
     subject = await auth.verify_token(credentials=credentials, request=request)
-    assert subject.email == "citizen@example.com"
+    assert subject.email == "citizen@fixture.org"
     userinfo.assert_called_once()
 
 
@@ -249,7 +248,7 @@ async def test_worker_runs_receipt_before_monitoring_failure(monkeypatch):
     monkeypatch.setattr(execution_worker, "process_citizen_receipt", receipt)
     monkeypatch.setattr(execution_worker, "monitor_one", AsyncMock(side_effect=RuntimeError("monitor failed")))
     with pytest.raises(RuntimeError):
-        await execution_worker.run(factory=object(), once=True)
+        await execution_worker.run(factory=make_factory(None,{},[]), once=True)
     receipt.assert_awaited_once()
 
 
@@ -260,7 +259,7 @@ async def test_permanent_resend_rejection_dead_letters_event(monkeypatch):
     monkeypatch.setattr(citizen_receipt.settings, "resend_from_email", "sender@example.com")
     event, objects = eligible_fixture()
     provider = Mock(side_effect=HTTPError("https://api.resend.com/emails", 400, "bad request", {}, None))
-    monkeypatch.setattr("backend.app.services.live_communication.post_json", provider)
+    monkeypatch.setattr("backend.app.services.resend_client.send_email", provider)
     factory = make_factory(event, objects, [event, object(), event])
 
     assert await citizen_receipt.process_citizen_receipt(factory)
@@ -275,7 +274,7 @@ async def test_fifth_failed_attempt_dead_letters_event(monkeypatch):
     monkeypatch.setattr(citizen_receipt.settings, "resend_from_email", "sender@example.com")
     event, objects = eligible_fixture()
     event.attempt_count = 4
-    monkeypatch.setattr("backend.app.services.live_communication.post_json", Mock(side_effect=TimeoutError()))
+    monkeypatch.setattr("backend.app.services.resend_client.send_email", Mock(side_effect=TimeoutError()))
     factory = make_factory(event, objects, [event, object(), event])
 
     assert await citizen_receipt.process_citizen_receipt(factory)
@@ -305,7 +304,7 @@ async def test_queue_to_resend_acceptance_flow(monkeypatch):
     collector = Collector()
     from backend.app.models.registry import Citizen, Grievance, GrievanceCategory, User
     grievance_id = uuid4()
-    account = NS(id=uuid4(), email="citizen@example.com", is_active=True, is_service_account=False)
+    account = NS(id=uuid4(), email="citizen@fixture.org", is_active=True, is_service_account=False)
     assert citizen_service.queue_citizen_receipt(collector, grievance_id, account, False)
     event = collector.items[0]
     assert isinstance(event, OutboxEvent)
@@ -324,14 +323,14 @@ async def test_queue_to_resend_acceptance_flow(monkeypatch):
     category = NS(sensitive=False, identity_hiding=False)
     citizen = NS(user_id=account.id)
     objects = {Grievance: grievance, GrievanceCategory: category, Citizen: citizen, User: account}
-    provider = Mock(return_value={"id": "re_end_to_end"})
-    monkeypatch.setattr("backend.app.services.live_communication.post_json", provider)
+    provider = Mock(return_value="re_end_to_end")
+    monkeypatch.setattr("backend.app.services.resend_client.send_email", provider)
     factory = make_factory(event, objects, [event, object(), event])
 
     assert await citizen_receipt.process_citizen_receipt(factory)
     assert event.status == "published"
-    assert provider.call_args.args[2]["to"] == ["citizen@example.com"]
-    assert provider.call_args.args[2]["text"].find("Public street light issue") == -1
+    assert provider.call_args.args[0] == "citizen@fixture.org"
+    assert provider.call_args.args[1]["text"].find("Public street light issue") == -1
 
 
 @pytest.mark.asyncio
@@ -343,7 +342,7 @@ async def test_worker_cancellation_leaves_receipt_recoverable(monkeypatch):
     monkeypatch.setattr(citizen_receipt.settings, "resend_from_email", "sender@example.com")
     event, objects = eligible_fixture()
     provider = Mock(side_effect=asyncio.CancelledError())
-    monkeypatch.setattr("backend.app.services.live_communication.post_json", provider)
+    monkeypatch.setattr("backend.app.services.resend_client.send_email", provider)
     factory = make_factory(event, objects, [event, object(), event])
 
     with pytest.raises(asyncio.CancelledError):
@@ -358,3 +357,32 @@ async def test_worker_cancellation_leaves_receipt_recoverable(monkeypatch):
     assert await citizen_receipt.process_citizen_receipt(factory)
     assert event.status == "published"
     assert event.attempt_count == 2
+
+
+def binding():
+    from backend.app.services.channel_consent import fingerprint
+    return fingerprint('email','citizen@fixture.org')
+
+
+@pytest.fixture(autouse=True)
+def receipt_context(monkeypatch):
+    from backend.app.services import channel_consent, provider_callbacks
+    monkeypatch.setattr(channel_consent.settings,'communication_binding_secret','x'*32)
+    monkeypatch.setattr(channel_consent,'allowed',AsyncMock(return_value=True))
+    monkeypatch.setattr(channel_consent,'outbound_target',AsyncMock(return_value='citizen@fixture.org'))
+    monkeypatch.setattr(provider_callbacks,'receipt_lock',AsyncMock(return_value='key'))
+    monkeypatch.setattr(provider_callbacks,'receipt_row',AsyncMock(return_value=None))
+
+
+@pytest.mark.asyncio
+async def test_withdrawal_blocks_dispatch(monkeypatch):
+    from backend.app.services import channel_consent
+    monkeypatch.setattr(channel_consent,'allowed',AsyncMock(return_value=False))
+    for field,value in [('live_channels',True),('resend_api_key','test'),('resend_from_email','sender@fixture.org')]:
+        monkeypatch.setattr(citizen_receipt.settings,field,value)
+    event,objects=eligible_fixture()
+    send=Mock()
+    monkeypatch.setattr('backend.app.services.resend_client.send_email',send)
+    await citizen_receipt.process_citizen_receipt(make_factory(event,objects,[event,object()]))
+    send.assert_not_called()
+    assert event.status=='dead_letter'

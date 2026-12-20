@@ -30,6 +30,7 @@ async def run(factory=None, once=False):
             await populate_active_batch(factory,settings.local_embedding_model_path)
         except Exception:
             logging.warning('Offline evidence indexing unavailable')
+    next_recovery=0
     async def heartbeat(healthy):
         nonlocal last_heartbeat
         current=asyncio.get_running_loop().time()
@@ -54,6 +55,10 @@ async def run(factory=None, once=False):
                 # starve the receipt queue for the entire iteration.
                 try:
                     receipt=await process_citizen_receipt(factory)
+                    if not once and now>=next_recovery:
+                        next_recovery=now+900
+                        from backend.app.services.citizen_receipt import recover_receipts
+                        await recover_receipts(factory)
                 except Exception:
                     receipt=False
                     last_error=datetime.now(timezone.utc)

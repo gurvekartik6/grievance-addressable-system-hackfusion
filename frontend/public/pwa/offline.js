@@ -4,3 +4,50 @@ const ids=['heading','notice','about-title','about-text','faq-title','q1','a1','
 const select=document.getElementById('lang');
 function render(lang){if(!Object.hasOwn(copy,lang))lang='en';document.documentElement.lang=lang;select.value=lang;ids.forEach((id,i)=>{document.getElementById(id).textContent=copy[lang][i]});document.getElementById('nav-about').textContent=copy[lang][2];document.title='JanSahayak AI | '+copy[lang][0]}
 const preferred=new URLSearchParams(location.search).get('lang')||navigator.language.split('-')[0];render(preferred);select.addEventListener('change',()=>render(select.value));
+const get=id=>document.getElementById(id);
+const help={
+ en:'Save a private draft here. Reconnect and unlock it in Register before submitting.',
+ mr:'येथे मसुदा जतन करा. ऑनलाइन झाल्यावर नोंदणीमध्ये तो उघडा.',
+ hi:'मसौदा सहेजें। इंटरनेट आने पर पंजीकरण में खोलें।',
+ gu:'અહીં ડ્રાફ્ટ સાચવો. ઓનલાઈન થયા પછી નોંધણીમાં ખોલો.',
+ te:'చిత్తుప్రతిని ఇక్కడ సేవ్ చేయండి. ఆన్‌లైన్‌లో నమోదులో తెరవండి.'
+};
+function tools(){
+ get('tools').textContent=help[select.value];
+ get('footer').textContent=help[select.value];
+ const phone=localStorage.getItem('js-helpline');
+ if(/^\+[1-9]\d{7,14}$/.test(phone)){get('call').href='tel:'+phone;get('call').hidden=false}
+}
+tools();select.addEventListener('change',tools);
+async function transfer(name){
+ const pass=get('pass').value, result=get('result');
+ result.textContent='';
+ if(pass.length<12){result.textContent='Use at least 12 characters.';return}
+ try{
+  const enc=new TextEncoder(), data=name==='status'?JSON.parse(localStorage.getItem('js-status')):null;
+  const salt=data?new Uint8Array(data.s):crypto.getRandomValues(new Uint8Array(16));
+  const iv=data?new Uint8Array(data.i):crypto.getRandomValues(new Uint8Array(12));
+  const secret=await crypto.subtle.importKey('raw',enc.encode(pass),'PBKDF2',false,['deriveKey']);
+  const key=await crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:600000,hash:'SHA-256'},secret,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+  const algorithm={name:'AES-GCM',iv,additionalData:enc.encode(name)};
+  if(name==='status'){
+   const raw=await crypto.subtle.decrypt(algorithm,key,new Uint8Array(data.c));
+   const snapshot=JSON.parse(new TextDecoder().decode(raw));
+   result.textContent=[new Date(snapshot.time).toLocaleString(),...snapshot.items.map(pair=>pair.join(' · '))].join('\n');
+  }else{
+   const text=get('issue').value.trim(),place=get('place').value.trim(),file=get('picture').files[0];
+   if(!text||!place){result.textContent='Enter a description and location.';return}
+   if(file&&(file.size>450000||!/^image\/(png|webp|jpeg)$/.test(file.type))){result.textContent='Choose a JPEG, PNG or WebP under 450 KB.';return}
+   if(localStorage.getItem('js-draft')&&!confirm('Replace the existing device draft?'))return;
+   const photo=file?await new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=reject;r.readAsDataURL(file)}):'';
+   const encrypted=await crypto.subtle.encrypt(algorithm,key,enc.encode(JSON.stringify({text,place,photo})));
+   localStorage.setItem('js-draft',JSON.stringify({s:Array.from(salt),i:Array.from(iv),c:Array.from(new Uint8Array(encrypted))}));
+   for(const id of ['issue','place','picture'])get(id).value='';
+   result.textContent='Saved on this device. Keep your passphrase. No complaint submitted.';
+  }
+  get('pass').value='';
+ }catch{result.textContent='Check the passphrase, saved snapshot and available storage.'}
+}
+get('save').onclick=()=>transfer('draft');
+get('open').onclick=()=>transfer('status');
+get('erase').onclick=()=>{if(confirm('Remove the saved draft and status snapshot?')){localStorage.removeItem('js-draft');localStorage.removeItem('js-status');get('result').textContent='Removed.'}};

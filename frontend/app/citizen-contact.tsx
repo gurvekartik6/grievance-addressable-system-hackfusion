@@ -1,0 +1,65 @@
+'use client';
+import {useEffect,useState} from 'react';
+import {request} from '../lib/api';
+import ChannelConsent from './channel-consent';
+
+type Contact={phone:string|null;email:string|null};
+export default function CitizenContact({token,lang,logout}:{token:string;lang:string;logout:()=>void}){
+ const [data,setData]=useState<Contact>(),[message,setMessage]=useState('');
+ const [phone,setPhone]=useState('+91'),[code,setCode]=useState(''),[pending,setPending]=useState(false),[busy,setBusy]=useState(false);
+ useEffect(()=>{
+  let current=true;
+  void (async()=>{
+   try{
+    const info=await request<Contact>(token,'/citizen/contact');
+    if(!current)return;
+    setData(info);
+    if(!info.email){
+     await request(token,'/citizen/contact/email','POST',{});
+     if(current)setMessage('Check your inbox, then renew your session.');
+    }
+   }catch{if(current)setMessage('Verification unavailable. Please try again later.')}
+  })();
+  return ()=>{current=false};
+ },[token]);
+ async function verify(){
+  setBusy(true);
+  try{
+   const result=await request<{status:string}>(token,'/citizen/contact/phone','POST',{phone,...(pending?{code}:{})});
+   setPending(result.status==='pending');
+   setCode('');
+   if(result.status==='verified'){
+    setData(await request<Contact>(token,'/citizen/contact'));
+    setMessage('Phone verified. Choose your notification preferences below.');
+   }else setMessage('Enter the SMS code within 10 minutes.');
+  }catch{setMessage('Unable to verify. Check the number or code and try again later.')}
+  finally{setBusy(false)}
+ }
+ const helpline=process.env.NEXT_PUBLIC_EXOTEL_NUMBER||'';
+ async function authorizeCall(){
+  setBusy(true);
+  try{
+   const result=await request<{code:string}>(token,'/citizen/contact/call','POST',{});
+   setMessage('One-time call code '+result.code+' · valid for five minutes');
+  }catch{setMessage('Call authorization unavailable. Try again in five minutes.')}
+  finally{setBusy(false)}
+ }
+ return <section>
+  <h3>Email verification</h3><p>{data?.email ? 'Verified · '+data.email : data?'Awaiting Auth0 verification':'Checking account…'}</p>
+  <h3>Phone verification</h3>
+  {data?.phone&&<p>Verified · •••• {data.phone}</p>}
+  <form onSubmit={e=>{e.preventDefault();void verify()}}>
+   <label>Mobile number with country code<input type="tel" required autoComplete="tel" pattern="[+][1-9][0-9]{7,14}" value={phone} disabled={pending||busy} onChange={e=>setPhone(e.target.value.trim())}/></label>
+   {pending&&<label>SMS code<input required inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{4,10}" value={code} onChange={e=>setCode(e.target.value)}/></label>}
+   <button disabled={!data||busy}>{busy?'Please wait…':pending?'Verify phone':'Send verification code'}</button>
+   {pending&&<button type="button" disabled={busy} onClick={()=>{setPending(false);setCode('')}}>Change number</button>}
+  </form>
+  {data?.phone&&/^\+[1-9]\d{7,14}$/.test(helpline)&&<div>
+   <p>Call from your verified phone. Speech is processed by Google and answers are saved as a draft. Only confirm after hearing the details.</p>
+   <button type="button" disabled={busy} onClick={authorizeCall}>Allow one call and get code</button>
+   <a href={'tel:'+helpline}>Call helpline</a>
+  </div>}
+  <p role="status">{message}</p>
+  <ChannelConsent key={data?.phone||'initial'} token={token} lang={lang} logout={logout}/>
+ </section>
+}

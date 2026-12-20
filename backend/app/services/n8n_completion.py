@@ -43,6 +43,15 @@ async def observe(db,dispatch_id,source_id,status):
     if n.status in TERMINAL:return
     if n.status not in ('provider_accepted','delivery_unknown') or n.attempt_count<1:return
     n.status='workflow_completed' if status=='completed' else 'workflow_failed'
+    if status=='completed' and settings.n8n_coordinate_notifications:
+        from sqlalchemy import update
+        pending = select(Notification.id).where(Notification.channel.in_(('email','sms','whatsapp')),
+            Notification.status=='pending',Notification.payload['event_id'].as_string()==str(source_id),
+            Notification.payload['grievance_id'].as_string()==str(source.aggregate_id))
+        await db.execute(update(OutboxEvent).where(OutboxEvent.event_type==EVENT,
+            OutboxEvent.aggregate_type=='notification',OutboxEvent.aggregate_id.in_(pending),
+            OutboxEvent.status=='pending',OutboxEvent.attempt_count==0).values(
+            available_at=datetime.now(timezone.utc)).execution_options(synchronize_session=False))
     n.provider_reference=str(dispatch_id)
     n.sent_at=n.sent_at or datetime.now(timezone.utc)
     n.last_error=None if status=='completed' else 'Workflow reported failure'

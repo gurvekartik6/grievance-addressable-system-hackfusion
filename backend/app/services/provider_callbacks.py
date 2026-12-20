@@ -193,9 +193,21 @@ async def meta_event(db,event):
 
 async def twilio_event(db,fields):
     if fields.get('Body') is not None:
+        if str(fields.get('To','')).startswith('whatsapp:'):
+            if settings.twilio_whatsapp_from and fields['To']=='whatsapp:'+settings.twilio_whatsapp_from:
+                await inbound_once(db,'whatsapp',fields.get('MessageSid'),
+                                   str(fields.get('From','')).removeprefix('whatsapp:'),fields.get('Body'))
+            return True
         if normalized('sms',fields.get('To'))!=service_number('sms'):return True
         await inbound_once(db,'sms',fields.get('MessageSid'),fields.get('From'),fields.get('Body'))
         return True
-    state={'delivered':'delivered','undelivered':'failed','failed':'failed'}.get(fields.get('MessageStatus'))
-    if state:await observe(db,'sms',fields.get('MessageSid'),state)
+    channel='whatsapp' if str(fields.get('To','')).startswith('whatsapp:') else 'sms'
+    state={'read':'delivered','delivered':'delivered','undelivered':'failed','failed':'failed'}.get(fields.get('MessageStatus'))
+    if state:
+        sid=fields.get('MessageSid')
+        await observe(db,channel,sid,state)
+        if channel=='whatsapp' and fields.get('MessageStatus')=='read' and sid:
+            row=await receipt_row(db,await receipt_lock(db,channel,sid))
+            if row and row.status=='delivered' and not (row.response_snapshot or {}).get('read_at'):
+                row.response_snapshot={'read_at':datetime.now(timezone.utc).isoformat()}
     return False

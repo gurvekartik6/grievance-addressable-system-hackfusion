@@ -23,7 +23,7 @@ EVENT='communication.live'
 EVENTS=frozenset({'lifecycle.resolution_proposed','execution.assignment_acknowledged','execution.assignment_unavailable','grievance.submitted','execution.officer_designated','execution.officer_reassigned','execution.sla_alert','lifecycle.resolved','lifecycle.reopened','lifecycle.clarification_requested','lifecycle.closed'})
 ASSIGNMENTS=frozenset({'execution.officer_designated','execution.officer_reassigned'})
 
-WORKFLOW_EVENTS=ASSIGNMENTS | {'execution.assignment_acknowledged','execution.assignment_unavailable',
+WORKFLOW_EVENTS=EVENTS | {'execution.assignment_acknowledged','execution.assignment_unavailable',
     'execution.sla_alert','lifecycle.resolution_proposed','lifecycle.resolved'}
 
 def eligible(g,c):
@@ -65,7 +65,7 @@ def configured_channels():
     """Configuration presence only; never evidence of a successful delivery."""
     return {
         'email':bool(settings.resend_api_key and settings.resend_from_email),
-        'whatsapp':bool(settings.whatsapp_access_token and re.fullmatch(r'\d+',settings.whatsapp_phone_number_id)
+        'whatsapp':bool(settings.twilio_content_templates and sms_ready()) if settings.twilio_whatsapp_from else bool(settings.whatsapp_access_token and re.fullmatch(r'\d+',settings.whatsapp_phone_number_id)
             and re.fullmatch(r'v\d+\.\d+',settings.whatsapp_graph_version) and settings.whatsapp_template_name),
         'sms':sms_ready(),
         'n8n':n8n_ready(),
@@ -82,11 +82,14 @@ async def enqueue_live(db,event,g,c,*,citizen_id=None,user_id=None):
         logger.info('email_agent stage=enqueue_skipped reason=account_ineligible')
         return
     for channel in ('email','whatsapp','sms'):
+        if citizen_id and channel=='email' and event.event_type=='grievance.submitted':
+            continue  # dedicated receipt owns this delivery
         from backend.app.services.channel_consent import allowed, outbound_target
-        target=await outbound_target(db,uid,channel) if channel=='email' and configured_channels()['email'] else destination(uid,channel)
+        target=await outbound_target(db,uid,channel) if configured_channels()[channel] else None
         authorized=bool(target and await allowed(db,uid,channel))
         if authorized:
-            await enqueue(db,event,g,channel,citizen_id=citizen_id,user_id=user_id)
+            from backend.app.services.channel_consent import fingerprint
+            await enqueue(db,event,g,channel,citizen_id=citizen_id,user_id=user_id,binding=fingerprint(channel,target))
         elif channel=='email':
             logger.info('email_agent stage=enqueue_skipped reason=%s', 'provider_not_configured' if not configured_channels()['email'] else 'destination_unavailable' if not target else 'consent_unavailable')
 
@@ -95,10 +98,17 @@ async def enqueue_n8n(db,event,g,c):
         # Single dispatch per assignment event, not one per staff recipient.
         await enqueue(db,event,g,'n8n')
 
-async def enqueue(db,event,g,channel,*,citizen_id=None,user_id=None):
+async def enqueue(db,event,g,channel,*,citizen_id=None,user_id=None,binding=None):
     nid=uuid5(NAMESPACE_URL,f'jansahayak:live:{event.id}:{channel}:{citizen_id or user_id or "workflow"}')
-    row=await db.scalar(insert(Notification).values(id=nid,citizen_id=citizen_id,recipient_user_id=user_id,channel=channel,template_key=event.event_type,status='pending',payload={'simulated':False,'event_id':str(event.id),'grievance_id':str(g.id)}).on_conflict_do_nothing(index_elements=['id']).returning(Notification.id))
-    if row:db.add(OutboxEvent(aggregate_type='notification',aggregate_id=nid,event_type=EVENT,payload={'notification_id':str(nid)}))
+    row=await db.scalar(insert(Notification).values(id=nid,citizen_id=citizen_id,recipient_user_id=user_id,channel=channel,template_key=event.event_type,status='pending',payload={'simulated':False,'event_id':str(event.id),'grievance_id':str(g.id),**({'binding':binding} if binding else {})}).on_conflict_do_nothing(index_elements=['id']).returning(Notification.id))
+    if row:
+        dispatch = OutboxEvent(aggregate_type='notification',aggregate_id=nid,event_type=EVENT,payload={'notification_id':str(nid)})
+        # Signed journal completion can release these messages early. A missing
+        # callback must not indefinitely block a time-sensitive notification.
+        if (channel!='n8n' and settings.n8n_coordinate_notifications and settings.n8n_lifecycle_events
+                and settings.n8n_callback_secret and n8n_ready() and event.event_type in WORKFLOW_EVENTS):
+            dispatch.available_at = datetime.now(timezone.utc)+timedelta(seconds=60)
+        db.add(dispatch)
     if channel=='email':logger.info('email_agent stage=%s notification_id=%s', 'queued' if row else 'deduplicated',nid)
 
 class NoRedirect(HTTPRedirectHandler):
@@ -122,21 +132,25 @@ def send(channel,target,event,nid,event_id,reply=None,*,language='en',citizen=Fa
         message=compose(event,language,citizen=citizen,reply=reply)
         from backend.app.services.resend_client import send_email
         return send_email(target,message,nid)
-    if channel=='whatsapp':
+    if channel=='whatsapp' and not settings.twilio_whatsapp_from:
         if reply:
             result=post_json('https://graph.facebook.com/'+settings.whatsapp_graph_version+'/'+settings.whatsapp_phone_number_id+'/messages',{'Authorization':'Bearer '+settings.whatsapp_access_token},{'messaging_product':'whatsapp','to':target,'type':'text','text':{'body':reply}})
             return result['messages'][0]['id']
         result=post_json('https://graph.facebook.com/'+settings.whatsapp_graph_version+'/'+settings.whatsapp_phone_number_id+'/messages',{'Authorization':'Bearer '+settings.whatsapp_access_token},{'messaging_product':'whatsapp','to':target,'type':'template','template':{'name':settings.whatsapp_template_name,'language':{'code':settings.whatsapp_template_language}}})
         return result['messages'][0]['id']
-    if channel=='sms':
+    if channel in ('sms','whatsapp'):
         if not sms_ready() or not isinstance(target,str) or not re.fullmatch(r'\+[1-9]\d{7,14}',target):
             raise ValueError('SMS is not configured or authorized')
         auth=b64encode((settings.twilio_api_key_sid+':'+settings.twilio_api_key_secret).encode()).decode()
         url='https://api.twilio.com/2010-04-01/Accounts/'+settings.twilio_account_sid+'/Messages.json'
         from backend.app.services.channel_consent import verification_ready
-        body=urlencode({'To':target,'MessagingServiceSid':settings.twilio_messaging_service_sid,
-            'Body':reply or 'An update is available in your JanSahayak AI account. Sign in to view it.',
-            **({'StatusCallback':settings.twilio_webhook_url} if verification_ready('sms') else {})}).encode()
+        from backend.app.services.phone_agents import sms_agent, whatsapp_agent
+        fields = (whatsapp_agent(target, settings.twilio_whatsapp_from, settings.twilio_content_templates,
+                                 language, event, reply) if channel=='whatsapp' else
+                  {'To':target,'MessagingServiceSid':settings.twilio_messaging_service_sid,
+                   'Body':reply or sms_agent(event,language)})
+        if verification_ready('sms'):fields['StatusCallback']=settings.twilio_webhook_url
+        body=urlencode(fields).encode()
         result=post_body(url,{'Authorization':'Basic '+auth},body,'application/x-www-form-urlencoded')
         sid=result.get('sid')
         if not isinstance(sid,str) or not re.fullmatch(r'SM[0-9a-fA-F]{32}',sid) or result.get('status') not in ('accepted','queued','sending','sent','delivered'):
@@ -233,13 +247,15 @@ async def process_live_one(factory):
                 language=getattr(user,'preferred_language','en') if user else 'en'
                 citizen_email=bool(n.citizen_id and not n.recipient_user_id)
                 target=destination(uid,n.channel) if user and user.is_active and not user.is_service_account else None
-                if n.channel=='email' and user and user.is_active and not user.is_service_account and configured_channels()['email']:
+                if n.channel in ('sms','whatsapp','email') and user and user.is_active and not user.is_service_account and configured_channels()[n.channel]:
                     from backend.app.services.channel_consent import outbound_target
-                    target=await outbound_target(db,uid,'email')
+                    target=await outbound_target(db,uid,n.channel)
                 if target:
                     from backend.app.services.channel_consent import allowed, outbound_target
+                    from backend.app.services.channel_consent import fingerprint
                     if not await allowed(db,uid,n.channel,claim=True):target=None
-                    elif n.channel=='email' and target!=await outbound_target(db,uid,'email'):target=None
+                    elif payload.get('binding') and payload['binding']!=fingerprint(n.channel,target):target=None
+                    elif target!=await outbound_target(db,uid,n.channel):target=None
                 if n.citizen_id and (not g or g.citizen_id!=n.citizen_id or n.recipient_user_id is not None):target=None
                 if n.recipient_user_id and (not g or not c or not await staff_delivery_allowed(db,uid,g,c,n.template_key)):target=None
                 allowed=eligible(g,c) and n.template_key in EVENTS and payload.get('simulated') is False and ((n.channel=='n8n' and n.template_key in WORKFLOW_EVENTS and n.citizen_id is None and n.recipient_user_id is None and n8n_ready()) or bool(target))
@@ -254,7 +270,7 @@ async def process_live_one(factory):
     try:
         from backend.app.agents.tracing import trace_step
         with trace_step('provider_dispatch'):
-            if channel=='email':
+            if channel in ('email','sms','whatsapp'):
                 receipt=await asyncio.to_thread(send,channel,target,kind,nid,event_id,reply,language=language,citizen=citizen_email)
             else:
                 receipt=await asyncio.to_thread(send,channel,target,kind,nid,event_id,reply) if reply else await asyncio.to_thread(send,channel,target,kind,nid,event_id)

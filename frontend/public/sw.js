@@ -1,7 +1,7 @@
 /* Public-only cache. Never cache Next.js pages, API responses, tokens or complaint content. */
 'use strict';
 const PREFIX='jansahayak-public-pwa-';
-const CACHE=PREFIX+'v1';
+const CACHE=PREFIX+'v2';
 const GUIDE='/pwa/guide.html';
 const ASSETS=new Map([[GUIDE,'text/html'],['/pwa/offline.css','text/css'],['/pwa/offline.js','javascript'],['/pwa/icon-192.png','image/png'],['/pwa/icon-512.png','image/png'],['/manifest.webmanifest','json']]);
 const PUBLIC_NAV=new Set(['/','/about','/features','/faq','/how-it-works','/contact','/privacy','/track']);

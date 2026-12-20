@@ -1,6 +1,7 @@
 """Transactional local handlers only. External effects require separate idempotency."""
 from datetime import datetime, timezone, timedelta
 from sqlalchemy import select
+from backend.app.services.citizen_receipt import recoverable, queue_recovery
 from backend.app.models.registry import OutboxEvent
 from backend.app.services.worker_isolation import event_filter
 
@@ -48,7 +49,7 @@ async def dead_letters(db,actor,offset=0,limit=50):
     authorize_recovery(actor)
     from backend.app.services.execution_events import HANDLERS
     rows=(await db.scalars(select(OutboxEvent).where(event_filter(),OutboxEvent.status=='dead_letter').order_by(OutboxEvent.created_at,OutboxEvent.id).offset(offset).limit(limit))).all()
-    return [{'id':str(e.id),'event_type':e.event_type,'attempt_count':e.attempt_count,'retryable':e.event_type in HANDLERS and e.published_at is None} for e in rows]
+    return [{'id':str(e.id),'event_type':e.event_type,'attempt_count':e.attempt_count,'retryable':recoverable(e) or e.event_type in HANDLERS and e.published_at is None} for e in rows]
 
 async def retry_dead_letter(db,event_id,expected_attempts,actor):
     from fastapi import HTTPException
@@ -60,6 +61,12 @@ async def retry_dead_letter(db,event_id,expected_attempts,actor):
         e=await db.scalar(select(OutboxEvent).where(event_filter(),OutboxEvent.id==event_id).with_for_update())
         if e is None:
             raise HTTPException(404,'Event unavailable')
+        if e.event_type=='citizen.email_receipt':
+            if e.attempt_count!=expected_attempts or not await queue_recovery(db,e,approved=True):
+                raise HTTPException(409,'Receipt cannot be safely retried')
+            db.add(AuditLog(actor_user_id=actor.user_id,actor_type='user',action='receipt.retry',
+                subject_type='outbox_event',subject_id=e.id,correlation_id=str(uuid4())))
+            return {'id':str(e.id),'status':e.status}
         if e.status!='dead_letter' or e.published_at is not None or e.attempt_count!=expected_attempts or e.event_type not in HANDLERS:
             raise HTTPException(409,'Event cannot be retried')
         db.add(AuditLog(actor_user_id=actor.user_id,actor_type='user',action='outbox.retry',subject_type='outbox_event',subject_id=e.id,correlation_id=str(uuid4()),before_snapshot={'status':e.status,'attempt_count':e.attempt_count},after_snapshot={'status':'pending','attempt_count':0}))

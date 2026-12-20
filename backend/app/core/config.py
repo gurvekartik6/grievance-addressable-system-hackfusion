@@ -54,6 +54,13 @@ class Settings(BaseSettings):
     whatsapp_graph_version: str = ""
     whatsapp_template_name: str = ""
     whatsapp_template_language: str = "en"
+    exotel_account_sid: str = ""
+    exotel_stream_secret: str = Field(default="",repr=False)
+    google_speech_api_key: str = Field(default="",repr=False)
+    twilio_verify_service_sid: str = ""
+    twilio_whatsapp_from: str = ""
+    twilio_content_templates: dict[str,str] = {}
+    auth0_verification_token: str = Field(default="",repr=False)
     twilio_account_sid: str = ""
     twilio_api_key_sid: str = ""
     twilio_api_key_secret: str = Field(default="",repr=False)
@@ -71,6 +78,7 @@ class Settings(BaseSettings):
     twilio_auth_token: str = Field(default="",repr=False)
     twilio_webhook_url: str = ""
     n8n_lifecycle_events: bool = False
+    n8n_coordinate_notifications: bool = False
     n8n_webhook_url: str = ""
     n8n_webhook_token: str = Field(default="",repr=False)
     n8n_callback_secret: str = Field(default="",repr=False)

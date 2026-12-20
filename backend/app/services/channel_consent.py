@@ -55,6 +55,14 @@ async def outbound_target(db,uid,channel):
         if target:
             other=await db.scalar(select(User.id).where(User.id!=uid,func.lower(User.email)==target.lower()).limit(1))
             return target if other is None else None
+    if channel in ('sms','whatsapp') and not settings.isolated_demo_mode:
+        from backend.app.services.contact_identity import bound
+        phone=await db.scalar(select(User.phone_number).where(User.id==uid,User.is_active.is_(True),User.is_service_account.is_(False)))
+        if await bound(db,uid,phone):return normalized(channel,phone)
+    if channel=='email' and not settings.isolated_demo_mode:
+        citizen=await db.scalar(select(UserRole.user_id).join(Role,Role.id==UserRole.role_id)
+            .where(UserRole.user_id==uid,Role.code=='self_registered_citizen').limit(1))
+        if citizen:return None
     target=approved_target(uid,channel)
     return target if str(unique_owner(channel,target))==str(uid) else None
 
@@ -92,6 +100,7 @@ def service_number(channel):
 def verification_ready(channel):
     if channel=='email':return True
     if channel=='whatsapp':
+        if settings.twilio_whatsapp_from:return verification_ready('sms')
         return bool(settings.whatsapp_app_secret and settings.whatsapp_verify_token and service_number(channel))
     if channel=='sms':
         from urllib.parse import urlsplit
@@ -145,7 +154,8 @@ async def change(db,actor,channel,enable):
             raise HTTPException(403,'A matching verified sign-in email is required')
         if state(row,digest)=='verified':return {'channel':channel,'state':'verified'}
         await revoke_session(db,uid,channel)
-        if channel=='email':
+        from backend.app.services.contact_identity import bound
+        if channel=='email' or await bound(db,uid,target):
             status='verified';snapshot={};expires=None;code=None
         else:
             # User sends this high-entropy, short-lived proof FROM the approved number.
@@ -166,6 +176,9 @@ async def inbound_phone(db,channel,sender,body):
     """Only possession proof and withdrawal; never use inbound text as instructions."""
     sender=normalized(channel,sender)
     uid=unique_owner(channel,sender)
+    if sender and not settings.isolated_demo_mode:
+        owner=await db.scalar(select(User.id).where(User.phone_number==sender))
+        if owner:uid=owner
     digest=fingerprint(channel,sender)
     if not uid or not digest or not isinstance(body,str) or len(body)>2000:return
     user=await db.get(User,uid)

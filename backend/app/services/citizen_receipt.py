@@ -127,6 +127,16 @@ async def process_citizen_receipt(factory) -> bool:
                 logger.warning("Citizen receipt has invalid destination event_id=%s", event.id)
                 return True
 
+            from backend.app.services.channel_consent import allowed, outbound_target, fingerprint
+            payload = event.payload or {}
+            if (not await allowed(db,user.id,'email',claim=True)
+                    or target != await outbound_target(db,user.id,'email')
+                    or payload.get('binding') != fingerprint('email',target)
+                    or (payload.get('recovery') and grievance.status != 'submitted')
+                    or event.attempt_count >= MAX_ATTEMPTS):
+                event.status = 'dead_letter'
+                event.last_error = 'Receipt consent, destination or retry limit unavailable'
+                return True
             # Keep the event pending with a lease. A process crash during provider I/O
             # therefore becomes retryable, while the stable idempotency key prevents
             # duplicate Resend submissions within the provider's idempotency window.
@@ -190,3 +200,85 @@ async def process_citizen_receipt(factory) -> bool:
                                "delivery_status": observation.status if observation else "provider_accepted"}
                 logger.info("Citizen receipt accepted by Resend event_id=%s", event_id)
     return True
+
+
+def recoverable(event):
+    """Never replay a transport timeout or an accepted request."""
+    payload = event.payload or {}
+    return (event.event_type == 'citizen.email_receipt' and event.status == 'dead_letter'
+            and event.published_at is None and event.aggregate_type == 'grievance'
+            and not any(k in payload for k in ('provider_receipt_key','delivery_status','recovery'))
+            and (event.last_error or '').startswith(('Resend HTTP 401 ', 'Resend HTTP 403 '))
+            and event.attempt_count == 1)
+
+
+async def queue_recovery(db, event, *, approved=False):
+    from backend.app.models.registry import Notification
+    from backend.app.services.channel_consent import allowed, outbound_target, fingerprint
+    if not recoverable(event):
+        return False
+    now = datetime.now(timezone.utc)
+    if not approved and (event.created_at < now - timedelta(hours=24) or
+                         event.created_at > now - timedelta(minutes=15)):
+        return False
+    g = await db.get(Grievance, event.aggregate_id)
+    if not g or g.status != 'submitted' or g.is_sensitive or g.identity_hidden:
+        return False
+    citizen = await db.get(Citizen, g.citizen_id)
+    if not citizen or not citizen.user_id:
+        return False
+    if await db.scalar(select(Notification.id).where(Notification.channel=='email',
+            Notification.citizen_id==citizen.id, Notification.template_key=='grievance.submitted',
+            Notification.payload['grievance_id'].as_string()==str(g.id)).limit(1)):
+        return False
+    uid = citizen.user_id
+    if not await allowed(db, uid, 'email', claim=True):
+        return False
+    binding = fingerprint('email', await outbound_target(db, uid, 'email'))
+    if not binding or (event.payload or {}).get('binding', binding if approved else None) != binding:
+        return False
+    event.payload = {**(event.payload or {}), 'binding': binding,
+                     'recovery': 'admin' if approved else 'automatic', 'prior_error': event.last_error}
+    event.status, event.available_at, event.last_error = 'pending', now, None
+    return True
+
+
+async def recover_receipts(factory):
+    if not settings.live_channels or settings.isolated_demo_mode:
+        return
+    async with factory() as db, db.begin():
+        now = datetime.now(timezone.utc)
+        await alert_exceptions(db,now)
+        if not settings.resend_api_key or not settings.resend_from_email:
+            return
+        rows = await db.scalars(select(OutboxEvent).where(
+            OutboxEvent.event_type=='citizen.email_receipt', OutboxEvent.status=='dead_letter',
+            OutboxEvent.created_at.between(now-timedelta(hours=24),now-timedelta(minutes=15)),
+            OutboxEvent.attempt_count==1, OutboxEvent.payload['binding'].as_string().is_not(None)
+        ).order_by(OutboxEvent.available_at).limit(10).with_for_update(skip_locked=True))
+        for row in rows:
+            if not await queue_recovery(db,row):
+                row.available_at = now
+
+
+async def alert_exceptions(db, now):
+    from sqlalchemy.dialects.postgresql import insert
+    from uuid import uuid5, NAMESPACE_URL
+    from backend.app.models.registry import Notification, UserRole, RolePermission, Permission
+    # Debounce operator alerts. Exclude active claims and disclose no recipient data.
+    failed = await db.scalar(select(OutboxEvent.id).where(
+        OutboxEvent.event_type.in_(('communication.live','citizen.email_receipt')),
+        OutboxEvent.status=='dead_letter', OutboxEvent.created_at>=now-timedelta(days=1),
+        OutboxEvent.available_at<now-timedelta(minutes=10)).limit(1))
+    if not failed:
+        return
+    admins = await db.scalars(select(User.id).join(UserRole, UserRole.user_id==User.id)
+        .join(RolePermission,RolePermission.role_id==UserRole.role_id)
+        .join(Permission,Permission.id==RolePermission.permission_id)
+        .where(User.is_active.is_(True),User.is_service_account.is_(False),
+               UserRole.scope_department_id.is_(None),Permission.code=='outbox:recover').distinct())
+    for uid in admins:
+        nid=uuid5(NAMESPACE_URL,f'communication:review:{uid}:{now.date()}')
+        await db.execute(insert(Notification).values(id=nid,channel='in_app',recipient_user_id=uid,
+            template_key='communication.review_required',status='pending',payload={})
+            .on_conflict_do_nothing(index_elements=['id']))

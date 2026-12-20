@@ -24,7 +24,7 @@ async def list_inbox(request:Request,response:Response,offset:int=Query(0,ge=0),
 
 
 from typing import Literal
-from pydantic import BaseModel,ConfigDict
+from pydantic import BaseModel,ConfigDict,Field
 from fastapi.responses import PlainTextResponse
 from backend.app.services import channel_consent,provider_callbacks
 from backend.app.core.config import settings
@@ -111,3 +111,49 @@ async def n8n_webhook(request:Request,db=Depends(get_db_session)):
     async with db.begin():
         await observe(db,dispatch_id,event_id,status)
     return {'received':True}
+
+
+class PhoneProof(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    phone: str = Field(pattern=r'^\+[1-9][0-9]{7,14}$')
+    code: str | None = Field(default=None, pattern=r'^[0-9]{4,10}$')
+
+
+@router.get('/citizen/contact')
+async def contact(response: Response, actor=Depends(principal), db=Depends(get_db_session)):
+    from backend.app.services.contact_identity import identity, bound, User
+    response.headers['Cache-Control'] = 'no-store'
+    await identity(db, actor)
+    phone = (await db.get(User, actor.user_id)).phone_number
+    return {'email': actor.verified_email, 'phone': phone[-4:] if await bound(db, actor.user_id, phone) else None}
+
+
+@router.post('/citizen/contact/phone')
+async def phone_verify(data: PhoneProof, actor=Depends(principal), db=Depends(get_db_session)):
+    from backend.app.services.contact_identity import verify
+    return await verify(db, actor, data.phone, data.code)
+
+
+@router.post('/citizen/contact/email')
+async def email_verify(actor=Depends(principal), db=Depends(get_db_session)):
+    from backend.app.services.contact_identity import verify
+    return await verify(db, actor, None, None)
+
+
+from fastapi import WebSocket
+
+
+@router.websocket('/webhooks/exotel')
+async def voice_stream(ws: WebSocket):
+    from backend.app.services.calling_agent import ready, stream
+    if not ready():
+        await ws.close()
+        return
+    await stream(ws)
+
+
+@router.post('/citizen/contact/call')
+async def call_code(response: Response, actor=Depends(principal), db=Depends(get_db_session)):
+    from backend.app.services.calling_agent import authorize
+    response.headers['Cache-Control']='no-store'
+    return await authorize(db,actor)
