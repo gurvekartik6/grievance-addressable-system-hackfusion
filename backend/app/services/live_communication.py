@@ -120,8 +120,8 @@ def send(channel,target,event,nid,event_id,reply=None,*,language='en',citizen=Fa
     if channel=='email':
         from backend.app.services.email_agent import compose
         message=compose(event,language,citizen=citizen,reply=reply)
-        result=post_json('https://api.resend.com/emails',{'Authorization':'Bearer '+settings.resend_api_key,'Idempotency-Key':str(nid)},{'from':settings.resend_from_email,'to':[target],**message})
-        return result['id']
+        from backend.app.services.resend_client import send_email
+        return send_email(target,message,nid)
     if channel=='whatsapp':
         if reply:
             result=post_json('https://graph.facebook.com/'+settings.whatsapp_graph_version+'/'+settings.whatsapp_phone_number_id+'/messages',{'Authorization':'Bearer '+settings.whatsapp_access_token},{'messaging_product':'whatsapp','to':target,'type':'text','text':{'body':reply}})
