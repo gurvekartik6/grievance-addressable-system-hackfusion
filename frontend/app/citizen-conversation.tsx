@@ -96,7 +96,7 @@ export default function CitizenConversation({token,lang,categories,profileName,l
  async function analyze(next:Fields):Promise<Advisory|null>{
   if(!navigator.onLine||lowData){Candidates([]);AdvisoryState(null);return null}
   try{
-   const result=await server<Assistance>('/citizen/intake-assistance','POST',{description:next.description,locality_reference:next.locality_reference,category_candidate:next.category_candidate||null},undefined,8000);
+   const result=await server<Assistance>('/citizen/intake-assistance','POST',{description:next.description,locality_reference:next.locality_reference,category_candidate:next.category_candidate||null},undefined,30000);
    Candidates(result.candidates||[]);AdvisoryState(result.structured_draft||null);AssistanceUnavailable(false);
    return result.structured_draft||null;
   }catch(e){
