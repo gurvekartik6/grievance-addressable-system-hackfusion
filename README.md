@@ -98,7 +98,7 @@ The seed creates 21 scoped identities per department plus four global isolated i
 - Protected and uncertain grievances retain independent review and department-scoped access.
 - Routine autonomous fulfillment is restricted to authorized isolated synthetic cases with validated mock receipts. It does not represent real civic work.
 - Historical evidence, sentiment and predicted SLA warnings are advisory.
-- Resend, WhatsApp, Twilio SMS and n8n have opt-in live dispatch adapters and signed callbacks. External structured intake uses verified consent and expiring account-bound capabilities. Simulation is explicitly distinguished from external delivery; real provider provisioning is not claimed.
+- Citizen grievance confirmation can queue a privacy-minimal Resend receipt to the verified OIDC email bound to the exact citizen identity; protected cases are excluded. Other Resend, WhatsApp, Twilio SMS and n8n account updates remain opt-in through the existing consent and allowlist controls. External structured intake uses verified consent and expiring account-bound capabilities. Simulation is explicitly distinguished from external delivery; real provider provisioning is not claimed. See [transactional receipt setup](docs/LIVE_COMMUNICATION.md#citizen-grievance-confirmation-receipt-resend).
 - A department administrator approves and assigns each complaint. Officer acceptance creates the primary work order inside the same transaction. A workflow callback never establishes actual civic completion.
 - Review, execution, resolution, dispute and audit records remain persistent.
 
