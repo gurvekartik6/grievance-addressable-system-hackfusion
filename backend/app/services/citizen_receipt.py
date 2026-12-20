@@ -140,11 +140,13 @@ async def process_citizen_receipt(factory) -> bool:
 
     from backend.app.services.resend_client import send_email, error_reason, ResendConfigurationError
     try:
-        receipt_id = await asyncio.to_thread(
-            send_email, recipient,
-            {"subject": "JanSahayak AI — grievance registration confirmed",
-             "text": receipt_text(reference)}, event_id,
-        )
+        from backend.app.agents.tracing import trace_step
+        with trace_step('provider_dispatch'):
+            receipt_id = await asyncio.to_thread(
+                send_email, recipient,
+                {"subject": "JanSahayak AI — grievance registration confirmed",
+                 "text": receipt_text(reference)}, event_id,
+            )
     except ResendConfigurationError as exc:
         await _record_failure(factory, event_id, attempt, str(exc), retryable=False)
         logger.warning("Citizen receipt configuration invalid event_id=%s", event_id)
@@ -174,6 +176,9 @@ async def process_citizen_receipt(factory) -> bool:
 
     async with factory() as db:
         async with db.begin():
+            from backend.app.services.provider_callbacks import receipt_lock, receipt_row
+            key = await receipt_lock(db, "email", receipt_id)
+            observation = await receipt_row(db, key)
             row = await db.scalar(
                 select(OutboxEvent).where(OutboxEvent.id == event_id).with_for_update()
             )
@@ -181,5 +186,7 @@ async def process_citizen_receipt(factory) -> bool:
                 row.status = "published"
                 row.published_at = datetime.now(timezone.utc)
                 row.last_error = None
+                row.payload = {**(getattr(row, "payload", None) or {}), "provider_receipt_key": key,
+                               "delivery_status": observation.status if observation else "provider_accepted"}
                 logger.info("Citizen receipt accepted by Resend event_id=%s", event_id)
     return True
