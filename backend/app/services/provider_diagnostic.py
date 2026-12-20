@@ -39,8 +39,8 @@ def trace_visible(trace_id):
     from langfuse import get_client
     # Fetch by exact trace identifier; never return the trace payload.
     try:
-        record=get_client().api.trace.get(trace_id)
-        return getattr(record,'id',None)==trace_id
+        from backend.app.services.langfuse_visibility import trace_visible as visible
+        return visible(trace_id)
     except Exception:
         return False
 
