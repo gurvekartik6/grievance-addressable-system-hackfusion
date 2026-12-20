@@ -1,3 +1,4 @@
+import asyncio
 from types import SimpleNamespace as NS
 from unittest.mock import AsyncMock, Mock
 from urllib.error import HTTPError
@@ -331,3 +332,29 @@ async def test_queue_to_resend_acceptance_flow(monkeypatch):
     assert event.status == "published"
     assert provider.call_args.args[2]["to"] == ["citizen@example.com"]
     assert provider.call_args.args[2]["text"].find("Public street light issue") == -1
+
+
+@pytest.mark.asyncio
+async def test_worker_cancellation_leaves_receipt_recoverable(monkeypatch):
+    from datetime import datetime, timezone
+
+    monkeypatch.setattr(citizen_receipt.settings, "live_channels", True)
+    monkeypatch.setattr(citizen_receipt.settings, "resend_api_key", "test-key")
+    monkeypatch.setattr(citizen_receipt.settings, "resend_from_email", "sender@example.com")
+    event, objects = eligible_fixture()
+    provider = Mock(side_effect=asyncio.CancelledError())
+    monkeypatch.setattr("backend.app.services.live_communication.post_json", provider)
+    factory = make_factory(event, objects, [event, object(), event])
+
+    with pytest.raises(asyncio.CancelledError):
+        await citizen_receipt.process_citizen_receipt(factory)
+    assert event.status == "pending"
+    assert event.attempt_count == 1
+    assert event.last_error == "Resend delivery attempt in progress"
+
+    event.available_at = datetime.now(timezone.utc)
+    provider.side_effect = None
+    provider.return_value = {"id": "re_recovered"}
+    assert await citizen_receipt.process_citizen_receipt(factory)
+    assert event.status == "published"
+    assert event.attempt_count == 2
