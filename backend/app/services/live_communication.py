@@ -104,9 +104,11 @@ def post_body(url,headers,body,content_type):
         if not isinstance(result,dict):raise ValueError('Invalid provider response')
         return result
 
-def send(channel,target,event,nid,event_id,reply=None):
+def send(channel,target,event,nid,event_id,reply=None,*,language='en',citizen=False):
     if channel=='email':
-        result=post_json('https://api.resend.com/emails',{'Authorization':'Bearer '+settings.resend_api_key,'Idempotency-Key':str(nid)},{'from':settings.resend_from_email,'to':[target],'subject':'JanSahayak AI update','text':reply or 'An update is available in your account. Sign in to the website to view it.'})
+        from backend.app.services.email_agent import compose
+        message=compose(event,language,citizen=citizen,reply=reply)
+        result=post_json('https://api.resend.com/emails',{'Authorization':'Bearer '+settings.resend_api_key,'Idempotency-Key':str(nid)},{'from':settings.resend_from_email,'to':[target],**message})
         return result['id']
     if channel=='whatsapp':
         if reply:
@@ -192,11 +194,15 @@ async def process_live_one(factory):
                 event.status='dead_letter';event.last_error='Notification missing';return True
             payload=n.payload or {}
             reply=None
+            language='en'
+            citizen_email=False
             if payload.get('external_reply') is True:
                 from backend.app.services.external_intake import reply_allowed,prompt
                 target=await reply_allowed(db,n)
                 allowed=bool(target and payload.get('simulated') is False)
-                if allowed:reply=prompt(payload['prompt'],payload.get('language','en'))
+                if allowed:
+                    language=payload.get('language','en')
+                    reply=prompt(payload['prompt'],language)
             else:
                 try:
                     grievance_id=UUID(str(payload['grievance_id']))
@@ -211,6 +217,8 @@ async def process_live_one(factory):
                 citizen=await db.get(Citizen,n.citizen_id) if n.citizen_id else None
                 uid=n.recipient_user_id or (citizen.user_id if citizen else None)
                 user=await db.get(User,uid) if uid else None
+                language=getattr(user,'preferred_language','en') if user else 'en'
+                citizen_email=bool(n.citizen_id and not n.recipient_user_id)
                 target=destination(uid,n.channel) if user and user.is_active and not user.is_service_account else None
                 if target:
                     from backend.app.services.channel_consent import allowed
@@ -229,7 +237,10 @@ async def process_live_one(factory):
     try:
         from backend.app.agents.tracing import trace_step
         with trace_step('provider_dispatch'):
-            receipt=await asyncio.to_thread(send,channel,target,kind,nid,event_id,reply) if reply else await asyncio.to_thread(send,channel,target,kind,nid,event_id)
+            if channel=='email':
+                receipt=await asyncio.to_thread(send,channel,target,kind,nid,event_id,reply,language=language,citizen=citizen_email)
+            else:
+                receipt=await asyncio.to_thread(send,channel,target,kind,nid,event_id,reply) if reply else await asyncio.to_thread(send,channel,target,kind,nid,event_id)
         if not isinstance(receipt,str) or not receipt or len(receipt)>180:raise ValueError('Invalid provider receipt')
     except HTTPError as exc:
         # Only explicit rate-limit rejection from the named messaging providers is retried.
