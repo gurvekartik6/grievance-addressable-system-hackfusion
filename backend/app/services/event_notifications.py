@@ -22,6 +22,8 @@ async def notify(db,event):
             await enqueue_live(db,event,g,c,citizen_id=g.citizen_id)
         if not protected_case and (settings.isolated_demo_mode or settings.simulated_channels):
             for channel in ('email','whatsapp','sms'):
+                if channel == 'email' and settings.live_channels and not settings.isolated_demo_mode:
+                    continue
                 await enqueue_simulated(db,event,channel,citizen_id=g.citizen_id)
     from backend.app.services.community_incidents import enqueue_update
     await enqueue_update(db,event)
@@ -82,6 +84,8 @@ async def notify(db,event):
                 await enqueue_live(db,event,g,c,user_id=uid)
             if not protected and (settings.isolated_demo_mode or settings.simulated_channels):
                 for channel in ('email','whatsapp','sms'):
+                    if channel == 'email' and settings.live_channels and not settings.isolated_demo_mode:
+                        continue
                     await enqueue_simulated(db,event,channel,user_id=uid)
                 if event.event_type in ('execution.officer_designated','execution.officer_reassigned'):
                     await enqueue_simulated(db,event,'mock_webhook',user_id=uid)
