@@ -75,8 +75,9 @@ async def enqueue_live(db,event,g,c,*,citizen_id=None,user_id=None):
     user=await db.get(User,uid) if uid else None
     if not user or not user.is_active or user.is_service_account:return
     for channel in ('email','whatsapp','sms'):
-        from backend.app.services.channel_consent import allowed
-        if destination(uid,channel) and await allowed(db,uid,channel):
+        from backend.app.services.channel_consent import allowed, outbound_target
+        target=await outbound_target(db,uid,channel) if channel=='email' and configured_channels()['email'] else destination(uid,channel)
+        if target and await allowed(db,uid,channel):
             await enqueue(db,event,g,channel,citizen_id=citizen_id,user_id=user_id)
 
 async def enqueue_n8n(db,event,g,c):
@@ -220,9 +221,13 @@ async def process_live_one(factory):
                 language=getattr(user,'preferred_language','en') if user else 'en'
                 citizen_email=bool(n.citizen_id and not n.recipient_user_id)
                 target=destination(uid,n.channel) if user and user.is_active and not user.is_service_account else None
+                if n.channel=='email' and user and user.is_active and not user.is_service_account and configured_channels()['email']:
+                    from backend.app.services.channel_consent import outbound_target
+                    target=await outbound_target(db,uid,'email')
                 if target:
-                    from backend.app.services.channel_consent import allowed
+                    from backend.app.services.channel_consent import allowed, outbound_target
                     if not await allowed(db,uid,n.channel,claim=True):target=None
+                    elif n.channel=='email' and target!=await outbound_target(db,uid,'email'):target=None
                 if n.citizen_id and (not g or g.citizen_id!=n.citizen_id or n.recipient_user_id is not None):target=None
                 if n.recipient_user_id and (not g or not c or not await staff_delivery_allowed(db,uid,g,c,n.template_key)):target=None
                 allowed=eligible(g,c) and n.template_key in EVENTS and payload.get('simulated') is False and ((n.channel=='n8n' and n.template_key in WORKFLOW_EVENTS and n.citizen_id is None and n.recipient_user_id is None and n8n_ready()) or bool(target))
