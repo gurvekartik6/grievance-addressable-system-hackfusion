@@ -3,7 +3,7 @@ import asyncio
 import hmac
 import os
 from datetime import datetime,timezone,timedelta
-from fastapi import APIRouter,Depends,Header,HTTPException,Response
+from fastapi import APIRouter,Depends,Header,HTTPException,Response,BackgroundTasks
 from sqlalchemy import select,func,text,literal_column
 from backend.app.core.auth import principal
 from backend.app.core.config import settings
@@ -105,6 +105,8 @@ async def database_snapshot():
             if at.tzinfo is None:return
         except (ValueError,TypeError,KeyError):return
         result['diagnostic_observed_at']=at
+        result['diagnostic_stale']=(datetime.now(timezone.utc)-at).total_seconds()>3600
+        result['langfuse_trace_reference']=diagnostic.get('langfuse_trace_reference')
         result['langfuse']=diagnostic_status(diagnostic.get('langfuse'),result['langfuse'],
             {'verified','authentication_failed','submitted_unconfirmed','unconfirmed'})
         result['semantic_model']=diagnostic_status(diagnostic.get('semantic'),result['semantic_model'],
@@ -158,6 +160,19 @@ async def dashboard(response:Response,actor=Depends(principal)):
             'source':'render_environment' if sha(os.getenv('RENDER_GIT_COMMIT')) else 'operator_configured' if backend_sha else 'unknown'},
         'telemetry':{'prometheus':('scrape_observed' if _last_scrape_at else 'configured_not_verified') if len(settings.devops_scrape_token)>=32 else 'not_configured',
             'prometheus_observed_at':_last_scrape_at,'otel':devops_tracing.status(),'otel_observed_at':devops_tracing.observed_at()},'limitations':['process_local_metrics','observations_not_uptime']}
+
+@router.post('/admin/devops/diagnostics',status_code=202)
+async def run_diagnostics(background:BackgroundTasks,actor=Depends(principal)):
+    admin(actor)
+    if not actor.allows('intelligence:admin'):
+        raise HTTPException(403,'Administrator permission required')
+    from backend.app.core.rate_limits import take_quota
+    from backend.app.services.provider_diagnostic import run_once
+    await take_quota(str(actor.user_id),'devops_diagnostics',1)
+    # Shared time bucket prevents duplicate runs across administrators and processes.
+    key='manual-'+str(int(datetime.now(timezone.utc).timestamp())//300)
+    background.add_task(run_once,key)
+    return {'status':'accepted','run_id':key}
 
 @router.get('/admin/devops/ci')
 async def ci(response:Response,actor=Depends(principal)):
