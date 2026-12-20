@@ -90,7 +90,13 @@ async def provision_citizen(session, subject):
         RolePermission.role_id == role.id))).all())
     if codes != {"citizen:self"}:
         raise HTTPException(503, "Citizen registration unavailable")
-    user = User(display_name="Citizen", preferred_language="en", is_active=True, is_service_account=False)
+    email = getattr(subject, "email", None)
+    if email:
+        from backend.app.services.staff_email import normalize_email
+        email = normalize_email(email)
+        if email and await session.scalar(select(User.id).where(User.email == email)):
+            raise HTTPException(409, "Verified email is already linked to another account")
+    user = User(email=email, display_name="Citizen", preferred_language="en", is_active=True, is_service_account=False)
     session.add(user)
     await session.flush()
     session.add_all([
