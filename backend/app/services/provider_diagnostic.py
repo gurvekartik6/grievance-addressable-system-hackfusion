@@ -3,6 +3,9 @@ Credentials stay in the deployed process. No grievance or identity data is read.
 """
 import asyncio
 import os
+import logging
+
+logger = logging.getLogger(__name__)
 from datetime import datetime,timezone,timedelta
 from hashlib import sha256
 from uuid import uuid4
@@ -41,7 +44,8 @@ def trace_visible(trace_id):
     try:
         from backend.app.services.langfuse_visibility import trace_visible as visible
         return visible(trace_id)
-    except Exception:
+    except Exception as exc:
+        logger.warning('langfuse_visibility_failed: %s status=%s', type(exc).__name__, getattr(exc, 'code', None))
         return False
 
 async def check_trace(trace_id):
@@ -55,7 +59,10 @@ async def check_trace(trace_id):
                 return 'verified',trace_id
             await asyncio.sleep(10)
         return 'submitted_unconfirmed',trace_id
-    except Exception:
+    except asyncio.TimeoutError:
+        return 'timeout',trace_id
+    except Exception as exc:
+        logger.warning('langfuse_diagnostic_failed: %s', type(exc).__name__)
         return 'unconfirmed',trace_id
 
 async def run_once(key):
@@ -70,7 +77,8 @@ async def run_once(key):
             async with db.begin():
                 marker=await claim(db,key)
         if marker is None:return
-    except Exception:
+    except Exception as exc:
+        logger.error('provider_diagnostic_claim_failed: %s', type(exc).__name__)
         return
     result={'status':'completed','observed_at':datetime.now(timezone.utc).isoformat(),'gemini':'unconfirmed','semantic':'unconfirmed','langfuse':'unconfirmed'}
     # Classification and semantic retrieval have independent failure domains.
@@ -140,7 +148,8 @@ async def run_once(key):
         async with AsyncSessionFactory() as db:
             async with db.begin():
                 await db.execute(update(IdempotencyRecord).where(IdempotencyRecord.id==marker).values(status='completed',response_snapshot=result))
-    except Exception:
+    except Exception as exc:
+        logger.error('provider_diagnostic_persist_failed: %s', type(exc).__name__)
         return
 
 async def latest_diagnostic(db):
