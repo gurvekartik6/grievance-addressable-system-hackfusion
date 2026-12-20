@@ -103,11 +103,7 @@ html:not([data-service-theme=dark]){--service-bg:#f4f8f7;--service-brand:#00675e
 @media(prefers-reduced-motion:reduce){.civic-workspace *,.civic-service *{scroll-behavior:auto!important;animation-duration:.01ms!important;transition-duration:.01ms!important}}
 
 .m45-officer-list-hidden{display:none}
-.m45-case-split.has-selection{display:grid;grid-template-columns:minmax(250px,2fr) minmax(0,3fr);gap:14px;align-items:start}
-.m45-case-split.has-selection .desk-row{grid-template-columns:1fr;gap:5px}
-.m45-case-split.has-selection .desk-filter{grid-template-columns:1fr}
-.m45-case-detail,.m45-case-list{min-width:0}
-@media(max-width:1150px){.m45-case-split.has-selection{display:block}.m45-case-split.has-selection>.m45-case-list{display:none}}
+.m45-case-detail{min-width:0}
 @media(max-width:1000px){
  .civic-workspace .service-navigation{display:block!important;position:fixed!important;top:auto!important;bottom:0!important;left:0!important;right:0!important;overflow:visible!important}
  .civic-workspace .service-navigation .m45-more[open] .service-nav-items{position:fixed!important;bottom:76px;left:8px;right:8px;width:auto;max-height:calc(100dvh - 100px);overflow:auto;z-index:50}

@@ -23,6 +23,10 @@ const assert = require('node:assert/strict');
  async function assertResponsive(page,label,widths=[320,375,390,430,600,768,1000,1024,1280,1366,1440,1920]){
   for(const width of widths){
    await page.setViewportSize({width,height:({320:568,375:667,430:932,768:1024,1024:1366,1280:720,1366:768,1440:900,1920:1080})[width]||844});
+   const wordmarks=page.locator('.civic-brand .brand,.site-brand>span:last-child,.m45-account-menu summary');
+   for(const mark of await wordmarks.all()){
+    if(await mark.isVisible()) assert.ok(await mark.evaluate(el=>el.matches('summary')?el.offsetHeight<65:el.offsetHeight<100),label+' wordmark wrapped at '+width);
+   }
    const info=await page.evaluate(()=>({viewport:innerWidth,scroll:document.documentElement.scrollWidth}));
    assert.ok(info.scroll<=info.viewport+1,`${label}: horizontal overflow at ${width}px (${info.scroll})`);
   }
@@ -421,6 +425,13 @@ const assert = require('node:assert/strict');
       assert.equal(await staffPage.getByLabel('Generated invitation code').count(),0);
     }
     if(portal!=='admin'){await navTo(staffPage,menu);await staffPage.getByText('TEST-STAFF-001',{exact:true}).waitFor();await staffPage.getByLabel('Search cases').fill('not-a-case');await staffPage.getByRole('button',{name:'Search',exact:true}).click();await staffPage.getByText('No matching cases.',{exact:true}).waitFor();await staffPage.getByLabel('Search cases').fill('TEST-STAFF');await staffPage.getByRole('button',{name:'Search',exact:true}).click();await staffPage.getByRole('button',{name:'Open case',exact:true}).click();
+     await staffPage.locator('.case-brief').waitFor();
+     assert.equal(await staffPage.locator('.case-index').isVisible(),false);
+     await assertResponsive(staffPage,'Case reader '+portal,[320,390,768,1280,1440]);
+     await staffPage.locator('.case-reader .desk-title button').first().click();
+     await staffPage.getByLabel('Search cases').waitFor();
+     assert.equal(await staffPage.getByLabel('Search cases').inputValue(),'TEST-STAFF');
+     await staffPage.getByRole('button',{name:'Open case',exact:true}).click();
      await staffPage.getByText('Incident relationship map',{exact:true}).first().click();
      const incident=staffPage.getByTestId('incident-map-'+portal);await incident.waitFor();assert.equal(await incident.count(),1);await incident.locator(':scope > h3').waitFor();assert.equal(await incident.locator(':scope > h3').textContent(),'Incident relationship map');await incident.locator('.incident-members').getByText('TEST-RELATED-002',{exact:true}).waitFor();
      if(portal==='department'){

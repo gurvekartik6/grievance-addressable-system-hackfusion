@@ -70,10 +70,6 @@ html:not([data-service-theme=dark]){
 .civic-workspace .area-grid button{position:absolute;border-radius:50%;padding:4px;min-width:38px;min-height:38px;color:white;transform:translate(-50%,-50%);margin:0}
 .area-grid button:is(:focus-visible,[aria-pressed=true]){z-index:2;outline:3px solid #c48229;outline-offset:2px}
 .metric-note{font-size:.85rem;color:var(--service-muted)}
-@media(min-width:1151px){
- .m45-case-split.has-selection .m45-case-list{position:sticky;top:14px;max-height:calc(100dvh - 28px);overflow-y:auto;padding-right:8px;overscroll-behavior:contain}
- .m45-case-split.has-selection .desk-row{padding:12px;display:grid;grid-template-columns:1fr}
-}
 @media(max-width:1000px){
  .service-toast-stack{bottom:94px}
  .civic-workspace .service-workspace{padding-bottom:110px}

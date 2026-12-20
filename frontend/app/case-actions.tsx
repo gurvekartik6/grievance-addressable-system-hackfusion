@@ -91,22 +91,20 @@ export default function CaseActions({
           {t('Refresh')}
         </button>
       </div>
-      <article className="desk-card">
+      <article className="desk-card case-brief">
         <div className="desk-title">
           <h3>{t(g.category)}</h3>
           <span className="desk-tag">{t(status.replaceAll('_', ' '))}</span>
         </div>
-        <small>{g.reference}</small>
-        {g.priority&&<p><strong>{t('Priority')}</strong> · {t(g.priority)}</p>}
-        <p>
-          <strong>{t('Locality')}</strong> · {g.locality || '—'}
-        </p>
+        <small className="case-reference">{g.reference}</small>
+        <dl className="case-facts">
+          {g.priority&&<div><dt>{t('Priority')}</dt><dd>{t(g.priority)}</dd></div>}
+          <div><dt>{t('Locality')}</dt><dd>{g.locality || '—'}</dd></div>
+          {g.due_at&&<div><dt>{t('Due date')}</dt><dd><Deadline date={g.due_at} lang={lang} showLabel={false}/></dd></div>}
+        </dl>
         <p className="desk-report">{g.description}</p>
-        <Deadline date={g.due_at} lang={lang} />
         {life?.clarifications?.map((row, i) => (
-          <p key={i}>
-            {row.question} <strong>{row.response}</strong>
-          </p>
+          <blockquote className="case-reply" key={i}><p>{row.question}</p><strong>{row.response}</strong></blockquote>
         ))}
         {reassign && department && (
           <p>
