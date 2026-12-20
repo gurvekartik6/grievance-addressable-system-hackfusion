@@ -43,3 +43,18 @@ def jurisdiction_report(departments, rows):
     index=locality_index(rows)
     return {'talukas':len(areas),'locality_names':len(index),
             'ambiguous_locality_names':sum(len(v)>1 for v in index.values()),'departments':mapped}
+
+
+def locality_from_description(description, rows):
+    """Suggest only one unambiguous explicitly mentioned imported locality."""
+    import re
+    text=locality_key(description)
+    matches=[]
+    for key, entries in locality_index(rows).items():
+        if len(key)<3 or len(entries)!=1:
+            continue
+        if re.search(r'(?<!\w)'+re.escape(key)+r'(?:માં|ના|లోని|లో)?(?!\w)',text):
+            matches.append((key,next(iter(entries.values()))[0]))
+    # Prefer a full name over a contained shorter name, but never choose between distinct places.
+    matches=[(key,name) for key,name in matches if not any(key!=other and re.search(r'(?<!\w)'+re.escape(key)+r'(?!\w)',other) for other,_ in matches)]
+    return matches[0][1] if len(matches)==1 else None
