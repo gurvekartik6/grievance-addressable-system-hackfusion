@@ -107,6 +107,12 @@ async def database_snapshot():
         result['diagnostic_observed_at']=at
         result['diagnostic_stale']=(datetime.now(timezone.utc)-at).total_seconds()>3600
         result['langfuse_trace_reference']=diagnostic.get('langfuse_trace_reference')
+        result['providers']=diagnostic.get('providers') or {}
+        for probe in result['providers'].values():
+            try:
+                probe['stale']=(datetime.now(timezone.utc)-datetime.fromisoformat(probe['observed_at'])).total_seconds()>3600
+            except (ValueError,TypeError,KeyError):
+                probe['stale']=True
         result['langfuse']=diagnostic_status(diagnostic.get('langfuse'),result['langfuse'],
             {'verified','authentication_failed','submitted_unconfirmed','unconfirmed'})
         result['semantic_model']=diagnostic_status(diagnostic.get('semantic'),result['semantic_model'],
