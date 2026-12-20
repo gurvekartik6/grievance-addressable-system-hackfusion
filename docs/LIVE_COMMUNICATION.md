@@ -1,5 +1,5 @@
 # Live communications (opt-in)
-The worker now has real HTTPS outbound adapters for Resend, WhatsApp Cloud API and n8n. No provider was contacted during implementation. No actual provider credentials, contacts or workflows have been configured. All external delivery remains disabled by default. The existing isolated simulation remains available for automated testing only. Live and simulation modes cannot be enabled together.
+The worker has real HTTPS outbound adapters for Resend, WhatsApp Cloud API and n8n. Provider credentials and production delivery must be configured by the operator. All external delivery remains disabled by default. Live and simulation modes cannot be enabled together. Citizen submission receipts are a separate, narrowly scoped transactional email: they are queued only after explicit grievance confirmation commits, use the verified OIDC email bound to that exact citizen identity, and contain only the tracking reference and generic acknowledgement. Protected cases are excluded. Other email/WhatsApp/SMS account updates continue to require the existing per-account allowlist and explicit channel consent.
 ## Render backend configuration
 Set LIVE_CHANNELS=true only after configuration and explicit recipient consent have been verified. Keep SIMULATED_CHANNELS=false and ISOLATED_DEMO_MODE=false. Configure secrets directly in Render, never commit them:
 - RESEND_API_KEY, RESEND_FROM_EMAIL (verified sender).
@@ -7,6 +7,19 @@ Set LIVE_CHANNELS=true only after configuration and explicit recipient consent h
 - N8N_WEBHOOK_URL (operator-controlled production HTTPS webhook), N8N_WEBHOOK_TOKEN (matching bearer credential). Return JSON {"accepted":true,"dispatch_id":"<received dispatch_id>"} only after processing; deduplicate by dispatch_id. Request contains event ID, dispatch ID and event type, no private details. Do not configure arbitrary callbacks or privileged actions.
 - LIVE_RECIPIENT_ALLOWLIST JSON mapping approved existing account UUID to consented email and/or E.164 WhatsApp destination. Do not use sample dataset contacts. Revoke consent by removing the binding. Account ownership and active status are rechecked. Only generic account-update messages are sent, never complaint descriptions or tracking references. Protected cases never queue external messages.
 Provider acceptance is not final delivery. A durable claim precedes HTTP I/O; ambiguous results remain delivery_unknown, with dead-letter record deliberately excluded from automatic retry/recovery. Check provider receipts before any manual reconciliation. Inbound verified webhooks, verified account binding UI, provider delivery status webhooks, actual provider provisioning and end-to-end acceptance remain outstanding. Resend receiving requires verified domain, signature and sender allowlist; WhatsApp requires Meta webhook signature and opt-in. No real inbound channel is enabled.
+
+## Citizen grievance confirmation receipt (Resend)
+
+Set these Render backend variables:
+- `LIVE_CHANNELS=true`
+- `RESEND_API_KEY` to a Resend API key
+- `RESEND_FROM_EMAIL` to a sender address on a domain verified in Resend
+
+Keep `SIMULATED_CHANNELS=false` and `ISOLATED_DEMO_MODE=false`. Do not put the API key in frontend/Vercel variables or commit it to GitHub. Configure the sender domain's SPF/DKIM records in Resend before live use.
+
+The backend binds the verified OIDC email claim to the existing citizen account by the exact issuer/subject identity. When a citizen explicitly confirms a grievance, the grievance and a privacy-minimal receipt event are committed in the same database transaction. The worker sends the receipt asynchronously through Resend using the outbox event UUID as an idempotency key. It does not trust an email typed into the grievance form, and it does not include the complaint description or locality. Protected/identity-hidden grievances are not emailed. A missing verified email or missing Resend configuration means no external receipt is queued.
+
+The email confirms registration and provides the tracking reference. A Resend API acceptance is not proof that the message reached the inbox. Explicit provider rate limits receive bounded retries; ambiguous network outcomes are dead-lettered rather than blindly resent. The normal account-update channels remain separately consent-controlled.
 
 ## SMS and integration evidence (M38–M39)
 The opt-in SMS adapter uses the Twilio Messages API with an account SID, API key SID/secret and Messaging Service SID. Configure TWILIO_ACCOUNT_SID, TWILIO_API_KEY_SID, TWILIO_API_KEY_SECRET and TWILIO_MESSAGING_SERVICE_SID only in the production secret store. Add an explicitly consented E.164 `sms` destination in LIVE_RECIPIENT_ALLOWLIST for an existing account. Confirm provider approval, local messaging regulations, opt-out handling, template requirements and spending controls before enabling. The adapter submits only a generic account-update message; no case details or identifiers leave the application. It records provider acceptance rather than handset delivery. Explicit rate-limit responses are retried; uncertain outcomes require reconciliation. See https://www.twilio.com/docs/messaging/api/message-resource.
