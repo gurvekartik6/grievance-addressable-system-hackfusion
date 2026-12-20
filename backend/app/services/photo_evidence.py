@@ -24,9 +24,18 @@ def sanitize_photo(value):
             cleaned=Image.new('RGB',image.size,'white')
             rgb=image.convert('RGB')
             cleaned.paste(rgb)
-            out=BytesIO()
-            cleaned.save(out,format='JPEG',quality=72)
-            data=out.getvalue()
+            # Valid inputs can grow during metadata stripping and JPEG re-encoding.
+            for quality in (72, 62, 52, 42):
+                out=BytesIO()
+                cleaned.save(out,format='JPEG',quality=quality)
+                data=out.getvalue()
+                if len(data) <= MAX_ENCODED * 3 // 4:
+                    break
+            else:
+                cleaned.thumbnail((320,320))
+                out=BytesIO()
+                cleaned.save(out,format='JPEG',quality=60)
+                data=out.getvalue()
         encoded=base64.b64encode(data).decode('ascii')
         if len(encoded)>MAX_ENCODED:
             raise ValueError('Photo size invalid')

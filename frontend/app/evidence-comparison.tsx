@@ -10,12 +10,18 @@ export async function compress(file:File):Promise<string>{
  const image=await createImageBitmap(file);
  try{
   if(image.width*image.height>20000000)throw new Error('Image too large');
-  const scale=Math.min(1,1000/Math.max(image.width,image.height)),canvas=document.createElement('canvas');
-  canvas.width=Math.max(1,Math.round(image.width*scale));canvas.height=Math.max(1,Math.round(image.height*scale));
+  const canvas=document.createElement('canvas');
   const context=canvas.getContext('2d');if(!context)throw new Error('Image unavailable');
-  context.fillStyle='#fff';context.fillRect(0,0,canvas.width,canvas.height);context.drawImage(image,0,0,canvas.width,canvas.height);
-  const value=canvas.toDataURL('image/jpeg',.68).split(',')[1];
-  if(!value||value.length>200000)throw new Error('Image too large');return value;
+  // Keep room for server-side JPEG sanitization. Redraw from the original each time.
+  for(const edge of [1000,850,700,540,400,320]){
+   const scale=Math.min(1,edge/Math.max(image.width,image.height));
+   canvas.width=Math.max(1,Math.round(image.width*scale));canvas.height=Math.max(1,Math.round(image.height*scale));
+   context.fillStyle='#fff';context.fillRect(0,0,canvas.width,canvas.height);context.drawImage(image,0,0,canvas.width,canvas.height);
+   const url=canvas.toDataURL('image/jpeg',.68);
+   const value=url.split(',')[1];
+   if(url.startsWith('data:image/jpeg;base64,')&&value&&value.length<=170000)return value;
+  }
+  throw new Error('Image too large');
  }finally{image.close()}
 }
 export function PhotoPairInput({lang,value,onChange,onBusy}:{lang:string;value:PhotoInput;onChange:Dispatch<SetStateAction<PhotoInput>>;onBusy:(busy:boolean)=>void}){

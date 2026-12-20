@@ -1,5 +1,6 @@
 /** Civic access vocabulary: Hindi, Marathi, Gujarati, Telugu. */
 export const civicAccessCatalog:Record<string,[string,string,string,string]> = {
+ "Evidence saved.":["प्रमाण सहेजा गया।","पुरावा जतन झाला.","પુરાવો સાચવ્યો.","ఆధారం సేవ్ అయింది."],
  "Use current location":["वर्तमान स्थान चुनें","सध्याचे ठिकाण वापरा","હાલનું સ્થાન વાપરો","ప్రస్తుత స్థానాన్ని వాడండి"],
  "Address or landmark":["पता या पहचान चिह्न","पत्ता किंवा जवळची खूण","સરનામું અથવા નજીકની નિશાની","చిరునామా లేదా సమీప గుర్తు"],
  "Search public places":["सार्वजनिक स्थान खोजें","सार्वजनिक ठिकाण शोधा","જાહેર સ્થળ શોધો","బహిరంగ ప్రదేశాలు వెతకండి"],
