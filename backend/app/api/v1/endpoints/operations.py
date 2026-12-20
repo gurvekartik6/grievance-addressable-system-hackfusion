@@ -67,6 +67,7 @@ async def operations(actor=Depends(principal),db=Depends(get_db_session),departm
 @router.get('/admin/service-health')
 async def service_health(actor=Depends(principal),db=Depends(get_db_session)):
     authorize(actor)
+    from backend.app.agents.tracing import langfuse_configured
     from scripts import execution_worker
     now=datetime.now(timezone.utc)
     oldest=await db.scalar(select(func.min(OutboxEvent.available_at)).where(OutboxEvent.status=='pending',OutboxEvent.available_at<=now))
@@ -79,8 +80,8 @@ async def service_health(actor=Depends(principal),db=Depends(get_db_session)):
     from backend.app.services.provider_diagnostic import latest_diagnostic
     diagnostic=await latest_diagnostic(db)
     provider_status=('last_request_succeeded' if observed['healthy'] else 'last_request_failed') if observed else 'unconfirmed'
-    return {'provider_diagnostic':diagnostic,'gemini_status':provider_status,'gemini_error_code':observed.get('error_code') if observed else None,'gemini_observed_at':observed['at'] if observed else None,'gemini_configured':bool(os.getenv('GEMINI_API_KEY')),
-        'langfuse_configured':os.getenv('LANGFUSE_ENABLED')=='1' and bool(os.getenv('LANGFUSE_PUBLIC_KEY') and os.getenv('LANGFUSE_SECRET_KEY')),
+    return {'provider_diagnostic':diagnostic,'gemini_status':provider_status,'gemini_error_code':observed.get('error_code') if observed else None,'gemini_observed_at':observed['at'] if observed else None,'gemini_configured':bool(os.getenv('GEMINI_API_KEY','').strip()),
+        'langfuse_configured':langfuse_configured(),
         'worker_status':status,
         'worker_last_success':ready,'worker_last_error':execution_worker.last_error,'oldest_due_event':oldest}
 

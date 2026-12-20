@@ -19,7 +19,9 @@ def test_pipeline_combines_without_authorizing(monkeypatch):
     semantic=AsyncMock(return_value={'evidence':[]})
     monkeypatch.setattr(pipeline,'assess_demo',classify)
     monkeypatch.setattr(pipeline,'semantic_demo',semantic)
-    result=asyncio.run(run_synthetic(None,Mock(),datasets,row['grievance_id'],external_processing_allowed=True))
+    db=Mock(begin_nested=Mock(return_value=AsyncMock()))
+    result=asyncio.run(run_synthetic(db,Mock(),datasets,row['grievance_id'],external_processing_allowed=True))
     assert result['category_agreement'] and not result['execution_authorized']
     assert result['outcome']=='human_review_required'
+    db.begin_nested.assert_called_once()
     semantic.assert_awaited_once()

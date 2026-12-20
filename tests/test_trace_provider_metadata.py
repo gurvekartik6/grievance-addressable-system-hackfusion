@@ -12,7 +12,7 @@ def test_trace_safe_provider_metadata(monkeypatch,caplog,failure):
     @contextmanager
     def span(**kwargs):
         calls.append(kwargs)
-        yield SimpleNamespace(update=lambda **kw:calls.append(kw))
+        yield SimpleNamespace(trace_id='a'*32,update=lambda **kw:calls.append(kw))
     monkeypatch.setenv('LANGFUSE_ENABLED','1')
     monkeypatch.setitem(sys.modules,'langfuse',SimpleNamespace(get_client=lambda:SimpleNamespace(start_as_current_observation=span)))
     with caplog.at_level(logging.INFO,logger='jansahayak.agents'):

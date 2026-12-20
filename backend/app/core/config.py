@@ -79,6 +79,7 @@ class Settings(BaseSettings):
     incident_grouping_enabled: bool = True
     # Explicit operator opt-in, one execution per unique diagnostic ID.
     ai_diagnostic_run_id: str = Field(default='',max_length=80)
+    ai_diagnostic_interval_minutes: int = Field(default=0, ge=0, le=60, multiple_of=15)
 
     # Monitoring is local by default. External exports require explicit operator configuration.
     devops_scrape_token: str = Field(default="",repr=False)

@@ -1,5 +1,8 @@
 """Bounded synthetic pipeline. Provider failures stop the proposal; no domain writes."""
 import asyncio
+from contextlib import nullcontext
+from backend.app.agents.provider_router import ProviderRouter
+from backend.app.services.provider_cooldown import shared_backoff
 from uuid import uuid4
 from backend.app.agents.intelligence import assess_demo
 from backend.app.agents.orchestration import semantic_demo
@@ -15,7 +18,8 @@ async def run_synthetic(db, gemini, datasets, source_id, *, external_processing_
     trace_id=uuid4().hex
     with trace_step('synthetic_demo',trace_id) as traced:
         with trace_step('classification'):
-            proposal = await asyncio.to_thread(assess_demo, row['complaint_text'], datasets, gemini, external_processing_allowed=True)
+            async with shared_backoff(gemini) if isinstance(gemini, ProviderRouter) else nullcontext():
+                proposal = await asyncio.to_thread(assess_demo, row['complaint_text'], datasets, gemini, external_processing_allowed=True)
         # Retrieval remains anchored to the trusted source category, never a model-selected route.
         from backend.app.agents.gemini import GeminiFailure
         try:

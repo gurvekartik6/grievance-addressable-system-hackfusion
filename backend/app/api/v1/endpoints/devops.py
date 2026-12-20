@@ -44,9 +44,9 @@ async def bounded_read(callback, timeout=4):
 
 
 def configured_states():
-    from backend.app.agents.tracing import langfuse_enabled
+    from backend.app.agents.tracing import langfuse_configured
     gemini=bool(os.getenv('GEMINI_API_KEY','').strip())
-    langfuse=langfuse_enabled() and all(os.getenv(k,'').strip() for k in ('LANGFUSE_PUBLIC_KEY','LANGFUSE_SECRET_KEY'))
+    langfuse=langfuse_configured()
     semantic=gemini
     return {'gemini':'configured_not_verified' if gemini else 'not_configured',
             'langfuse':'configured_not_verified' if langfuse else 'not_configured',
@@ -114,15 +114,21 @@ async def database_snapshot():
             except (ValueError,TypeError,KeyError):
                 probe['stale']=True
         result['langfuse']=diagnostic_status(diagnostic.get('langfuse'),result['langfuse'],
-            {'verified','authentication_failed','submitted_unconfirmed','unconfirmed'})
+            {'verified','authentication_failed','submitted_unconfirmed','unconfirmed','timeout'})
         result['semantic_model']=diagnostic_status(diagnostic.get('semantic'),result['semantic_model'],
             {'verified','no_verified_matches','unconfirmed',*PROVIDER_ERROR_CODES})
         result['semantic_local']=diagnostic_status(diagnostic.get('semantic_local'),result['semantic_local'],
             {'verified','no_verified_matches','unconfirmed',*PROVIDER_ERROR_CODES})
-        if not result.get('gemini_observed_at') or at>result['gemini_observed_at']:
+        try:
+            sampled=datetime.fromisoformat(diagnostic.get('gemini_observed_at') or diagnostic['observed_at'])
+            if sampled.tzinfo is None:return
+        except (ValueError,TypeError):return
+        if not result.get('gemini_observed_at') or sampled>result['gemini_observed_at']:
             result['gemini']=diagnostic_status(diagnostic.get('gemini'),result['gemini'],
                 {'verified','unconfirmed',*PROVIDER_ERROR_CODES})
-            if result['gemini']!='not_configured':result['gemini_observed_at']=at
+            if result['gemini']!='not_configured':
+                result['gemini_observed_at']=sampled
+                result['gemini_error_code']=result['gemini'] if result['gemini'] in PROVIDER_ERROR_CODES else None
 
     # Do not run concurrent queries on the same AsyncSession.
     await asyncio.gather(
@@ -130,7 +136,14 @@ async def database_snapshot():
         observe('gemini',provider_observation,provider_result))
     await observe('diagnostic',latest_diagnostic,diagnostic_result)
 
-    now=datetime.now(timezone.utc);since=now-timedelta(hours=24)
+    now=datetime.now(timezone.utc)
+    if result.get('diagnostic_stale'):
+        for name in ('semantic_model','semantic_local','langfuse'):
+            if result.get(name)!='not_configured':
+                result[name]='stale'
+    if result.get('gemini_observed_at') and (now-result['gemini_observed_at']).total_seconds()>3600:
+        result.update(gemini='stale',gemini_error_code=None)
+    since=now-timedelta(hours=24)
     async def aggregates(db):
         rows=(await db.execute(select(OutboxEvent.status,func.count()).group_by(OutboxEvent.status))).all()
         result['outbox']=counted(rows,{'pending','published','dead_letter'})

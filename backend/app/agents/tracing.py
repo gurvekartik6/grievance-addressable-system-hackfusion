@@ -2,7 +2,7 @@
 import logging
 import json
 import os
-from time import monotonic
+from time import monotonic, sleep
 from contextlib import contextmanager, ExitStack
 from threading import Lock, Thread
 
@@ -19,12 +19,17 @@ def flush_pending_traces(trace_id=None):
         if trace_id:
             try:
                 from backend.app.services.langfuse_visibility import trace_visible
-                if not trace_visible(trace_id):
+                for delay in (0, 2, 5, 10):
+                    if delay:
+                        sleep(delay)
+                    if trace_visible(trace_id):
+                        break
+                else:
                     raise LookupError('Observation not visible')
                 logger.info('langfuse_remote_trace_verified: %s',trace_id)
             except Exception as exc:
                 logger.warning('langfuse_remote_trace_unconfirmed: %s status=%s error=%s',trace_id,getattr(exc,'status_code',None),type(exc).__name__)
-        logger.info('langfuse_flush_completed; remote delivery not independently verified')
+        logger.info('langfuse_flush_completed')
     except Exception as exc:
         logger.warning('langfuse_flush_failed: %s', type(exc).__name__)
     finally:
@@ -35,6 +40,11 @@ STAGES = frozenset({'retrieval','verification','risk','policy','classification',
 
 def langfuse_enabled():
     return os.getenv("LANGFUSE_ENABLED", "").strip().lower() in {"1", "true", "yes", "on"}
+
+def langfuse_configured():
+    return langfuse_enabled() and all(
+        os.getenv(k, '').strip() for k in ('LANGFUSE_PUBLIC_KEY', 'LANGFUSE_SECRET_KEY')
+    )
 
 def decision_metadata(result):
     """External spans receive only policy enums, numeric scores and synthetic references."""

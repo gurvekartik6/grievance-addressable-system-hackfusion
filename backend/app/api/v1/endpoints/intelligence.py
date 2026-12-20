@@ -60,21 +60,32 @@ async def provider_demo(db,datasets,source,consent):
     async with _gate:
         _last_started=monotonic()
         from backend.app.services.worker_health import record_provider_observation
+        from backend.app.agents.provider_router import ProviderRouter
+        import os
+        provider = None
         try:
-            from backend.app.agents.provider_router import ProviderRouter
-            import os
             provider=ProviderRouter(Gemini()) if os.getenv('AI_MULTI_PROVIDER_ENABLED','false').lower()=='true' else Gemini()
             result=await run_synthetic(db,provider,datasets,source,external_processing_allowed=True)
         except Exception as exc:
             code=exc.code if isinstance(exc,GeminiFailure) else 'assessment_failed'
-            await record_provider_observation(False,code)
+            if not isinstance(provider,ProviderRouter):
+                await record_provider_observation(False,code)
+            else:
+                for failure in provider.failures:
+                    if failure['provider']=='gemini':
+                        await record_provider_observation(False,failure['code'])
             from backend.app.agents.retrieval import retrieve
             from scripts.data_validation.validate import validate
             if validate(datasets): raise HTTPException(503,'Synthetic dataset unavailable') from None
             row=next(r for r in eligible_rows(datasets) if r['grievance_id']==source)
             refs=[r for r in retrieve(row['complaint_text'],datasets['mock_grievance_history.csv'],row['category_id'],limit=6) if r.source_id!=source][:5]
             return {'source_id':source,'provider_status':'local_fallback','provider_error_code':code,'provider_diagnostics':exc.diagnostics() if isinstance(exc,GeminiFailure) else {},'classification':None,'category_agreement':None,'source_category':row['category_id'],'outcome':'human_review_required','execution_authorized':False,'semantic':{'lexical_evidence':[{'source_reference':r.source_id,'lexical_score':r.score} for r in refs],'duplicate_candidates':[r.source_id for r in refs if r.score>=.5]}}
-        await record_provider_observation(True)
+        if not isinstance(provider,ProviderRouter) or provider.last_provider=='gemini':
+            await record_provider_observation(True)
+        else:
+            for failure in provider.failures:
+                if failure['provider']=='gemini':
+                    await record_provider_observation(False,failure['code'])
         return result
 
 

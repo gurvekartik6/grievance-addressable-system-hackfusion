@@ -1,5 +1,6 @@
 """Bounded external classification for authorized synthetic callers only."""
 import json
+from backend.app.services.provider_cooldown import BACKOFF
 import logging
 import os
 import time
@@ -22,6 +23,7 @@ class ProviderRouter:
         self.embedding_model = self.gemini.embedding_model
         self.last_provider = None
         self.failures = []
+        self.blocked = set()
 
     def embed(self, text, task='RETRIEVAL_QUERY'):
         # Never mix embedding spaces with the existing pgvector index.
@@ -65,17 +67,18 @@ class ProviderRouter:
             if provider not in ('groq','gemini','openrouter'):
                 continue
             with _lock:
-                if _cooldown.get(provider,0)>time.monotonic():
+                if provider in self.blocked or _cooldown.get(provider,0)>time.monotonic():
+                    logger.info('ai_provider_skipped provider=%s reason=cooldown',provider)
                     continue
             try:
                 result=self._classify(provider,text,categories)
                 self.last_provider=provider
-                logger.info('ai_provider_success provider=%s prior_failures=%s', provider, len(self.failures))
+                logger.info('ai_provider_success provider=%s prior_failures=%s', provider, self.failures)
                 return result
             except GeminiFailure as exc:
                 self.failures.append({'provider':provider,'code':exc.code})
                 logger.warning('ai_provider_failure provider=%s code=%s', provider, exc.code)
-                if exc.code in ('quota_exceeded','provider_unavailable','authentication_failed','model_unavailable'):
+                if exc.code in BACKOFF:
                     with _lock:
                         _cooldown[provider]=time.monotonic()+60
         logger.warning('ai_provider_exhausted attempts=%s', self.failures)

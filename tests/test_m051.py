@@ -1,6 +1,6 @@
 import json
 import pytest
-from backend.app.agents.gemini import Gemini
+from backend.app.agents.gemini import Gemini, GeminiFailure
 from backend.app.agents.intelligence import assess_demo
 from scripts.data_validation.loader import load_all_datasets
 
@@ -11,7 +11,8 @@ def transport(model, method, payload):
 def test_proposal():
     g=Gemini(transport=transport)
     assert g.classify('बस थांबा', {'C021':'Bus'}).language=='mr'
-    with pytest.raises(ValueError): g.classify('test', {'C001':'Road'})
+    with pytest.raises(GeminiFailure) as err: g.classify('test', {'C001':'Road'})
+    assert err.value.code == 'invalid_response' and err.value.phase == 'classification'
 
 def test_vector():
     assert len(Gemini(transport=transport).embed('bus'))==768

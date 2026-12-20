@@ -59,11 +59,11 @@ async def lifespan(app: FastAPI):
         from scripts.execution_worker import run
         worker = asyncio.create_task(run())
     if settings.environment=='production' and settings.ai_diagnostic_run_id and AsyncSessionFactory is not None:
-        from backend.app.services.provider_diagnostic import run_once
-        # M47 rechecks an existing explicit opt-in once, without changing secrets or repeating on restart.
+        from backend.app.services.provider_diagnostic import monitor
+        # One-shot unless recurring synthetic calls are explicitly enabled.
         from hashlib import sha256
         key='m47-'+sha256(settings.ai_diagnostic_run_id.encode()).hexdigest()
-        diagnostic=asyncio.create_task(run_once(key))
+        diagnostic=asyncio.create_task(monitor(key, settings.ai_diagnostic_interval_minutes))
     try:
         yield
     finally:

@@ -2,10 +2,8 @@
 Credentials stay in the deployed process. No grievance or identity data is read.
 """
 import asyncio
-import os
 import logging
 
-logger = logging.getLogger(__name__)
 from datetime import datetime,timezone,timedelta
 from hashlib import sha256
 from uuid import uuid4
@@ -15,10 +13,11 @@ from backend.app.models.registry import IdempotencyRecord
 from backend.app.agents.gemini import Gemini,GeminiFailure
 from backend.app.agents.intelligence import assess_demo
 from backend.app.agents.orchestration import semantic_demo
-from backend.app.agents.tracing import langfuse_enabled
+from backend.app.agents.tracing import langfuse_configured
 from scripts.data_validation.validate import validate
 from backend.app.core.config import settings
 
+logger = logging.getLogger(__name__)
 SCOPE='operations:ai-diagnostic'
 
 async def claim(db,key):
@@ -27,9 +26,9 @@ async def claim(db,key):
     return await db.scalar(stmt.on_conflict_do_nothing(index_elements=['scope','idempotency_key']).returning(IdempotencyRecord.id))
 
 def create_trace(trace_id):
-    # SDK v3 is pinned. Explicit authentication, metadata-only span and flush.
+    # Explicit authentication, metadata-only span and flush.
     from langfuse import get_client
-    if not langfuse_enabled() or not all(os.getenv(k) for k in ('LANGFUSE_PUBLIC_KEY','LANGFUSE_SECRET_KEY')):
+    if not langfuse_configured():
         return 'not_configured'
     client=get_client()
     if not client.auth_check(): return 'authentication_failed'
@@ -39,11 +38,12 @@ def create_trace(trace_id):
     return ('submitted',actual_id)
 
 def trace_visible(trace_id):
-    from langfuse import get_client
     # Fetch by exact trace identifier; never return the trace payload.
     try:
         from backend.app.services.langfuse_visibility import trace_visible as visible
         return visible(trace_id)
+    except TimeoutError:
+        raise
     except Exception as exc:
         logger.warning('langfuse_visibility_failed: %s status=%s', type(exc).__name__, getattr(exc, 'code', None))
         return False
@@ -54,10 +54,11 @@ async def check_trace(trace_id):
         if not isinstance(status,tuple):return status,trace_id
         _,trace_id=status
         # Ingestion is asynchronous even after flush. Allow a bounded visibility window.
-        for _ in range(5):
+        for attempt in range(5):
             if await asyncio.wait_for(asyncio.to_thread(trace_visible,trace_id),timeout=10):
                 return 'verified',trace_id
-            await asyncio.sleep(10)
+            if attempt < 4:
+                await asyncio.sleep(10)
         return 'submitted_unconfirmed',trace_id
     except asyncio.TimeoutError:
         return 'timeout',trace_id
@@ -100,6 +101,7 @@ async def run_once(key):
             result['gemini']=code
             if isinstance(exc,GeminiFailure):result['gemini_diagnostics']=exc.diagnostics()
             await record_provider_observation(False,code)
+        result['gemini_observed_at']=datetime.now(timezone.utc).isoformat()
         try:
             async with AsyncSessionFactory() as db:
                 value=await asyncio.wait_for(semantic_demo(db,Gemini(),row['grievance_id'],datasets),timeout=45)
@@ -139,10 +141,16 @@ async def run_once(key):
     names=('gemini','groq','openrouter','gemini_embedding')
     values=await asyncio.gather(*(probe('gemini' if name=='gemini_embedding' else name,'embedding' if name=='gemini_embedding' else 'classification') for name in names))
     result['providers']=dict(zip(names,values))
+    for name, observation in result['providers'].items():
+        logger.info('provider_probe name=%s status=%s duration_ms=%d details=%s',
+                    name, observation['status'], observation['duration_ms'],
+                    observation.get('diagnostics', {}))
     # Verify delivery separately even if Gemini fails.
     trace_id=uuid4().hex
     result['langfuse_trace_reference']=trace_id
     result['langfuse'],result['langfuse_trace_reference']=await check_trace(trace_id)
+    logger.info('provider_diagnostic_complete langfuse=%s assessment=%s retrieval=%s',
+                result['langfuse'], result['gemini'], result['semantic'])
     result['observed_at']=datetime.now(timezone.utc).isoformat()
     try:
         async with AsyncSessionFactory() as db:
@@ -153,7 +161,23 @@ async def run_once(key):
         return
 
 async def latest_diagnostic(db):
-    row=await db.scalar(select(IdempotencyRecord).where(IdempotencyRecord.scope==SCOPE).order_by(IdempotencyRecord.created_at.desc()).limit(1))
+    row=await db.scalar(select(IdempotencyRecord).where(IdempotencyRecord.scope==SCOPE,IdempotencyRecord.status=='completed',IdempotencyRecord.expires_at>datetime.now(timezone.utc)).order_by(IdempotencyRecord.created_at.desc()).limit(1))
     if not row:return None
     data=row.response_snapshot or {}
-    return {k:data.get(k) for k in ('status','observed_at','gemini','semantic','semantic_local','langfuse','gemini_trace_reference','langfuse_trace_reference','gemini_diagnostics','providers')}
+    return {k:data.get(k) for k in ('status','observed_at','gemini','gemini_observed_at','semantic','semantic_local','langfuse','gemini_trace_reference','langfuse_trace_reference','gemini_diagnostics','providers')}
+
+
+async def monitor(key, minutes):
+    """Keep the explicit startup check one-shot unless recurring probes are enabled."""
+    if minutes == 0:
+        await run_once(key)
+        return
+    seconds = minutes * 60
+    while True:
+        # All replicas share the same unique DB claim per UTC window.
+        window = int(datetime.now(timezone.utc).timestamp()) // seconds
+        try:
+            await run_once(f"scheduled-{window}")
+        except Exception as exc:
+            logger.error("provider_monitor_failed %s", type(exc).__name__)
+        await asyncio.sleep(seconds)

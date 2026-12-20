@@ -11,7 +11,8 @@ from backend.app.agents.tracing import langfuse_enabled
 
 
 @pytest.mark.asyncio
-async def test_database_survives_monitoring_query_failure(monkeypatch):
+@pytest.mark.parametrize("trace_state", ["verified", "timeout"])
+async def test_database_survives_monitoring_query_failure(monkeypatch, trace_state):
     now = datetime.now(timezone.utc)
 
     @asynccontextmanager
@@ -29,7 +30,7 @@ async def test_database_survives_monitoring_query_failure(monkeypatch):
     monkeypatch.setattr(devops, 'provider_observation', AsyncMock(side_effect=RuntimeError('private provider error')))
     monkeypatch.setattr(provider_diagnostic, 'latest_diagnostic', AsyncMock(return_value={
         'status': 'completed', 'observed_at': now.isoformat(), 'gemini': 'verified',
-        'semantic': 'embedding_index_missing', 'langfuse': 'verified',
+        'semantic': 'embedding_index_missing', 'langfuse': trace_state,
     }))
     for key in ('GEMINI_API_KEY', 'LANGFUSE_PUBLIC_KEY', 'LANGFUSE_SECRET_KEY'):
         monkeypatch.setenv(key, 'test-only')
@@ -40,7 +41,7 @@ async def test_database_survives_monitoring_query_failure(monkeypatch):
     assert result['worker'] == 'healthy'
     assert result['gemini'] == 'verified'
     assert result['semantic_model'] == 'embedding_index_missing'
-    assert result['langfuse'] == 'verified'
+    assert result['langfuse'] == trace_state
     assert result['partial_failures'] == {'gemini': 'unavailable', 'aggregates': 'unavailable'}
     assert 'private' not in str(result)
 

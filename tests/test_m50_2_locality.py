@@ -16,3 +16,7 @@ def test_explicit_locality(description, expected):
 
 def test_citizen_location_overrides_proposal():
     assert resolved_locality("In Deglur, waste collection stopped.", "Mudkhed") == ("Mudkhed", "citizen_entered")
+
+@pytest.mark.parametrize("text", ["અર્ધાપુરમાં, નાંદેડમાં", "లోహాలో, నాందేడులో"])
+def test_multiple_regional_locations_are_ambiguous(text):
+    assert locality_proposal(text) is None

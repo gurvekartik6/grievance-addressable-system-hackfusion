@@ -19,12 +19,12 @@ async def test_index_missing_stops_embedding_request():
 
 @pytest.mark.asyncio
 async def test_trace_requires_readback(monkeypatch):
-    monkeypatch.setattr(provider_diagnostic,'create_trace',lambda tid:'submitted')
+    monkeypatch.setattr(provider_diagnostic,'create_trace',lambda tid:('submitted',tid))
     monkeypatch.setattr(provider_diagnostic,'trace_visible',lambda tid:True)
-    assert await provider_diagnostic.check_trace('a'*32)=='verified'
+    assert await provider_diagnostic.check_trace('a'*32)==('verified','a'*32)
     monkeypatch.setattr(provider_diagnostic,'trace_visible',lambda tid:False)
     monkeypatch.setattr(provider_diagnostic.asyncio,'sleep',AsyncMock())
-    assert await provider_diagnostic.check_trace('a'*32)=='submitted_unconfirmed'
+    assert await provider_diagnostic.check_trace('a'*32)==('submitted_unconfirmed','a'*32)
 
 @pytest.mark.asyncio
 async def test_diagnostic_is_opt_in(monkeypatch):
