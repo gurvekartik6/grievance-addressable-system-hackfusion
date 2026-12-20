@@ -1,6 +1,6 @@
 """Account-scoped opt-in records; store only keyed destination fingerprints.
 Phone verification proves possession via a signed inbound provider message.
-Email requires a verified OIDC email claim and operator-approved destination.
+Citizen outbound email requires verified OIDC consent; inbound and staff retain operator approval.
 """
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
@@ -43,6 +43,21 @@ def unique_owner(channel,target):
     try:return UUID(owners[0])
     except (TypeError,ValueError):return None
 
+async def outbound_target(db,uid,channel):
+    """Resolve citizen email from the issuer-bound account, not an environment map."""
+    if channel=='email' and not settings.isolated_demo_mode:
+        from backend.app.models.registry import ExternalIdentity, UserRole, Role
+        email=await db.scalar(select(User.email).join(ExternalIdentity,ExternalIdentity.user_id==User.id)
+            .join(UserRole,UserRole.user_id==User.id).join(Role,Role.id==UserRole.role_id)
+            .where(User.id==uid,User.is_active.is_(True),User.is_service_account.is_(False),
+                   ExternalIdentity.provider==settings.oidc_provider,Role.code=='self_registered_citizen').limit(1))
+        target=normalized(channel,email)
+        if target:
+            other=await db.scalar(select(User.id).where(User.id!=uid,User.email==target).limit(1))
+            return target if other is None else None
+    target=approved_target(uid,channel)
+    return target if str(unique_owner(channel,target))==str(uid) else None
+
 def key(uid,channel):return f'{uid}:{channel}'
 
 async def lock(db,uid,channel):
@@ -63,10 +78,10 @@ def state(row,target_hash):
 
 async def allowed(db,uid,channel,*,claim=False):
     if not settings.live_channels or channel not in CHANNELS:return False
-    target=approved_target(uid,channel)
-    digest=fingerprint(channel,target)
-    if not digest or str(unique_owner(channel,target))!=str(uid):return False
     if claim:await lock(db,uid,channel)
+    target=await outbound_target(db,uid,channel)
+    digest=fingerprint(channel,target)
+    if not digest:return False
     return state(await row_for(db,uid,channel),digest)=='verified'
 
 def service_number(channel):
@@ -93,8 +108,8 @@ async def overview(db,uid):
     configured=configured_channels()
     output=[]
     for channel in CHANNELS:
-        target=approved_target(uid,channel)
-        ready=bool(settings.live_channels and configured[channel] and verification_ready(channel) and fingerprint(channel,target) and str(unique_owner(channel,target))==str(uid))
+        target=await outbound_target(db,uid,channel)
+        ready=bool(settings.live_channels and configured[channel] and verification_ready(channel) and fingerprint(channel,target))
         row=await row_for(db,uid,channel)
         output.append({'channel':channel,'available':ready,'state':state(row,fingerprint(channel,target)),
             'service_number':service_number(channel) if ready else None})
@@ -115,7 +130,7 @@ async def change(db,actor,channel,enable):
     async with db.begin():
         await lock(db,uid,channel)
         row=await row_for(db,uid,channel)
-        target=approved_target(uid,channel)
+        target=await outbound_target(db,uid,channel)
         digest=fingerprint(channel,target)
         now=datetime.now(timezone.utc)
         if not enable:
@@ -124,8 +139,10 @@ async def change(db,actor,channel,enable):
             await revoke_session(db,uid,channel)
             return {'channel':channel,'state':'revoked'}
         from backend.app.services.live_communication import configured_channels
-        if not settings.live_channels or not configured_channels()[channel] or not verification_ready(channel) or not digest or str(unique_owner(channel,target))!=str(uid):
+        if not settings.live_channels or not configured_channels()[channel] or not verification_ready(channel) or not digest:
             raise HTTPException(409,'Channel not available for this account')
+        if channel=='email' and normalized(channel,getattr(actor,'verified_email',None))!=target:
+            raise HTTPException(403,'A matching verified sign-in email is required')
         if state(row,digest)=='verified':return {'channel':channel,'state':'verified'}
         await revoke_session(db,uid,channel)
         if channel=='email':
