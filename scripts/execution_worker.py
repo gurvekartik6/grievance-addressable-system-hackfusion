@@ -49,19 +49,27 @@ async def run(factory=None, once=False):
                 if not settings.isolated_demo_mode and now-last_cleanup>=3600:
                     async with factory() as db: await cleanup_quotas(db)
                     last_cleanup=now
+                # Citizen receipts are an independent external-delivery lane. Run them
+                # before monitoring/automation so an unrelated subsystem failure cannot
+                # starve the receipt queue for the entire iteration.
+                try:
+                    receipt=await process_citizen_receipt(factory)
+                except Exception:
+                    receipt=False
+                    last_error=datetime.now(timezone.utc)
+                    logging.exception('Citizen receipt processing failed')
                 async with factory() as db: monitored=await monitor_one(db)
                 if not monitored:
                     async with factory() as db: monitored=await predictive_monitor(db)
                 if not monitored:
                     async with factory() as db: monitored=await retry_unavailable_assignment(db)
                 live=await process_live_one(factory)
-                receipt=await process_citizen_receipt(factory)
                 async with factory() as db: processed=await process_one(db,HANDLERS,quarantine_unknown=True)
                 processed=processed or live or receipt
             except Exception:
                 if once: raise
                 last_error=datetime.now(timezone.utc)
-                logging.error('Execution worker iteration failed')
+                logging.exception('Execution worker iteration failed')
                 await heartbeat(False)
                 await asyncio.sleep(5)
             else:

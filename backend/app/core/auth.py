@@ -59,7 +59,7 @@ async def verify_token(credentials: HTTPAuthorizationCredentials | None = Depend
         audiences = [aud] if isinstance(aud, str) else aud if isinstance(aud, list) else []
         userinfo_audience = settings.oidc_issuer.rstrip('/') + '/userinfo'
         can_query = bool(scopes.intersection({'openid','email'}) or userinfo_audience in audiences)
-        if not email and (enrollment or (path.endswith('/workspace/access') and can_query)):
+        if not email and can_query:
             from backend.app.core.verified_identity import userinfo_email
             email=await asyncio.to_thread(userinfo_email,settings.oidc_issuer,credentials.credentials,claims['sub'])
         if enrollment:
