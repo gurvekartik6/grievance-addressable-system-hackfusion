@@ -4,6 +4,21 @@ import json
 import os
 from time import monotonic
 from contextlib import contextmanager, ExitStack
+from threading import Lock, Thread
+
+_flush_lock = Lock()
+
+def flush_pending_traces():
+    if not langfuse_enabled() or not _flush_lock.acquire(blocking=False):
+        return
+    try:
+        from langfuse import get_client
+        get_client().flush()
+        logger.info('langfuse_flush_completed; remote delivery not independently verified')
+    except Exception as exc:
+        logger.warning('langfuse_flush_failed: %s', type(exc).__name__)
+    finally:
+        _flush_lock.release()
 
 logger = logging.getLogger("jansahayak.agents")
 STAGES = frozenset({'retrieval','verification','risk','policy','classification','recommendation','intake_advisory','synthetic_demo','routine_fulfillment','provider_dispatch','incident_grouping','assignment_selection','inspection_dispatch','predictive_sla'})
@@ -76,6 +91,8 @@ def trace_step(step, trace_id=None, *, decision=None):
             stack.close()
         except Exception:
             logger.warning(json.dumps({'event':'agent_trace_finalize_failed','stage':step}))
+        if traced and step=='intake_advisory':
+            Thread(target=flush_pending_traces, daemon=True).start()
         logger.info(json.dumps({'event':'agent_stage_finished','stage':step,'outcome':outcome,
                                 'duration_ms':round((monotonic()-started_at)*1000),
                                 'trace_started':traced}))
