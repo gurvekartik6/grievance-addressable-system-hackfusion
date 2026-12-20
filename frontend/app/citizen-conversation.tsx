@@ -22,7 +22,19 @@ type CreateBody={language:string;input_mode:string;transcript:null;draft_fields:
 type ConfirmAttempt={draft:Draft;body:{expected_draft_version:number;citizen_confirmed:true;confirmed_fields:Fields};key:string};
 
 export default function CitizenConversation({token,lang,categories,profileName,logout,onTrack,onForm,onReloadCategories,onEvidence}:{token:string;lang:string;categories:Category[];profileName:string;logout:()=>void;onTrack:()=>void;onForm:()=>void;onReloadCategories:()=>void;onEvidence:()=>void}){
- const t=(key:string)=>tr(lang,key);
+ const [conversationLanguage,ConversationLanguage]=useState('');
+ const activeLanguage=conversationLanguage||lang;
+ const t=(key:string)=>tr(activeLanguage,key);
+ function detectLanguage(value:string){
+  if(/[\u0A80-\u0AFF]/u.test(value))return 'gu';
+  if(/[\u0C00-\u0C7F]/u.test(value))return 'te';
+  if(/[\u0900-\u097F]/u.test(value)){
+   if(/येथील|येथे|आहे|आहेत|पासून|मुळे|नाही|मध्ये/u.test(value))return 'mr';
+   if(/है|हैं|नहीं|पिछले|कारण/u.test(value))return 'hi';
+   return lang==='mr'?'mr':'hi';
+  }
+  return lang;
+ }
  const [stage,Stage]=useState<Stage>('issue'),[fields,Fields]=useState<Fields>(empty),[name,Name]=useState(''),[answer,Answer]=useState(''),[candidates,Candidates]=useState<Candidate[]>([]),[busy,Busy]=useState(false),[message,Message]=useState(''),[saved,Saved]=useState<Draft|null>(null),[receipt,Receipt]=useState<Receipt|null>(null),[voice,Voice]=useState(false);
  const [advisory,AdvisoryState]=useState<Advisory|null>(null),[assistanceUnavailable,AssistanceUnavailable]=useState(false);
  const [site,Site]=useState(emptySite),[processing,Processing]=useState(false),[siteFailed,SiteFailed]=useState(false);
@@ -103,6 +115,7 @@ export default function CitizenConversation({token,lang,categories,profileName,l
   e.preventDefault();if(pending.current||submissionUnknown)return;const value=answer.trim();if(!value)return;
   if(stage==='issue'){
    await run(async()=>{
+    ConversationLanguage(detectLanguage(value));
     let next={...fields,description:value,category_candidate:''};
     const result=await analyze(next);
     if(!next.locality_reference&&result?.locality_source==='explicit_text_proposal'&&typeof result.locality==='string'&&result.locality.trim()&&result.locality.length<=100)next={...next,locality_reference:result.locality};
@@ -128,7 +141,7 @@ export default function CitizenConversation({token,lang,categories,profileName,l
    checkRemote.current=false;
   }
   if(!draft){
-   if(!creation.current)creation.current={key:'draft-create:'+(createKey.current||=crypto.randomUUID()),body:{language:lang,input_mode:voice?'voice':'text',transcript:null,draft_fields:payload(current)},fields:{...current}};
+   if(!creation.current)creation.current={key:'draft-create:'+(createKey.current||=crypto.randomUUID()),body:{language:detectLanguage(current.description),input_mode:voice?'voice':'text',transcript:null,draft_fields:payload(current)},fields:{...current}};
    const attempt=creation.current;
    try{draft=await server<Draft>('/citizen/drafts','POST',attempt.body,attempt.key)}
    catch(e){if(!uncertain(e)&&e instanceof ApiError&&e.status!==409)creation.current=null;throw e}
@@ -177,7 +190,10 @@ export default function CitizenConversation({token,lang,categories,profileName,l
   if(finishReceipt(draft))return;
   const next={description:draft.draft_fields.description||'',locality_reference:draft.draft_fields.locality_reference||'',category_candidate:draft.draft_fields.category_candidate||''};
   if(next.category_candidate&&categories.length&&!categories.some(c=>c.id===next.category_candidate))next.category_candidate='';
-  Fields(next);Candidates([]);Name(profileName||'');AdvisoryState(null);AssistanceUnavailable(false);moveNext(next,profileName||'');if(next.description)await analyze(next);Recovery(null)
+  ConversationLanguage(detectLanguage(next.description));
+  Candidates([]);Name(profileName||'');AdvisoryState(null);AssistanceUnavailable(false);
+  if(next.description){const result=await analyze(next);if(!next.locality_reference&&result?.locality_source==='explicit_text_proposal'&&result.locality)next.locality_reference=result.locality}
+  Fields(next);moveNext(next,profileName||'');Recovery(null)
  }
  async function sendConfirmation(attempt:ConfirmAttempt){
   confirmation.current=attempt;
@@ -193,7 +209,7 @@ export default function CitizenConversation({token,lang,categories,profileName,l
  async function confirm(){
   if(processing||!validSite(site)||stage!=='review'||localRef.current||submissionUnknown||!navigator.onLine||!fields.category_candidate||!fields.description.trim()||!fields.locality_reference.trim()||!name.trim())return;
   await run(async()=>{
-   await server('/citizen/profile','PUT',{full_name:name,preferred_language:lang});
+   await server('/citizen/profile','PUT',{full_name:name,preferred_language:activeLanguage});
    if(localRef.current||!mounted.current)return;
    const draft=await persist(fields);
    if(finishReceipt(draft)||localRef.current||!mounted.current)return;
@@ -222,7 +238,7 @@ export default function CitizenConversation({token,lang,categories,profileName,l
  function reset(){
   if(pending.current||submissionUnknown)return;
   if(((stage!=='done'&&(fields.description||answer.trim()||hasSite(site)))||siteFailed)&&!window.confirm(t('Start a new conversation? Unsaved answers will be cleared.')))return;
-  newSession(n=>n+1);createKey.current="";checkRemote.current=false;
+  ConversationLanguage('');newSession(n=>n+1);createKey.current="";checkRemote.current=false;
   Site(emptySite);SiteFailed(false);Previous(null);Stage('issue');Fields(empty);Name('');Answer('');Candidates([]);AdvisoryState(null);AssistanceUnavailable(false);setSaved(null);creation.current=null;patch.current=null;confirmation.current=null;setUnknown(false);markLocal(!navigator.onLine);Receipt(null);Message('');Voice(false);
  }
  const bubble=(question:string,value:string)=><><div className="conversation-bubble assistant">{t(question)}</div><div className="conversation-bubble citizen">{value}</div></>;
