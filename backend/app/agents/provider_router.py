@@ -1,5 +1,6 @@
 """Bounded external classification for authorized synthetic callers only."""
 import json
+import logging
 import os
 import time
 import threading
@@ -11,6 +12,7 @@ _ENDPOINTS = {
     'groq': ('https://api.groq.com/openai/v1/chat/completions', 'GROQ_API_KEY', 'GROQ_MODEL', 'qwen/qwen3.8-27b'),
     'openrouter': ('https://openrouter.ai/api/v1/chat/completions', 'OPENROUTER_API_KEY', 'OPENROUTER_MODEL', 'qwen/qwen3-next-80b-a3b-instruct:free'),
 }
+logger = logging.getLogger(__name__)
 _lock = threading.Lock()
 _cooldown = {}
 
@@ -68,10 +70,13 @@ class ProviderRouter:
             try:
                 result=self._classify(provider,text,categories)
                 self.last_provider=provider
+                logger.info('ai_provider_success provider=%s prior_failures=%s', provider, len(self.failures))
                 return result
             except GeminiFailure as exc:
                 self.failures.append({'provider':provider,'code':exc.code})
+                logger.warning('ai_provider_failure provider=%s code=%s', provider, exc.code)
                 if exc.code in ('quota_exceeded','provider_unavailable','authentication_failed','model_unavailable'):
                     with _lock:
                         _cooldown[provider]=time.monotonic()+60
+        logger.warning('ai_provider_exhausted attempts=%s', self.failures)
         raise GeminiFailure(self.failures[-1]['code'] if self.failures else 'provider_unavailable',phase='classification')
