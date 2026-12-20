@@ -64,6 +64,17 @@ async def intake_advisory(data,db):
             mode='private_semantic_assistance'
         except Exception:
             pass
+    if not locality and data.description and not protected:
+        from backend.app.agents.active_history import history_rows
+        from backend.app.agents.locality_catalog import locality_from_description
+        try:
+            async with db.begin_nested():
+                proposal=locality_from_description(data.description,await history_rows(db))
+            if proposal and len(proposal)<=100:
+                locality,location_source=proposal,'explicit_text_proposal'
+                extracted=hints(data.description,locality)
+        except Exception:
+            pass
     locality_match={'status':'not_checked','requires_confirmation':True}
     if locality and selected and selected.source_category_id and not protected:
         from backend.app.agents.active_history import history_rows
