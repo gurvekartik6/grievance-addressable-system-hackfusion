@@ -6,8 +6,9 @@ from uuid import uuid4
 from fastapi import HTTPException
 from sqlalchemy import select, or_
 from sqlalchemy.dialects.postgresql import insert
-from backend.app.models.registry import (Citizen, GrievanceDraft, Grievance, GrievanceCategory, Department,
+from backend.app.models.registry import (Citizen, User, GrievanceDraft, Grievance, GrievanceCategory, Department,
     GrievanceDepartment, GrievanceStatusHistory, SLARecord, AuditLog, OutboxEvent, IdempotencyRecord)
+from backend.app.core.config import settings
 from backend.app.domain.grievance import missing_fields, sla_due, validate_transition
 from backend.app.agents.assistance import protected_description
 
@@ -162,6 +163,16 @@ class CitizenService:
                 AuditLog(actor_user_id=self.user_id,actor_type='citizen',action='grievance.submitted',subject_type='grievance',subject_id=g.id),
                 OutboxEvent(aggregate_type='grievance',aggregate_id=g.id,event_type='grievance.submitted',payload={'grievance_id':str(g.id),'version':1}),
             ])
+            # Queue a privacy-minimal receipt only for an eligible case and a
+            # verified OIDC email already bound to this exact citizen account.
+            if (not protected and settings.live_channels and settings.resend_api_key
+                    and settings.resend_from_email):
+                account = await self.db.get(User, self.user_id)
+                if account and account.email:
+                    self.db.add(OutboxEvent(
+                        aggregate_type='grievance', aggregate_id=g.id,
+                        event_type='citizen.email_receipt', payload={}
+                    ))
             row.draft_status='submitted'; row.version+=1; row.grievance_id=g.id
             row.draft_payload={'schema_version':1,'fields':fields}
             response=dict(grievance_id=str(g.id),tracking_reference=g.public_reference,status=g.status,submitted_at=now.isoformat(),enrichment_status='pending')
