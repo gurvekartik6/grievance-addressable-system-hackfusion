@@ -47,7 +47,10 @@ async def process_citizen_receipt(factory) -> bool:
                 return False
             grievance = await db.get(Grievance, event.aggregate_id)
             category = await db.get(GrievanceCategory, grievance.category_id) if grievance else None
-            citizen = await db.get(Citizen, grievance.citizen_id) if grievance and grievance.citizen_id else None
+            citizen = (
+                await db.get(Citizen, grievance.citizen_id)
+                if grievance and grievance.citizen_id else None
+            )
             user = await db.get(User, citizen.user_id) if citizen and citizen.user_id else None
 
             from backend.app.agents.assistance import protected_description
