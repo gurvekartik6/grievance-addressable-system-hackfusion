@@ -18,7 +18,9 @@ def flush_pending_traces(trace_id=None):
         client.flush()
         if trace_id:
             try:
-                client.api.trace.get(trace_id)
+                from backend.app.services.langfuse_visibility import trace_visible
+                if not trace_visible(trace_id):
+                    raise LookupError('Observation not visible')
                 logger.info('langfuse_remote_trace_verified: %s',trace_id)
             except Exception as exc:
                 logger.warning('langfuse_remote_trace_unconfirmed: %s status=%s error=%s',trace_id,getattr(exc,'status_code',None),type(exc).__name__)
