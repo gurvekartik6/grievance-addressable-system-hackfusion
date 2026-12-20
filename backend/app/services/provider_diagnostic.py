@@ -30,10 +30,10 @@ def create_trace(trace_id):
         return 'not_configured'
     client=get_client()
     if not client.auth_check(): return 'authentication_failed'
-    with client.start_as_current_observation(name='synthetic-provider-diagnostic',as_type='span',trace_context={'trace_id':trace_id}):
-        pass
+    with client.start_as_current_observation(name='synthetic-provider-diagnostic',as_type='span',trace_context={'trace_id':trace_id}) as span:
+        actual_id=span.trace_id
     client.flush()
-    return 'submitted'
+    return ('submitted',actual_id)
 
 def trace_visible(trace_id):
     from langfuse import get_client
@@ -47,15 +47,16 @@ def trace_visible(trace_id):
 async def check_trace(trace_id):
     try:
         status=await asyncio.wait_for(asyncio.to_thread(create_trace,trace_id),timeout=35)
-        if status!='submitted':return status
+        if not isinstance(status,tuple):return status,trace_id
+        _,trace_id=status
         # Ingestion is asynchronous even after flush. Allow a bounded visibility window.
         for _ in range(5):
             if await asyncio.wait_for(asyncio.to_thread(trace_visible,trace_id),timeout=10):
-                return 'verified'
+                return 'verified',trace_id
             await asyncio.sleep(10)
-        return 'submitted_unconfirmed'
+        return 'submitted_unconfirmed',trace_id
     except Exception:
-        return 'unconfirmed'
+        return 'unconfirmed',trace_id
 
 async def run_once(key):
     if settings.environment!='production' or not key or len(key)>80:return
@@ -109,7 +110,7 @@ async def run_once(key):
     # Verify delivery separately even if Gemini fails.
     trace_id=uuid4().hex
     result['langfuse_trace_reference']=trace_id
-    result['langfuse']=await check_trace(trace_id)
+    result['langfuse'],result['langfuse_trace_reference']=await check_trace(trace_id)
     result['observed_at']=datetime.now(timezone.utc).isoformat()
     try:
         async with AsyncSessionFactory() as db:
