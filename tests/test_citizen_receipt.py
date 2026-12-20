@@ -250,3 +250,84 @@ async def test_worker_runs_receipt_before_monitoring_failure(monkeypatch):
     with pytest.raises(RuntimeError):
         await execution_worker.run(factory=object(), once=True)
     receipt.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_permanent_resend_rejection_dead_letters_event(monkeypatch):
+    monkeypatch.setattr(citizen_receipt.settings, "live_channels", True)
+    monkeypatch.setattr(citizen_receipt.settings, "resend_api_key", "test-key")
+    monkeypatch.setattr(citizen_receipt.settings, "resend_from_email", "sender@example.com")
+    event, objects = eligible_fixture()
+    provider = Mock(side_effect=HTTPError("https://api.resend.com/emails", 400, "bad request", {}, None))
+    monkeypatch.setattr("backend.app.services.live_communication.post_json", provider)
+    factory = make_factory(event, objects, [event, object(), event])
+
+    assert await citizen_receipt.process_citizen_receipt(factory)
+    assert event.status == "dead_letter"
+    assert event.last_error.startswith("Resend HTTP 400")
+
+
+@pytest.mark.asyncio
+async def test_fifth_failed_attempt_dead_letters_event(monkeypatch):
+    monkeypatch.setattr(citizen_receipt.settings, "live_channels", True)
+    monkeypatch.setattr(citizen_receipt.settings, "resend_api_key", "test-key")
+    monkeypatch.setattr(citizen_receipt.settings, "resend_from_email", "sender@example.com")
+    event, objects = eligible_fixture()
+    event.attempt_count = 4
+    monkeypatch.setattr("backend.app.services.live_communication.post_json", Mock(side_effect=TimeoutError()))
+    factory = make_factory(event, objects, [event, object(), event])
+
+    assert await citizen_receipt.process_citizen_receipt(factory)
+    assert event.attempt_count == 5
+    assert event.status == "dead_letter"
+
+
+@pytest.mark.asyncio
+async def test_queue_to_resend_acceptance_flow(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from backend.app.models.registry import OutboxEvent
+    from backend.app.services import citizen_service
+
+    monkeypatch.setattr(citizen_service.settings, "live_channels", True)
+    monkeypatch.setattr(citizen_service.settings, "resend_api_key", "test-key")
+    monkeypatch.setattr(citizen_service.settings, "resend_from_email", "sender@example.com")
+    monkeypatch.setattr(citizen_receipt.settings, "live_channels", True)
+    monkeypatch.setattr(citizen_receipt.settings, "resend_api_key", "test-key")
+    monkeypatch.setattr(citizen_receipt.settings, "resend_from_email", "sender@example.com")
+
+    class Collector:
+        def __init__(self):
+            self.items = []
+        def add(self, item):
+            self.items.append(item)
+
+    collector = Collector()
+    from backend.app.models.registry import Citizen, Grievance, GrievanceCategory, User
+    grievance_id = uuid4()
+    account = NS(id=uuid4(), email="citizen@example.com", is_active=True, is_service_account=False)
+    assert citizen_service.queue_citizen_receipt(collector, grievance_id, account, False)
+    event = collector.items[0]
+    assert isinstance(event, OutboxEvent)
+    event.id = uuid4()
+    event.status = "pending"
+    event.attempt_count = 0
+    event.available_at = datetime.now(timezone.utc) - timedelta(seconds=1)
+    event.created_at = datetime.now(timezone.utc)
+    event.published_at = None
+
+    grievance = NS(
+        id=grievance_id, category_id=uuid4(), citizen_id=uuid4(),
+        is_sensitive=False, identity_hidden=False, description="Public street light issue",
+        public_reference="JS-END-TO-END",
+    )
+    category = NS(sensitive=False, identity_hiding=False)
+    citizen = NS(user_id=account.id)
+    objects = {Grievance: grievance, GrievanceCategory: category, Citizen: citizen, User: account}
+    provider = Mock(return_value={"id": "re_end_to_end"})
+    monkeypatch.setattr("backend.app.services.live_communication.post_json", provider)
+    factory = make_factory(event, objects, [event, object(), event])
+
+    assert await citizen_receipt.process_citizen_receipt(factory)
+    assert event.status == "published"
+    assert provider.call_args.args[2]["to"] == ["citizen@example.com"]
+    assert provider.call_args.args[2]["text"].find("Public street light issue") == -1
