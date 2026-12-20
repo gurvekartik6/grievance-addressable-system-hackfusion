@@ -107,6 +107,30 @@ async def run_once(key):
                 result['semantic_local']='verified' if value.get('evidence') else 'no_verified_matches'
             except Exception as exc:
                 result['semantic_local']=exc.code if isinstance(exc,GeminiFailure) else 'retrieval_unavailable'
+    # Independent synthetic generation and embedding probes; no citizen data.
+    from backend.app.agents.provider_router import ProviderRouter
+    async def probe(provider, phase):
+        started=datetime.now(timezone.utc)
+        result={'status':'unconfirmed','phase':phase}
+        try:
+            adapter=ProviderRouter()
+            if phase=='embedding':
+                await asyncio.wait_for(asyncio.to_thread(adapter.embed,'Synthetic drainage diagnostic'),timeout=25)
+            else:
+                await asyncio.wait_for(asyncio.to_thread(adapter._classify,provider,'Synthetic test: blocked drain in Test Village.',{'test':'Blocked drainage'}),timeout=25)
+            result['status']='verified'
+        except GeminiFailure as exc:
+            result.update(status=exc.code,diagnostics=exc.diagnostics())
+        except asyncio.TimeoutError:
+            result['status']='timeout'
+        except Exception:
+            result['status']='probe_failed'
+        finished=datetime.now(timezone.utc)
+        result.update(observed_at=finished.isoformat(),duration_ms=round((finished-started).total_seconds()*1000))
+        return result
+    names=('gemini','groq','openrouter','gemini_embedding')
+    values=await asyncio.gather(*(probe('gemini' if name=='gemini_embedding' else name,'embedding' if name=='gemini_embedding' else 'classification') for name in names))
+    result['providers']=dict(zip(names,values))
     # Verify delivery separately even if Gemini fails.
     trace_id=uuid4().hex
     result['langfuse_trace_reference']=trace_id
@@ -123,4 +147,4 @@ async def latest_diagnostic(db):
     row=await db.scalar(select(IdempotencyRecord).where(IdempotencyRecord.scope==SCOPE).order_by(IdempotencyRecord.created_at.desc()).limit(1))
     if not row:return None
     data=row.response_snapshot or {}
-    return {k:data.get(k) for k in ('status','observed_at','gemini','semantic','semantic_local','langfuse','gemini_trace_reference','langfuse_trace_reference','gemini_diagnostics')}
+    return {k:data.get(k) for k in ('status','observed_at','gemini','semantic','semantic_local','langfuse','gemini_trace_reference','langfuse_trace_reference','gemini_diagnostics','providers')}
