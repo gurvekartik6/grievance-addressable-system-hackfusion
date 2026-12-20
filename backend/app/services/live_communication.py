@@ -2,6 +2,7 @@
 Only operator-approved account bindings; no synthetic addresses or complaint contents.
 """
 import asyncio
+import logging
 import json
 import re
 from datetime import datetime,timezone,timedelta
@@ -15,6 +16,8 @@ from sqlalchemy.dialects.postgresql import insert
 from backend.app.services.action_audit import automated_event
 from backend.app.core.config import settings
 from backend.app.models.registry import Grievance,GrievanceCategory,Notification,OutboxEvent,User,Citizen,Assignment,UserRole,RolePermission,Permission
+
+logger=logging.getLogger(__name__)
 
 EVENT='communication.live'
 EVENTS=frozenset({'lifecycle.resolution_proposed','execution.assignment_acknowledged','execution.assignment_unavailable','grievance.submitted','execution.officer_designated','execution.officer_reassigned','execution.sla_alert','lifecycle.resolved','lifecycle.reopened','lifecycle.clarification_requested','lifecycle.closed'})
@@ -69,16 +72,23 @@ def configured_channels():
     }
 
 async def enqueue_live(db,event,g,c,*,citizen_id=None,user_id=None):
-    if not settings.live_channels or not eligible(g,c) or event.event_type not in EVENTS:return
+    if not settings.live_channels or not eligible(g,c) or event.event_type not in EVENTS:
+        logger.info('email_agent stage=enqueue_skipped reason=%s', 'live_disabled' if not settings.live_channels else 'event_ineligible')
+        return
     citizen=await db.get(Citizen,citizen_id) if citizen_id else None
     uid=user_id or (citizen.user_id if citizen else None)
     user=await db.get(User,uid) if uid else None
-    if not user or not user.is_active or user.is_service_account:return
+    if not user or not user.is_active or user.is_service_account:
+        logger.info('email_agent stage=enqueue_skipped reason=account_ineligible')
+        return
     for channel in ('email','whatsapp','sms'):
         from backend.app.services.channel_consent import allowed, outbound_target
         target=await outbound_target(db,uid,channel) if channel=='email' and configured_channels()['email'] else destination(uid,channel)
-        if target and await allowed(db,uid,channel):
+        authorized=bool(target and await allowed(db,uid,channel))
+        if authorized:
             await enqueue(db,event,g,channel,citizen_id=citizen_id,user_id=user_id)
+        elif channel=='email':
+            logger.info('email_agent stage=enqueue_skipped reason=%s', 'provider_not_configured' if not configured_channels()['email'] else 'destination_unavailable' if not target else 'consent_unavailable')
 
 async def enqueue_n8n(db,event,g,c):
     if settings.live_channels and eligible(g,c) and event.event_type in (WORKFLOW_EVENTS if settings.n8n_lifecycle_events else ASSIGNMENTS) and n8n_ready():
@@ -89,6 +99,7 @@ async def enqueue(db,event,g,channel,*,citizen_id=None,user_id=None):
     nid=uuid5(NAMESPACE_URL,f'jansahayak:live:{event.id}:{channel}:{citizen_id or user_id or "workflow"}')
     row=await db.scalar(insert(Notification).values(id=nid,citizen_id=citizen_id,recipient_user_id=user_id,channel=channel,template_key=event.event_type,status='pending',payload={'simulated':False,'event_id':str(event.id),'grievance_id':str(g.id)}).on_conflict_do_nothing(index_elements=['id']).returning(Notification.id))
     if row:db.add(OutboxEvent(aggregate_type='notification',aggregate_id=nid,event_type=EVENT,payload={'notification_id':str(nid)}))
+    if channel=='email':logger.info('email_agent stage=%s notification_id=%s', 'queued' if row else 'deduplicated',nid)
 
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs):return None
@@ -180,6 +191,7 @@ def record_dispatch(db,n,stage,reason):
         'rate_limited':'Provider explicitly rate limited dispatch; bounded retry policy applied.',
         'provider_accepted':'Provider acknowledged dispatch; final delivery or workflow completion is not inferred.',
     }
+    if n.channel=='email':logger.info('email_agent stage=%s notification_id=%s reason=%s',stage,n.id,reason)
     db.add(automated_event(actor_type='AI_SYSTEM',action_name='communication.'+stage,subject_type='notification',
         subject_id=n.id,policy_outcome=reason,sanitized_summary=summaries[stage],
         outcome={'claimed':'pending','blocked':'blocked','rate_limited':'failed','provider_accepted':'success'}[stage]))
@@ -248,6 +260,7 @@ async def process_live_one(factory):
                 receipt=await asyncio.to_thread(send,channel,target,kind,nid,event_id,reply) if reply else await asyncio.to_thread(send,channel,target,kind,nid,event_id)
         if not isinstance(receipt,str) or not receipt or len(receipt)>180:raise ValueError('Invalid provider receipt')
     except HTTPError as exc:
+        if channel=='email':logger.warning('email_agent stage=provider_http_error notification_id=%s status=%s',nid,exc.code)
         # Only explicit rate-limit rejection from the named messaging providers is retried.
         # Transport failures and ambiguous workflow responses remain unknown.
         if channel in ('email','whatsapp','sms') and exc.code==429:
@@ -265,7 +278,8 @@ async def process_live_one(factory):
                     e.last_error=n.last_error='Provider rate limit'
                     record_dispatch(db,n,'rate_limited','provider_rate_limit')
         return True
-    except Exception:
+    except Exception as exc:
+        if channel=='email':logger.warning('email_agent stage=delivery_unknown notification_id=%s error_type=%s',nid,type(exc).__name__)
         # Durable claim already records uncertain outcome. Never retry ambiguous I/O.
         return True
     async with factory() as db:
