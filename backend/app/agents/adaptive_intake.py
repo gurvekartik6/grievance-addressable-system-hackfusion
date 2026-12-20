@@ -33,6 +33,9 @@ def locality_proposal(description):
     # A single explicit place before a verb can be suggested for confirmation.
     if not found:
         found.extend(re.findall(r"\bin ([A-Z][a-zA-Z-]{2,49})(?= (?:has|have|is|was|for|since)\b|[.!?,]|$)", value))
+    if not found:
+        # Explicit regional locative markers, not inferred jurisdiction.
+        found.extend(re.findall(r"(?:^|[\s,।])([^\s,।.!?]{2,60})\s+(?:येथील|येथे|यहाँ|के\s+(?:मुख्य|बस|शिवाजी)|में)(?=\s|$)", value))
     unique = {place.casefold(): place for place in found}
     return next(iter(unique.values())) if len(unique)==1 else None
 
