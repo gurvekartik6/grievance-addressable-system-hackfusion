@@ -8,7 +8,7 @@ async def process_one(db, handlers, max_attempts=5, *, quarantine_unknown=False)
     if not handlers: return False
     async with db.begin():
         now=datetime.now(timezone.utc)
-        query=select(OutboxEvent).where(event_filter(),OutboxEvent.status=='pending',OutboxEvent.available_at<=now,OutboxEvent.event_type!='communication.live')
+        query=select(OutboxEvent).where(event_filter(),OutboxEvent.status=='pending',OutboxEvent.available_at<=now,OutboxEvent.event_type.not_in(('communication.live','citizen.email_receipt')))
         if not quarantine_unknown:
             query=query.where(OutboxEvent.event_type.in_(list(handlers)))
         event=await db.scalar(query.order_by(OutboxEvent.available_at,OutboxEvent.id).limit(1).with_for_update(skip_locked=True))
