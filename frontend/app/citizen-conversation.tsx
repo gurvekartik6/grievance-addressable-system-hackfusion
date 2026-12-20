@@ -82,14 +82,14 @@ export default function CitizenConversation({token,lang,categories,profileName,l
  }
  // Assistance is read-only. If it is unavailable, manual entry and submission remain possible.
  async function analyze(next:Fields):Promise<Advisory|null>{
-  if(!navigator.onLine||localRef.current||lowData){Candidates([]);AdvisoryState(null);return null}
+  if(!navigator.onLine||lowData){Candidates([]);AdvisoryState(null);return null}
   try{
    const result=await server<Assistance>('/citizen/intake-assistance','POST',{description:next.description,locality_reference:next.locality_reference,category_candidate:next.category_candidate||null},undefined,8000);
    Candidates(result.candidates||[]);AdvisoryState(result.structured_draft||null);AssistanceUnavailable(false);
    return result.structured_draft||null;
   }catch(e){
    if(e instanceof ApiError&&(e.status===401||e.status===403))throw e;
-   if(!navigator.onLine||uncertain(e))markLocal(true);
+   if(!navigator.onLine)markLocal(true);
    Candidates([]);AdvisoryState(null);AssistanceUnavailable(true);return null;
   }
  }
@@ -97,7 +97,7 @@ export default function CitizenConversation({token,lang,categories,profileName,l
   if(!next.description){Answer('');Stage('issue')}
   else if(!next.locality_reference){Answer('');Stage('place')}
   else if(!currentName.trim()){Answer('');Stage('name')}
-  else{Answer('');Stage(next.category_candidate?'review':'category')}
+  else{Answer('');Stage(next.category_candidate?'review':'category');if(!categories.length&&navigator.onLine)onReloadCategories()}
  }
  async function advance(e:FormEvent){
   e.preventDefault();if(pending.current||submissionUnknown)return;const value=answer.trim();if(!value)return;
@@ -176,6 +176,7 @@ export default function CitizenConversation({token,lang,categories,profileName,l
   setSaved(draft);Site(emptySite);SiteFailed(false);creation.current=null;patch.current=null;confirmation.current=null;setUnknown(false);markLocal(false);
   if(finishReceipt(draft))return;
   const next={description:draft.draft_fields.description||'',locality_reference:draft.draft_fields.locality_reference||'',category_candidate:draft.draft_fields.category_candidate||''};
+  if(next.category_candidate&&categories.length&&!categories.some(c=>c.id===next.category_candidate))next.category_candidate='';
   Fields(next);Candidates([]);Name(profileName||'');AdvisoryState(null);AssistanceUnavailable(false);moveNext(next,profileName||'');if(next.description)await analyze(next);Recovery(null)
  }
  async function sendConfirmation(attempt:ConfirmAttempt){
