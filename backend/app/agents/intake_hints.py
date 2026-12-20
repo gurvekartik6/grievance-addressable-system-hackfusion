@@ -9,7 +9,7 @@ def normalize_locality(value):
 def hints(description,locality=''):
     text=unicodedata.normalize('NFKC',description or '')
     # Unicode decimal digits work for Indic scripts. Avoid inferring a unit or number.
-    match=re.search(r'(\d{1,7})\s*(households?|families|homes|people|persons|घरे|घरांना|कुटुंबे|कुटुंबांना|परिवार|लोग|घर|લોકો|ઘરો|પરિવારો|કુટુંબો|కుటుంబాలు|ప్రజలు|ఇళ్లు)',text,re.I)
+    match=re.search(r'(\d{1,7})\s*(households?|families|homes|people|persons|residents|students|farmers|घरे|घरांना|कुटुंबे|कुटुंबांना|परिवारों|परिवार|निवासियों|लोग|घर|લોકો|ઘરો|પરિવારો|કુટુંબો|కుటుంబాలు|ప్రజలు|ఇళ్లు)',text,re.I)
     impact=None
     if match:
         count=int(match.group(1))

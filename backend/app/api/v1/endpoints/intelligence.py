@@ -61,7 +61,10 @@ async def provider_demo(db,datasets,source,consent):
         _last_started=monotonic()
         from backend.app.services.worker_health import record_provider_observation
         try:
-            result=await run_synthetic(db,Gemini(),datasets,source,external_processing_allowed=True)
+            from backend.app.agents.provider_router import ProviderRouter
+            import os
+            provider=ProviderRouter(Gemini()) if os.getenv('AI_MULTI_PROVIDER_ENABLED','false').lower()=='true' else Gemini()
+            result=await run_synthetic(db,provider,datasets,source,external_processing_allowed=True)
         except Exception as exc:
             code=exc.code if isinstance(exc,GeminiFailure) else 'assessment_failed'
             await record_provider_observation(False,code)

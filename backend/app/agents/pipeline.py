@@ -17,9 +17,18 @@ async def run_synthetic(db, gemini, datasets, source_id, *, external_processing_
         with trace_step('classification'):
             proposal = await asyncio.to_thread(assess_demo, row['complaint_text'], datasets, gemini, external_processing_allowed=True)
         # Retrieval remains anchored to the trusted source category, never a model-selected route.
-        semantic = await semantic_demo(db, gemini, source_id, datasets)
+        from backend.app.agents.gemini import GeminiFailure
+        try:
+            async with db.begin_nested():
+                semantic = await semantic_demo(db, gemini, source_id, datasets)
+            semantic_status='completed'
+        except GeminiFailure as exc:
+            from backend.app.agents.retrieval import retrieve
+            refs=[r for r in retrieve(row['complaint_text'],datasets['mock_grievance_history.csv'],row['category_id'],limit=6) if r.source_id!=source_id][:5]
+            semantic={'lexical_evidence':[{'source_reference':r.source_id,'lexical_score':r.score} for r in refs],'duplicate_candidates':[r.source_id for r in refs if r.score>=.5],'error_code':exc.code}
+            semantic_status='local_fallback'
         with trace_step('policy'):
             return {'source_id':source_id, 'classification':proposal, 'semantic':semantic,
-                'provider_status':'completed','trace_reference':trace_id if traced else None,
+                'provider_status':'completed','classification_provider':getattr(gemini,'last_provider','gemini'),'semantic_status':semantic_status,'trace_reference':trace_id if traced else None,
                 'category_agreement': proposal['draft']['category_id']==row['category_id'],
                 'outcome':'human_review_required', 'execution_authorized':False}
