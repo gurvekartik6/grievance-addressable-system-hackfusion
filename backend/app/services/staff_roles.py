@@ -101,7 +101,7 @@ async def sync_email(db, subject, provider, email):
         .where(
             ExternalIdentity.subject == subject,
             ExternalIdentity.provider == provider,
-            Role.code.in_(MANAGED),
+            Role.code.in_(MANAGED | {"self_registered_citizen"}),
             User.is_active.is_(True),
             User.is_service_account.is_(False),
         )
@@ -115,7 +115,19 @@ async def sync_email(db, subject, provider, email):
     user = await db.scalar(q.with_for_update(of=User).execution_options(populate_existing=True))
     if user is None or user.email == email:
         return
-    await record_email(db, user, email)
+    is_citizen = await db.scalar(
+        select(UserRole.id).join(Role, Role.id == UserRole.role_id)
+        .where(UserRole.user_id == user.id, Role.code == "self_registered_citizen")
+        .limit(1)
+    )
+    if is_citizen:
+        if await db.scalar(
+            select(User.id).where(func.lower(User.email) == email, User.id != user.id).limit(1)
+        ):
+            raise HTTPException(409, "Verified email already belongs to another account")
+        user.email = email
+    else:
+        await record_email(db, user, email)
     db.add(
         AuditLog(
             actor_user_id=user.id,
