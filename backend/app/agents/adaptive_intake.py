@@ -32,10 +32,13 @@ def locality_proposal(description):
         found.append("Ward "+match.group(1))
     # A single explicit place before a verb can be suggested for confirmation.
     if not found:
-        found.extend(re.findall(r"\bin ([A-Z][a-zA-Z-]{2,49})(?= (?:has|have|is|was|for|since)\b|[.!?,]|$)", value))
+        found.extend(re.findall(r"\b(?:[Ii]n|[Aa]t) ([A-Z][a-zA-Z-]{2,49}(?: [A-Z][a-zA-Z-]{2,49}){0,2})(?= (?:has|have|is|was|for|since|near)\b|[.!?,]|$)", value))
     if not found:
         # Explicit regional locative markers, not inferred jurisdiction.
         found.extend(re.findall(r"(?:^|[\s,।])([^\s,।.!?]{2,60})\s+(?:येथील|येथे|यहाँ|के\s+(?:मुख्य|बस|शिवाजी)|में)(?=\s|$)", value))
+    if not found:
+        found.extend(re.findall(r"(?:^|[\\s,।])([\\u0a80-\\u0aff]{2,60}?)(?:માં|ના)(?=\\s|$)", value))
+        found.extend(re.findall(r"(?:^|[\\s,।])([\\u0c00-\\u0c7f]{2,60}?)(?:లోని|లో)(?=\\s|$)", value))
     unique = {place.casefold(): place for place in found}
     return next(iter(unique.values())) if len(unique)==1 else None
 
