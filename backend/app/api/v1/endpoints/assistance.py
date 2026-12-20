@@ -1,4 +1,6 @@
 """Read-only contextual assistance using existing permissions and policy gates."""
+import asyncio
+import os
 from datetime import datetime,timezone
 from uuid import UUID
 from fastapi import APIRouter,Depends,HTTPException,Response
@@ -38,6 +40,21 @@ async def intake(data:Intake,response:Response,actor=Depends(principal),db=Depen
     locality,location_source=resolved_locality(data.description,data.locality_reference)
     extracted=hints(data.description,locality)
     protected=bool(protected_description(data.description) or (selected and (selected.sensitive or selected.identity_hiding)) or any(item['protected'] for item in candidates))
+    # Optional private semantic ranking: never transmit citizen text externally.
+    mode='local_adaptive_assistance'
+    model_path=os.getenv('LOCAL_EMBEDDING_MODEL_PATH','').strip()
+    if model_path and data.description and not protected and not selected and rows:
+        from backend.app.agents.private_semantic import rank_categories
+        try:
+            ranked=await asyncio.wait_for(asyncio.to_thread(rank_categories,model_path,data.description,[(str(c.id),c.name,name) for c,name in rows if not c.sensitive and not c.identity_hiding]),timeout=3)
+            existing={item['id']:item for item in candidates}
+            for code in ranked:
+                c,name=by_code[code]
+                existing.setdefault(code,{'id':code,'name':c.name,'department':name,'sla_days':c.sla_days,'protected':False})
+            candidates=list(existing.values())[:5]
+            mode='private_semantic_assistance'
+        except Exception:
+            pass
     locality_match={'status':'not_checked','requires_confirmation':True}
     if locality and selected and selected.source_category_id and not protected:
         from backend.app.agents.active_history import history_rows
@@ -57,7 +74,7 @@ async def intake(data:Intake,response:Response,actor=Depends(principal),db=Depen
             'urgency':urgency(data.description),'protected':protected,**extracted,
             'missing_details':[k for k,v in [('description',data.description),('locality',locality),('category',valid)] if not v],
         },
-        'mode':'local_adaptive_assistance','candidates':candidates,'catalog_truncated':truncated,
+        'mode':mode,'candidates':candidates,'catalog_truncated':truncated,
         'next_prompt':next_citizen_step(data.description,locality,valid),
         'external_processing':False,'submission_authorized':False,
     }
