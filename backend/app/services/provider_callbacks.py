@@ -195,6 +195,9 @@ async def twilio_event(db,fields):
     if fields.get('Body') is not None:
         if str(fields.get('To','')).startswith('whatsapp:'):
             if settings.twilio_whatsapp_from and fields['To']=='whatsapp:'+settings.twilio_whatsapp_from:
+                from backend.app.services.whatsapp_sandbox import active, confirm_inbound
+                if active():
+                    await confirm_inbound(db,fields)
                 await inbound_once(db,'whatsapp',fields.get('MessageSid'),
                                    str(fields.get('From','')).removeprefix('whatsapp:'),fields.get('Body'))
             return True

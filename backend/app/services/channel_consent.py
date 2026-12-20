@@ -59,6 +59,9 @@ async def outbound_target(db,uid,channel):
         from backend.app.services.contact_identity import bound
         phone=await db.scalar(select(User.phone_number).where(User.id==uid,User.is_active.is_(True),User.is_service_account.is_(False)))
         if await bound(db,uid,phone):return normalized(channel,phone)
+        if channel=='whatsapp':
+            from backend.app.services.whatsapp_sandbox import active
+            if active():return None
     if channel=='email' and not settings.isolated_demo_mode:
         citizen=await db.scalar(select(UserRole.user_id).join(Role,Role.id==UserRole.role_id)
             .where(UserRole.user_id==uid,Role.code=='self_registered_citizen').limit(1))
@@ -94,7 +97,7 @@ async def allowed(db,uid,channel,*,claim=False):
 
 def service_number(channel):
     if channel=='sms':return normalized(channel,settings.sms_service_number)
-    if channel=='whatsapp':return normalized(channel,settings.whatsapp_service_number)
+    if channel=='whatsapp':return normalized(channel,settings.twilio_whatsapp_from or settings.whatsapp_service_number)
     return None
 
 def verification_ready(channel):
@@ -114,6 +117,7 @@ def verification_ready(channel):
 
 async def overview(db,uid):
     from backend.app.services.live_communication import configured_channels
+    from backend.app.services import whatsapp_sandbox
     configured=configured_channels()
     output=[]
     for channel in CHANNELS:
@@ -122,6 +126,9 @@ async def overview(db,uid):
         row=await row_for(db,uid,channel)
         output.append({'channel':channel,'available':ready,'state':state(row,fingerprint(channel,target)),
             'service_number':service_number(channel) if ready else None})
+        if channel=='whatsapp' and ready and whatsapp_sandbox.active():
+            output[-1]['sandbox']=True
+            output[-1]['window_open']=await whatsapp_sandbox.window_open(db,target)
     return {'live_enabled':settings.live_channels,'channels':output}
 
 async def revoke_session(db,uid,channel):

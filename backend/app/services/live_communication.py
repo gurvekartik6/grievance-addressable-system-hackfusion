@@ -14,6 +14,7 @@ from uuid import uuid5,NAMESPACE_URL,UUID
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from backend.app.services.action_audit import automated_event
+from backend.app.services import whatsapp_sandbox as sandbox
 from backend.app.core.config import settings
 from backend.app.models.registry import Grievance,GrievanceCategory,Notification,OutboxEvent,User,Citizen,Assignment,UserRole,RolePermission,Permission
 
@@ -65,14 +66,15 @@ def configured_channels():
     """Configuration presence only; never evidence of a successful delivery."""
     return {
         'email':bool(settings.resend_api_key and settings.resend_from_email),
-        'whatsapp':bool(settings.twilio_content_templates and sms_ready()) if settings.twilio_whatsapp_from else bool(settings.whatsapp_access_token and re.fullmatch(r'\d+',settings.whatsapp_phone_number_id)
+        'whatsapp':bool((settings.twilio_content_templates or sandbox.active()) and sms_ready()) if settings.twilio_whatsapp_from else bool(settings.whatsapp_access_token and re.fullmatch(r'\d+',settings.whatsapp_phone_number_id)
             and re.fullmatch(r'v\d+\.\d+',settings.whatsapp_graph_version) and settings.whatsapp_template_name),
         'sms':sms_ready(),
         'n8n':n8n_ready(),
     }
 
 async def enqueue_live(db,event,g,c,*,citizen_id=None,user_id=None):
-    if not settings.live_channels or not eligible(g,c) or event.event_type not in EVENTS:
+    extra = sandbox.active() and citizen_id and event.event_type in sandbox.EXTRA_EVENTS
+    if not settings.live_channels or not eligible(g,c) or (event.event_type not in EVENTS and not extra):
         logger.info('email_agent stage=enqueue_skipped reason=%s', 'live_disabled' if not settings.live_channels else 'event_ineligible')
         return
     citizen=await db.get(Citizen,citizen_id) if citizen_id else None
@@ -82,6 +84,8 @@ async def enqueue_live(db,event,g,c,*,citizen_id=None,user_id=None):
         logger.info('email_agent stage=enqueue_skipped reason=account_ineligible')
         return
     for channel in ('email','whatsapp','sms'):
+        if extra and channel!='whatsapp':continue
+        if channel=='whatsapp' and sandbox.active() and not citizen_id:continue
         if citizen_id and channel=='email' and event.event_type=='grievance.submitted':
             continue  # dedicated receipt owns this delivery
         from backend.app.services.channel_consent import allowed, outbound_target
@@ -138,6 +142,8 @@ def send(channel,target,event,nid,event_id,reply=None,*,language='en',citizen=Fa
             return result['messages'][0]['id']
         result=post_json('https://graph.facebook.com/'+settings.whatsapp_graph_version+'/'+settings.whatsapp_phone_number_id+'/messages',{'Authorization':'Bearer '+settings.whatsapp_access_token},{'messaging_product':'whatsapp','to':target,'type':'template','template':{'name':settings.whatsapp_template_name,'language':{'code':settings.whatsapp_template_language}}})
         return result['messages'][0]['id']
+    if channel=='whatsapp' and sandbox.active() and not reply:
+        raise ValueError('Sandbox requires a session message')
     if channel in ('sms','whatsapp'):
         if not sms_ready() or not isinstance(target,str) or not re.fullmatch(r'\+[1-9]\d{7,14}',target):
             raise ValueError('SMS is not configured or authorized')
@@ -205,6 +211,7 @@ def record_dispatch(db,n,stage,reason):
         'rate_limited':'Provider explicitly rate limited dispatch; bounded retry policy applied.',
         'provider_accepted':'Provider acknowledged dispatch; final delivery or workflow completion is not inferred.',
     }
+    if n.channel=='whatsapp':logger.info('whatsapp_agent stage=%s notification_id=%s reason=%s',stage,n.id,reason)
     if n.channel=='email':logger.info('email_agent stage=%s notification_id=%s reason=%s',stage,n.id,reason)
     db.add(automated_event(actor_type='AI_SYSTEM',action_name='communication.'+stage,subject_type='notification',
         subject_id=n.id,policy_outcome=reason,sanitized_summary=summaries[stage],
@@ -219,7 +226,10 @@ async def process_live_one(factory):
             n=await db.get(Notification,event.aggregate_id)
             if event.aggregate_type!='notification' or not n:
                 event.status='dead_letter';event.last_error='Notification missing';return True
+            if n.channel=='whatsapp' and n.status!='pending':
+                event.status='dead_letter';event.last_error='Dispatch already claimed';return True
             payload=n.payload or {}
+            sandbox_send=n.channel=='whatsapp' and sandbox.active()
             reply=None
             language='en'
             citizen_email=False
@@ -258,7 +268,17 @@ async def process_live_one(factory):
                     elif target!=await outbound_target(db,uid,n.channel):target=None
                 if n.citizen_id and (not g or g.citizen_id!=n.citizen_id or n.recipient_user_id is not None):target=None
                 if n.recipient_user_id and (not g or not c or not await staff_delivery_allowed(db,uid,g,c,n.template_key)):target=None
-                allowed=eligible(g,c) and n.template_key in EVENTS and payload.get('simulated') is False and ((n.channel=='n8n' and n.template_key in WORKFLOW_EVENTS and n.citizen_id is None and n.recipient_user_id is None and n8n_ready()) or bool(target))
+                allowed=eligible(g,c) and (n.template_key in EVENTS or (sandbox_send and n.template_key in sandbox.EXTRA_EVENTS)) and payload.get('simulated') is False and ((n.channel=='n8n' and n.template_key in WORKFLOW_EVENTS and n.citizen_id is None and n.recipient_user_id is None and n8n_ready()) or bool(target))
+            if sandbox_send and allowed:
+                from backend.app.services.channel_consent import verification_ready
+                allowed = bool(verification_ready('whatsapp') and citizen_email and payload.get('binding'))
+                if allowed and not await sandbox.window_open(db,target):
+                    n.status='failed';n.last_error='WhatsApp conversation window closed'
+                    event.status='dead_letter';event.last_error=n.last_error
+                    record_dispatch(db,n,'blocked','whatsapp_window_closed')
+                    return True
+                if allowed:
+                    reply=sandbox.message(n.template_key,language,g.public_reference)
             if not allowed:
                 n.status='failed';n.last_error='Delivery not authorized or configured';event.status='dead_letter';event.last_error=n.last_error
                 record_dispatch(db,n,'blocked','authorization_or_configuration');return True
@@ -269,13 +289,22 @@ async def process_live_one(factory):
             eid,nid,channel,kind,event_id=event.id,n.id,n.channel,n.template_key,payload['event_id']
     try:
         from backend.app.agents.tracing import trace_step
-        with trace_step('provider_dispatch'):
+        with trace_step('whatsapp_dispatch' if sandbox_send else 'provider_dispatch'):
             if channel in ('email','sms','whatsapp'):
                 receipt=await asyncio.to_thread(send,channel,target,kind,nid,event_id,reply,language=language,citizen=citizen_email)
             else:
                 receipt=await asyncio.to_thread(send,channel,target,kind,nid,event_id,reply) if reply else await asyncio.to_thread(send,channel,target,kind,nid,event_id)
         if not isinstance(receipt,str) or not receipt or len(receipt)>180:raise ValueError('Invalid provider receipt')
     except HTTPError as exc:
+        if sandbox_send and 400<=exc.code<500 and exc.code not in (408,429):
+            async with factory() as db, db.begin():
+                e=await db.get(OutboxEvent,eid,with_for_update=True)
+                n=await db.get(Notification,nid,with_for_update=True)
+                if e and n and n.status=='delivery_unknown':
+                    n.status='failed'
+                    n.last_error=e.last_error=f'Twilio HTTP {exc.code}'
+                    record_dispatch(db,n,'blocked','twilio_rejection')
+            return True
         if channel=='email':logger.warning('email_agent stage=provider_http_error notification_id=%s status=%s',nid,exc.code)
         # Only explicit rate-limit rejection from the named messaging providers is retried.
         # Transport failures and ambiguous workflow responses remain unknown.
