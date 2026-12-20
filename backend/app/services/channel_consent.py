@@ -9,7 +9,7 @@ import secrets
 import re
 
 from fastapi import HTTPException
-from sqlalchemy import select, text
+from sqlalchemy import select, text, func
 from backend.app.core.config import settings
 from backend.app.models.registry import IdempotencyRecord, User
 
@@ -53,7 +53,7 @@ async def outbound_target(db,uid,channel):
                    ExternalIdentity.provider==settings.oidc_provider,Role.code=='self_registered_citizen').limit(1))
         target=normalized(channel,email)
         if target:
-            other=await db.scalar(select(User.id).where(User.id!=uid,User.email==target).limit(1))
+            other=await db.scalar(select(User.id).where(User.id!=uid,func.lower(User.email)==target.lower()).limit(1))
             return target if other is None else None
     target=approved_target(uid,channel)
     return target if str(unique_owner(channel,target))==str(uid) else None
@@ -146,8 +146,6 @@ async def change(db,actor,channel,enable):
         if state(row,digest)=='verified':return {'channel':channel,'state':'verified'}
         await revoke_session(db,uid,channel)
         if channel=='email':
-            if normalized(channel,getattr(actor,'verified_email',None))!=target:
-                raise HTTPException(403,'A matching verified sign-in email is required')
             status='verified';snapshot={};expires=None;code=None
         else:
             # User sends this high-entropy, short-lived proof FROM the approved number.
