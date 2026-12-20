@@ -1,12 +1,15 @@
 """Explicit, opt-in OTLP spans. No auto-instrumentation or ambient request context."""
 from urllib.parse import urlsplit
+from datetime import datetime, timezone
 from backend.app.core.config import settings
 
 _provider=None
 _tracer=None
 _state='not_configured'
+_observed_at=None
 
 def status():return _state
+def observed_at():return _observed_at
 
 def start_tracing():
     global _provider,_tracer,_state
@@ -19,12 +22,22 @@ def start_tracing():
         from opentelemetry.sdk.resources import Resource
         from opentelemetry.sdk.trace import TracerProvider
         from opentelemetry.sdk.trace.sampling import TraceIdRatioBased
-        from opentelemetry.sdk.trace.export import BatchSpanProcessor
+        from opentelemetry.sdk.trace.export import BatchSpanProcessor, SpanExportResult
         from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
-        headers={'Authorization':settings.devops_otlp_authorization} if settings.devops_otlp_authorization else {}
+        class ObservedExporter(OTLPSpanExporter):
+            def export(self, spans):
+                global _state,_observed_at
+                try:
+                    result=super().export(spans)
+                except Exception:
+                    result=SpanExportResult.FAILURE
+                _state='export_succeeded' if result==SpanExportResult.SUCCESS else 'export_failed'
+                _observed_at=datetime.now(timezone.utc)
+                return result
+        headers={'Authorization' :settings.devops_otlp_authorization} if settings.devops_otlp_authorization else {}
         provider=TracerProvider(resource=Resource({'service.name':'jansahayak-api'}),
             sampler=TraceIdRatioBased(settings.devops_trace_sample_rate),shutdown_on_exit=False)
-        provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter(
+        provider.add_span_processor(BatchSpanProcessor(ObservedExporter(
             endpoint=settings.devops_otlp_endpoint,headers=headers,timeout=3),
             max_queue_size=256,max_export_batch_size=32,schedule_delay_millis=5000,export_timeout_millis=3000))
         _provider=provider;_tracer=provider.get_tracer('jansahayak.infrastructure')
@@ -48,9 +61,10 @@ def record_http(status_code,start_ns,end_ns):
     except Exception:pass
 
 def stop_tracing():
-    global _provider,_tracer,_state
+    global _provider,_tracer,_state,_observed_at
     provider=_provider;_provider=None;_tracer=None
     if provider:
         try:provider.shutdown()
         except Exception:pass
     _state='not_configured'
+    _observed_at=None

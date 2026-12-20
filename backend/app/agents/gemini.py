@@ -37,9 +37,9 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 class Gemini:
     def __init__(self, key=None, model=None, embedding_model=None, transport=None):
-        self.key = key or os.getenv('GEMINI_API_KEY')
-        self.model = model or os.getenv('GEMINI_MODEL', 'gemini-flash-latest')
-        self.embedding_model = embedding_model or os.getenv('GEMINI_EMBEDDING_MODEL', 'gemini-embedding-001')
+        self.key = (key or os.getenv('GEMINI_API_KEY') or '').strip()
+        self.model = (model or os.getenv('GEMINI_MODEL') or 'gemini-flash-latest').strip().removeprefix('models/')
+        self.embedding_model = (embedding_model or os.getenv('GEMINI_EMBEDDING_MODEL') or 'gemini-embedding-001').strip().removeprefix('models/')
         for name in (self.model, self.embedding_model):
             if not re.fullmatch(r'[a-zA-Z0-9._-]+', name):
                 raise ValueError('Invalid model name')

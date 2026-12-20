@@ -8,6 +8,9 @@ from contextlib import contextmanager, ExitStack
 logger = logging.getLogger("jansahayak.agents")
 STAGES = frozenset({'retrieval','verification','risk','policy','classification','recommendation','intake_advisory','synthetic_demo','routine_fulfillment','provider_dispatch','incident_grouping','assignment_selection','inspection_dispatch','predictive_sla'})
 
+def langfuse_enabled():
+    return os.getenv("LANGFUSE_ENABLED", "").strip().lower() in {"1", "true", "yes", "on"}
+
 def decision_metadata(result):
     """External spans receive only policy enums, numeric scores and synthetic references."""
     import re
@@ -43,7 +46,7 @@ def trace_step(step, trace_id=None, *, decision=None):
     outcome = 'completed'
     logger.info(json.dumps({'event':'agent_stage_started','stage':step}))
     try:
-        if os.getenv('LANGFUSE_ENABLED') == '1':
+        if langfuse_enabled():
             try:
                 from langfuse import get_client
                 kwargs = {'trace_context': {'trace_id':trace_id}} if trace_id else {}

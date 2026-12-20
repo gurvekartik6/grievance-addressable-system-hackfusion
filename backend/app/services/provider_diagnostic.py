@@ -10,7 +10,10 @@ from sqlalchemy import select, update
 from sqlalchemy.dialects.postgresql import insert
 from backend.app.models.registry import IdempotencyRecord
 from backend.app.agents.gemini import Gemini,GeminiFailure
-from backend.app.agents.pipeline import run_synthetic
+from backend.app.agents.intelligence import assess_demo
+from backend.app.agents.orchestration import semantic_demo
+from backend.app.agents.tracing import langfuse_enabled
+from scripts.data_validation.validate import validate
 from backend.app.core.config import settings
 
 SCOPE='operations:ai-diagnostic'
@@ -23,7 +26,7 @@ async def claim(db,key):
 def create_trace(trace_id):
     # SDK v3 is pinned. Explicit authentication, metadata-only span and flush.
     from langfuse import get_client
-    if os.getenv('LANGFUSE_ENABLED')!='1' or not all(os.getenv(k) for k in ('LANGFUSE_PUBLIC_KEY','LANGFUSE_SECRET_KEY')):
+    if not langfuse_enabled() or not all(os.getenv(k) for k in ('LANGFUSE_PUBLIC_KEY','LANGFUSE_SECRET_KEY')):
         return 'not_configured'
     client=get_client()
     if not client.auth_check(): return 'authentication_failed'
@@ -69,20 +72,40 @@ async def run_once(key):
     except Exception:
         return
     result={'status':'completed','observed_at':datetime.now(timezone.utc).isoformat(),'gemini':'unconfirmed','semantic':'unconfirmed','langfuse':'unconfirmed'}
+    # Classification and semantic retrieval have independent failure domains.
     try:
         datasets=load_all_datasets()
-        source=eligible_rows(datasets)[0]['grievance_id']
-        async with AsyncSessionFactory() as db:
-            value=await asyncio.wait_for(run_synthetic(db,Gemini(),datasets,source,external_processing_allowed=True),timeout=80)
-        result['gemini']='verified'
-        result['semantic']='verified' if value.get('semantic',{}).get('evidence') else 'no_verified_matches'
-        result['gemini_trace_reference']=value.get('trace_reference')
-        await record_provider_observation(True)
-    except Exception as exc:
-        code=exc.code if isinstance(exc,GeminiFailure) else 'assessment_failed'
-        result['gemini']=code
-        if isinstance(exc,GeminiFailure): result['gemini_diagnostics']=exc.diagnostics()
-        await record_provider_observation(False,code)
+        if validate(datasets):raise ValueError('Invalid synthetic dataset')
+        row=eligible_rows(datasets)[0]
+    except Exception:
+        row=None
+    if row is not None:
+        try:
+            gemini=Gemini()
+            await asyncio.wait_for(asyncio.to_thread(assess_demo,row['complaint_text'],datasets,gemini,
+                external_processing_allowed=True),timeout=40)
+            result['gemini']='verified'
+            await record_provider_observation(True)
+        except Exception as exc:
+            code=exc.code if isinstance(exc,GeminiFailure) else 'assessment_failed'
+            result['gemini']=code
+            if isinstance(exc,GeminiFailure):result['gemini_diagnostics']=exc.diagnostics()
+            await record_provider_observation(False,code)
+        try:
+            async with AsyncSessionFactory() as db:
+                value=await asyncio.wait_for(semantic_demo(db,Gemini(),row['grievance_id'],datasets),timeout=45)
+            result['semantic']='verified' if value.get('evidence') else 'no_verified_matches'
+        except Exception as exc:
+            result['semantic']=exc.code if isinstance(exc,GeminiFailure) else 'retrieval_unavailable'
+        if settings.local_embedding_model_path:
+            try:
+                from backend.app.agents.local_vector_index import LocalEmbedder
+                local=await asyncio.wait_for(asyncio.to_thread(LocalEmbedder,settings.local_embedding_model_path),timeout=15)
+                async with AsyncSessionFactory() as db:
+                    value=await asyncio.wait_for(semantic_demo(db,local,row['grievance_id'],datasets),timeout=30)
+                result['semantic_local']='verified' if value.get('evidence') else 'no_verified_matches'
+            except Exception as exc:
+                result['semantic_local']=exc.code if isinstance(exc,GeminiFailure) else 'retrieval_unavailable'
     # Verify delivery separately even if Gemini fails.
     trace_id=uuid4().hex
     result['langfuse_trace_reference']=trace_id
@@ -99,4 +122,4 @@ async def latest_diagnostic(db):
     row=await db.scalar(select(IdempotencyRecord).where(IdempotencyRecord.scope==SCOPE).order_by(IdempotencyRecord.created_at.desc()).limit(1))
     if not row:return None
     data=row.response_snapshot or {}
-    return {k:data.get(k) for k in ('status','observed_at','gemini','semantic','langfuse','gemini_trace_reference','langfuse_trace_reference','gemini_diagnostics')}
+    return {k:data.get(k) for k in ('status','observed_at','gemini','semantic','semantic_local','langfuse','gemini_trace_reference','langfuse_trace_reference','gemini_diagnostics')}
