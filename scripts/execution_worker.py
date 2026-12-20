@@ -10,6 +10,7 @@ from backend.app.services.sla_monitor import monitor_one
 from backend.app.services.execution_events import HANDLERS
 from backend.app.services.outbox import process_one
 from backend.app.services.live_communication import process_live_one
+from backend.app.services.citizen_receipt import process_citizen_receipt
 from backend.app.services.demo_agents import predictive_monitor,retry_unavailable_assignment
 from backend.app.core.config import settings
 from contextlib import suppress
@@ -54,8 +55,9 @@ async def run(factory=None, once=False):
                 if not monitored:
                     async with factory() as db: monitored=await retry_unavailable_assignment(db)
                 live=await process_live_one(factory)
+                receipt=await process_citizen_receipt(factory)
                 async with factory() as db: processed=await process_one(db,HANDLERS,quarantine_unknown=True)
-                processed=processed or live
+                processed=processed or live or receipt
             except Exception:
                 if once: raise
                 last_error=datetime.now(timezone.utc)
