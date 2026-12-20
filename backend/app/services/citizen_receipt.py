@@ -5,6 +5,7 @@ uses the outbox UUID as Resend's idempotency key and never includes complaint da
 """
 import asyncio
 import logging
+import json
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from urllib.error import HTTPError
@@ -144,11 +145,12 @@ async def process_citizen_receipt(factory) -> bool:
             post_json,
             "https://api.resend.com/emails",
             {
-                "Authorization": "Bearer " + settings.resend_api_key,
+                "Authorization": "Bearer " + settings.resend_api_key.strip(),
+                "User-Agent": "JanSahayak-AI/1.0",
                 "Idempotency-Key": str(event_id),
             },
             {
-                "from": settings.resend_from_email,
+                "from": settings.resend_from_email.strip(),
                 "to": [recipient],
                 "subject": "JanSahayak AI — grievance registration confirmed",
                 "text": receipt_text(reference),
@@ -160,13 +162,28 @@ async def process_citizen_receipt(factory) -> bool:
     except HTTPError as exc:
         retry_after = exc.headers.get("Retry-After") if exc.headers else None
         message = f"Resend HTTP {exc.code}"
+        # Never persist raw provider bodies or addresses.
+        reason = "unclassified"
+        try:
+            payload = json.loads(exc.read(8192))
+            name = payload.get("name") if isinstance(payload, dict) else None
+            if name in (
+                "validation_error", "missing_api_key", "invalid_api_key",
+                "restricted_api_key", "invalid_from_address", "invalid_access",
+                "not_found", "rate_limit_exceeded", "application_error",
+                "internal_server_error", "security_error", "invalid_parameter",
+            ):
+                reason = name
+        except (ValueError, OSError, TypeError):
+            pass
+        message += f" ({reason})"
         await _record_failure(
             factory, event_id, attempt,
             message if retryable_http_status(exc.code) else message + " (permanent)",
             retry_after if retryable_http_status(exc.code) else None,
             retryable=retryable_http_status(exc.code),
         )
-        logger.warning("Citizen receipt provider response event_id=%s status=%s", event_id, exc.code)
+        logger.warning("Citizen receipt provider response event_id=%s status=%s reason=%s", event_id, exc.code, reason)
         return True
     except Exception as exc:
         error_type = type(exc).__name__
