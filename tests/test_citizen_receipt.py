@@ -156,6 +156,33 @@ async def test_protected_grievance_never_calls_provider(monkeypatch):
     provider.assert_not_called()
 
 
+def test_confirmation_queues_receipt_in_the_same_transaction(monkeypatch):
+    from backend.app.services import citizen_service
+
+    monkeypatch.setattr(citizen_service.settings, "live_channels", True)
+    monkeypatch.setattr(citizen_service.settings, "resend_api_key", "test-key")
+    monkeypatch.setattr(citizen_service.settings, "resend_from_email", "sender@example.com")
+    from backend.app.models.registry import OutboxEvent
+
+    class Collector:
+        def __init__(self):
+            self.items = []
+        def add(self, item):
+            self.items.append(item)
+
+    collector = Collector()
+    grievance_id = uuid4()
+    account = NS(email="citizen@example.com")
+    assert citizen_service.queue_citizen_receipt(collector, grievance_id, account, False)
+    assert len(collector.items) == 1
+    event = collector.items[0]
+    assert isinstance(event, OutboxEvent)
+    assert event.aggregate_type == "grievance"
+    assert event.aggregate_id == grievance_id
+    assert event.event_type == "citizen.email_receipt"
+    assert event.payload == {}
+
+
 def test_citizen_receipt_queue_requires_bound_email(monkeypatch):
     from backend.app.services import citizen_service
 
@@ -189,6 +216,27 @@ async def test_userinfo_email_fallback_applies_to_citizen_confirmation(monkeypat
     subject = await auth.verify_token(credentials=credentials, request=request)
     assert subject.email == "citizen@example.com"
     userinfo.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_unverified_or_unavailable_userinfo_does_not_supply_email(monkeypatch):
+    from backend.app.core import auth
+    from backend.app.services import staff_email
+
+    monkeypatch.setattr(auth.settings, "oidc_issuer", "https://issuer.example.com/")
+    monkeypatch.setattr(auth.settings, "oidc_audience", "jansahayak-api")
+    monkeypatch.setattr(auth.settings, "oidc_public_key", "configured")
+    monkeypatch.setattr(auth.settings, "oidc_jwks_url", "")
+    monkeypatch.setattr(staff_email, "verified_email", lambda claims, settings: None)
+    monkeypatch.setattr(auth, "decode_access", lambda token, settings: {
+        "sub": "auth0|citizen-2", "scope": "openid email", "aud": "jansahayak-api",
+    })
+    monkeypatch.setattr("backend.app.core.verified_identity.userinfo_email", Mock(return_value=None))
+    credentials = NS(credentials="synthetic-token")
+    request = NS(url=NS(path="/api/v1/citizen/drafts/123/confirm"))
+
+    subject = await auth.verify_token(credentials=credentials, request=request)
+    assert subject.email is None
 
 
 @pytest.mark.asyncio

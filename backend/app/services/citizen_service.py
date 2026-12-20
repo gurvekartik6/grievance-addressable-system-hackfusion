@@ -24,6 +24,17 @@ def should_queue_citizen_receipt(account, protected: bool) -> bool:
     )
 
 
+def queue_citizen_receipt(db, grievance_id, account, protected: bool) -> bool:
+    """Add the privacy-minimal receipt to the caller's grievance transaction."""
+    if not should_queue_citizen_receipt(account, protected):
+        return False
+    db.add(OutboxEvent(
+        aggregate_type='grievance', aggregate_id=grievance_id,
+        event_type='citizen.email_receipt', payload={}
+    ))
+    return True
+
+
 class CitizenService:
     def __init__(self, session, user_id):
         self.db = session
@@ -177,13 +188,9 @@ class CitizenService:
             ])
             # Queue a privacy-minimal receipt only for an eligible case and a
             # verified OIDC email already bound to this exact citizen account.
-            if not protected and settings.live_channels and settings.resend_api_key and settings.resend_from_email:
+            if settings.live_channels and settings.resend_api_key and settings.resend_from_email:
                 account = await self.db.get(User, self.user_id)
-                if should_queue_citizen_receipt(account, protected):
-                    self.db.add(OutboxEvent(
-                        aggregate_type='grievance', aggregate_id=g.id,
-                        event_type='citizen.email_receipt', payload={}
-                    ))
+                queue_citizen_receipt(self.db, g.id, account, protected)
             row.draft_status='submitted'; row.version+=1; row.grievance_id=g.id
             row.draft_payload={'schema_version':1,'fields':fields}
             response=dict(grievance_id=str(g.id),tracking_reference=g.public_reference,status=g.status,submitted_at=now.isoformat(),enrichment_status='pending')

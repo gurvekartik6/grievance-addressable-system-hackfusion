@@ -52,7 +52,7 @@ def retryable_http_status(status: int) -> bool:
     return status == 408 or status == 409 or status == 429 or 500 <= status <= 599
 
 
-async def _record_failure(factory, event_id, attempt, message, retry_after=None):
+async def _record_failure(factory, event_id, attempt, message, retry_after=None, retryable=True):
     now = datetime.now(timezone.utc)
     async with factory() as db:
         async with db.begin():
@@ -61,7 +61,7 @@ async def _record_failure(factory, event_id, attempt, message, retry_after=None)
             )
             if row is None or row.status != "pending" or row.attempt_count != attempt:
                 return
-            if attempt >= MAX_ATTEMPTS:
+            if not retryable or attempt >= MAX_ATTEMPTS:
                 row.status = "dead_letter"
                 row.last_error = message
                 return
@@ -164,6 +164,7 @@ async def process_citizen_receipt(factory) -> bool:
             factory, event_id, attempt,
             message if retryable_http_status(exc.code) else message + " (permanent)",
             retry_after if retryable_http_status(exc.code) else None,
+            retryable=retryable_http_status(exc.code),
         )
         logger.warning("Citizen receipt provider response event_id=%s status=%s", event_id, exc.code)
         return True
