@@ -18,3 +18,15 @@ test('network timeout, invalid JSON and no-content responses',async()=>{const ol
  global.fetch=async()=>new Response(null,{status:204});
  assert.equal(await request('test','/case'),undefined);
  }finally{global.fetch=old}});
+test('concurrent reads share only within one identity and never span writes',async()=>{
+ const old=global.fetch, win=global.window;
+ global.window={}; let count=0;
+ global.fetch=async()=>Response.json({n:++count});
+ try{
+  const [one,two,other]=await Promise.all([request('a','/cases'),request('a','/cases'),request('b','/cases')]);
+  assert.deepEqual(one,two);assert.notEqual(one,two);assert.notDeepEqual(one,other);
+  assert.equal(count,2);
+  await Promise.all([request('a','/cases'),request('a','/cases','POST',{}),request('a','/cases')]);
+  assert.equal(count,5);
+ }finally{global.fetch=old;if(win===undefined)delete global.window;else global.window=win}
+});

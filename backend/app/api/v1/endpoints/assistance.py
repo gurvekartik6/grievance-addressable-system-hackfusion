@@ -25,10 +25,10 @@ async def intake(data:Intake,response:Response,actor=Depends(principal),db=Depen
     response.headers['Cache-Control']='no-store'
     trace_id=uuid4().hex
     with trace_step('intake_advisory',trace_id) as traced:
-        result=await intake_advisory(data,db)
+        result=await intake_advisory(data,db,actor.user_id)
     return {**result,'trace_reference':trace_id if traced else None}
 
-async def intake_advisory(data,db):
+async def intake_advisory(data,db,owner=None):
     catalog=select(GrievanceCategory,Department.name).join(Department,Department.id==GrievanceCategory.responsible_department_id).where(Department.is_active.is_(True),GrievanceCategory.sla_days.is_not(None))
     rows=list((await db.execute(catalog.order_by(GrievanceCategory.code,GrievanceCategory.id).limit(501))).all())
     truncated=len(rows)>500
@@ -55,7 +55,7 @@ async def intake_advisory(data,db):
         from backend.app.agents.private_semantic import rank_categories
         try:
             with trace_step('retrieval'):
-                ranked=await asyncio.wait_for(asyncio.to_thread(rank_categories,model_path,data.description,[(str(c.id),c.name,name) for c,name in rows if not c.sensitive and not c.identity_hiding]),timeout=3)
+                ranked=await asyncio.wait_for(asyncio.to_thread(rank_categories,model_path,data.description,[(str(c.id),c.name,name) for c,name in rows if not c.sensitive and not c.identity_hiding],owner),timeout=3)
             existing={item['id']:item for item in candidates}
             for code in ranked:
                 c,name=by_code[code]
@@ -69,7 +69,7 @@ async def intake_advisory(data,db):
         from backend.app.agents.locality_catalog import locality_from_description
         try:
             async with db.begin_nested():
-                proposal=locality_from_description(data.description,await history_rows(db))
+                proposal=await asyncio.to_thread(locality_from_description,data.description,await history_rows(db))
             if proposal and len(proposal)<=100:
                 locality,location_source=proposal,'explicit_text_proposal'
                 extracted=hints(data.description,locality)
@@ -81,7 +81,7 @@ async def intake_advisory(data,db):
         from backend.app.agents.locality_catalog import match_locality
         try:
             async with db.begin_nested():
-                locality_match=match_locality(locality,await history_rows(db,selected.source_category_id))
+                locality_match=await asyncio.to_thread(match_locality,locality,await history_rows(db,selected.source_category_id))
         except Exception:
             locality_match={'status':'unavailable','requires_confirmation':True}
     return {

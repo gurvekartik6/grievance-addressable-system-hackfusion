@@ -81,9 +81,12 @@ export default function CitizenConversation({token,lang,categories,profileName,l
  useEffect(()=>{if((stage==='done'&&!siteFailed)||(!answer.trim()&&!localOnly&&!submissionUnknown&&!hasSite(site)))return;const protect=(event:BeforeUnloadEvent)=>{event.preventDefault();event.returnValue=''};window.addEventListener('beforeunload',protect);return()=>window.removeEventListener('beforeunload',protect)},[answer,stage,localOnly,submissionUnknown,site,siteFailed]);
  function requireOnline(){if(!mounted.current||!navigator.onLine)throw new Error('Network unavailable. Check your connection and try again.')}
  const failedToken=useRef(token);
- async function server<T>(path:string,method='GET',body?:unknown,key?:string,timeout?:number){
+ const advisoryRequest=useRef<AbortController|null>(null);
+ const [analyzing,Analyzing]=useState(false);
+ useEffect(()=>()=>advisoryRequest.current?.abort(),[token]);
+ async function server<T>(path:string,method='GET',body?:unknown,key?:string,timeout?:number,signal?:AbortSignal){
   requireOnline();const used=latestToken.current;failedToken.current=used;
-  try{return await request<T>(used,path,method,body,key,timeout)}
+  try{return await request<T>(used,path,method,body,key,timeout,signal)}
   catch(e){if(e instanceof ApiError&&e.status===401&&method==='GET'&&mounted.current&&used!==latestToken.current){failedToken.current=latestToken.current;return await request<T>(latestToken.current,path,method,body,key,timeout)}throw e}
  }
  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false}},[]);
@@ -110,14 +113,18 @@ export default function CitizenConversation({token,lang,categories,profileName,l
  // Assistance is read-only. If it is unavailable, manual entry and submission remain possible.
  async function analyze(next:Fields):Promise<Advisory|null>{
   if(!navigator.onLine||lowData){Candidates([]);AdvisoryState(null);return null}
+  const controller=new AbortController();
+  advisoryRequest.current=controller;Analyzing(true);
   try{
-   const result=await server<Assistance>('/citizen/intake-assistance','POST',{description:next.description,locality_reference:next.locality_reference,category_candidate:next.category_candidate||null},undefined,30000);
+   const result=await server<Assistance>('/citizen/intake-assistance','POST',{description:next.description,locality_reference:next.locality_reference,category_candidate:next.category_candidate||null},undefined,12000,controller.signal);
    Candidates(result.candidates||[]);AdvisoryState(result.structured_draft||null);AssistanceUnavailable(false);
    return result.structured_draft||null;
   }catch(e){
    if(e instanceof ApiError&&(e.status===401||e.status===403))throw e;
    if(!navigator.onLine)markLocal(true);
-   Candidates([]);AdvisoryState(null);AssistanceUnavailable(true);return null;
+   Candidates([]);AdvisoryState(null);AssistanceUnavailable(!controller.signal.aborted);return null;
+  }finally{
+   if(advisoryRequest.current===controller){advisoryRequest.current=null;Analyzing(false)}
   }
  }
  function moveNext(next:Fields,currentName:string){
@@ -138,10 +145,14 @@ export default function CitizenConversation({token,lang,categories,profileName,l
     await saveProgress(next);
    });return
   }
-  if(stage==='place'){await run(async()=>{const next={...fields,locality_reference:value};Fields(next);const currentName=name||profileName;Name(currentName);moveNext(next,currentName);await saveProgress(next);await analyze(next)});return}
+  if(stage==='place'){await run(async()=>{const next={...fields,locality_reference:value};Fields(next);const currentName=name||profileName;Name(currentName);moveNext(next,currentName);const saving=saveProgress(next);
+    const results=await Promise.allSettled([saving,analyze(next)]);
+    for(const result of results)if(result.status==='rejected')throw result.reason;});return}
   if(stage==='name'){await run(async()=>{Name(value);moveNext(fields,value);if(!candidates.length)await analyze(fields)})}
  }
- function choose(id:string){if(!id||pending.current||submissionUnknown||!categories.some(c=>c.id===id)&&!candidates.some(c=>c.id===id))return;void run(async()=>{const next={...fields,category_candidate:id};Fields(next);Stage('review');await saveProgress(next);await analyze(next)})}
+ function choose(id:string){if(!id||pending.current||submissionUnknown||!categories.some(c=>c.id===id)&&!candidates.some(c=>c.id===id))return;void run(async()=>{const next={...fields,category_candidate:id};Fields(next);Stage('review');const saving=saveProgress(next);
+    const results=await Promise.allSettled([saving,analyze(next)]);
+    for(const result of results)if(result.status==='rejected')throw result.reason;})}
  function finishReceipt(draft:Draft){
   if(draft.receipt){Receipt({tracking_reference:draft.receipt.tracking_reference,status:draft.receipt.status,grievance_id:draft.receipt.grievance_id||''});Stage('done');confirmation.current=null;setUnknown(false);markLocal(false);return true}
   return false
@@ -280,7 +291,8 @@ export default function CitizenConversation({token,lang,categories,profileName,l
    {stage==='done'&&<div className="conversation-bubble assistant"><strong>{t('Grievance registered')}</strong><p>{t('Your complaint has been submitted. Keep the tracking reference for future updates.')}</p><strong className="conversation-reference">{receipt?.tracking_reference}</strong></div>}
   </div>
   {speech&&stage!=='done'&&<button type="button" className="civic-outline" disabled={busy} onClick={()=>speak(index<3?questions[stage as keyof typeof questions]:stage==='category'?'Which service matches your problem?':'Please check your answers. Shall I submit this complaint?')}>{t('Read question aloud')}</button>}
-  <Feedback busy={busy} label={stage==='category'?'Analyzing details…':stage==='review'?'Confirm registration':'Save draft'} message={message} lang={lang} error/>
+  {analyzing&&<button type="button" className="civic-outline" onClick={()=>advisoryRequest.current?.abort()}>{t('Cancel')}</button>}
+  <Feedback busy={busy} label={analyzing||stage==='category'?'Analyzing details…':stage==='review'?'Confirm registration':'Save draft'} message={message} lang={lang} error/>
   {assistanceUnavailable&&stage!=='done'&&<p role="status">{t('Automatic suggestions are unavailable. You can continue manually.')}</p>}
   {stage!=='done'&&!submissionUnknown&&<details className="civic-draft-recovery"><summary>{t('Save or resume conversation')}</summary><button type="button" disabled={busy||!online||!fields.description.trim()} onClick={()=>void syncOnline()}>{t('Save conversation')}</button>{saved&&!localOnly&&sameFields(saved.draft_fields,fields)&&<p role="status">{t('Your draft is saved. You can also recover it from the registration form.')}</p>}<button type="button" disabled={busy||!online} onClick={()=>void run(async()=>Recovery(await server<Draft[]>('/citizen/drafts?limit=30')))}>{t('Load saved complaints')}</button>{recovery?.map(d=><article key={d.draft_id}><p>{d.draft_fields.description||'—'} · {t(d.status.replaceAll('_',' '))}</p><button type="button" disabled={busy||processing} onClick={()=>{if(window.confirm(t('Open saved complaint and replace the current form?')))void run(()=>recover(d.draft_id))}}>{t(d.status==='submitted'?'Recover receipt':'Resume draft')}</button></article>)}{recovery?.length===0&&<p>{t('No saved complaints found.')}</p>}</details>}
   {index<3&&!submissionUnknown&&<form onSubmit={advance} className="conversation-compose">

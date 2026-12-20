@@ -64,7 +64,10 @@ export function WorkspaceFrame({controller:c,props,route,menus,role,summary,chil
  return <div className="dashboard-layout civic-dashboard service-workspace" data-portal={route}><WorkspaceNavigation route={route} lang={lang} menus={menus} view={c.view} busy={c.busy} onChange={c.change}/><div className="dashboard-content"><WorkspaceHeading lang={lang} view={c.view} role={role||w[route]}/>{summary}<Feedback busy={c.busy} message={c.message} error={c.failed} lang={lang}/>{c.lastSync&&<small className="m45-sync">{tr(lang,"Last updated")} · {c.lastSync.toLocaleTimeString(lang)}</small>}<fieldset disabled={c.busy} aria-busy={c.busy}>{c.busy&&!c.initialLoaded&&route!==3&&<Skeleton/>}{c.show('guide')&&<UserGuide lang={lang} role={route===4?undefined:route}/>}{route!==3&&c.show('overview')&&<WorkspaceOverview lang={lang} route={route} menus={menus} onChange={c.change}/>}
  {['tracking','reviews','execution'].includes(c.view)&&<label>{tr(lang,'Search loaded records')}<input type="search" value={c.search} onChange={e=>c.Search(e.target.value)}/></label>}
  {c.show('notifications')&&<>
-   <CommunicationCentre lang={lang} rows={notes} loaded={loaded} busy={c.busy} onRefresh={()=>void c.run(async()=>{Notes(await c.api<Notice[]>('/workspace/notifications'));Loaded(true)},true)} onRead={id=>void c.run(async()=>{await c.api('/workspace/notifications/'+encodeURIComponent(id)+'/read','POST');Notes(old=>old.map(n=>n.id===id?{...n,status:'read'}:n))})}/>
+   <CommunicationCentre lang={lang} rows={notes} loaded={loaded} busy={c.busy} onRefresh={()=>void c.run(async()=>{Notes(await c.api<Notice[]>('/workspace/notifications'));Loaded(true)},true)} onRead={id=>void c.run(async()=>{const before=notes.find(n=>n.id===id);
+     Notes(old=>old.map(n=>n.id===id?{...n,status:'read'}:n));
+     try{await c.api('/workspace/notifications/'+encodeURIComponent(id)+'/read','POST')}
+     catch(error){if(before)Notes(old=>old.map(n=>n.id===id?before:n));throw error}})}/>
    {process.env.NEXT_PUBLIC_ISOLATED_DEMO!=='true'?<>
      <ChannelConsent token={props.token} lang={lang} logout={props.logout}/>
      {route===0&&<ExternalIntake token={props.token} lang={lang} logout={props.logout}/>}

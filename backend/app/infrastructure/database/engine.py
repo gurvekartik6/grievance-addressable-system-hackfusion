@@ -1,7 +1,9 @@
 import asyncio
 import ssl
 
-from sqlalchemy import text
+from sqlalchemy import event, text
+from time import monotonic
+from hashlib import sha256
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import create_async_engine
 
@@ -31,13 +33,28 @@ if settings.database_url:
         pool_pre_ping=True,
         pool_size=3,
         max_overflow=2,
-        pool_timeout=30,
+        pool_timeout=8,
+        pool_use_lifo=True,
         pool_recycle=1800,
         connect_args={
             "ssl": ssl.create_default_context() if settings.database_ssl == "verify-full" else (False if settings.database_ssl == "disable" else settings.database_ssl),
             "timeout": 15,
         },
     )
+
+
+if engine is not None:
+    @event.listens_for(engine.sync_engine, "before_cursor_execute")
+    def start_sql(conn, cursor, statement, parameters, context, many):
+        context.sql_started = monotonic()
+
+    @event.listens_for(engine.sync_engine, "after_cursor_execute")
+    def finish_sql(conn, cursor, statement, parameters, context, many):
+        elapsed = monotonic() - context.sql_started
+        if elapsed >= 0.25:
+            # Never log SQL literals, parameters, or request paths.
+            fingerprint = sha256(statement.encode()).hexdigest()[:16]
+            logger.warning("slow_sql fingerprint=%s duration_ms=%.1f", fingerprint, elapsed * 1000)
 
 
 async def check_database_connection() -> bool:

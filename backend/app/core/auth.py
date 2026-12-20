@@ -108,19 +108,34 @@ async def principal(subject=Depends(verify_token)):
         raise HTTPException(503, "Identity store unavailable")
     provider=getattr(subject,'provider',settings.oidc_provider)
     async with AsyncSessionFactory() as session:
-        from backend.app.services.staff_email import bind_approved_email
-        if getattr(subject,'email',None):
-            from backend.app.services.staff_roles import sync_email
-            await sync_email(session,str(subject),provider,subject.email)
-            await bind_approved_email(session,str(subject),subject.email,provider)
+        from backend.app.services.staff_email import APPROVAL_SCOPE, bind_approved_email, key
+        from backend.app.models.registry import IdempotencyRecord
+        identity = select(User.id).join(ExternalIdentity, ExternalIdentity.user_id == User.id).where(
+            User.is_active.is_(True), User.is_service_account.is_(False),
+            ExternalIdentity.provider == provider, ExternalIdentity.subject == subject)
+        email = getattr(subject, 'email', None)
+        if email:
+            # Resolve the usual unchanged identity and pending enrollment check together.
+            # The locked enrollment path remains authoritative for any change.
+            pending = select(IdempotencyRecord.id).where(
+                IdempotencyRecord.scope == APPROVAL_SCOPE,
+                IdempotencyRecord.idempotency_key == key(email),
+                IdempotencyRecord.status == 'pending').exists()
+            user_id = await session.scalar(identity.where(User.email == email, ~pending))
+            if user_id is None:
+                from backend.app.services.staff_roles import sync_email
+                await sync_email(session,str(subject),provider,email)
+                await bind_approved_email(session,str(subject),email,provider)
+                user_id = await session.scalar(identity)
+        else:
+            user_id = await session.scalar(identity)
         query = select(Permission.code, UserRole.scope_department_id).select_from(User).join(
             ExternalIdentity, ExternalIdentity.user_id == User.id).join(UserRole, UserRole.user_id == User.id).join(
             RolePermission, RolePermission.role_id == UserRole.role_id).join(Permission, Permission.id == RolePermission.permission_id).where(
             User.is_active.is_(True), ExternalIdentity.provider == provider, ExternalIdentity.subject == subject)
-        user_id = await session.scalar(select(User.id).join(ExternalIdentity, ExternalIdentity.user_id == User.id).where(User.is_active.is_(True), User.is_service_account.is_(False), ExternalIdentity.provider == provider, ExternalIdentity.subject == subject))
         if user_id is None and provider==settings.oidc_provider and settings.oidc_auto_provision_citizens:
             await provision_citizen(session, subject)
-            user_id = await session.scalar(select(User.id).join(ExternalIdentity, ExternalIdentity.user_id == User.id).where(User.is_active.is_(True), User.is_service_account.is_(False), ExternalIdentity.provider == provider, ExternalIdentity.subject == subject))
+            user_id = await session.scalar(identity)
         if user_id is None:
             raise HTTPException(403, "Identity not provisioned")
         from backend.app.services.demo_identity import PROVIDER, credential_current

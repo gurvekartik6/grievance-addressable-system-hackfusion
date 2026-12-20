@@ -2,7 +2,7 @@
 from datetime import datetime, timezone
 from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import select, or_, and_
+from sqlalchemy import select, or_, and_, func
 from backend.app.core.auth import principal
 from backend.app.infrastructure.database.session import get_db_session
 from backend.app.models.registry import Grievance, GrievanceCategory, Department, User, Assignment, WorkOrder, WorkOrderDependency
@@ -72,20 +72,41 @@ async def support_requests(actor=Depends(principal),db=Depends(get_db_session),o
     assignments=(await db.scalars(select(Assignment).where(Assignment.grievance_id.in_(case_ids),Assignment.status=='assigned').order_by(Assignment.assigned_at.desc(),Assignment.id))).all() if case_ids else []
     by_case={}
     for assignment in assignments:by_case.setdefault((assignment.grievance_id,assignment.department_id),assignment)
+    from backend.app.services.execution import cycle_order_filter
+    scopes=[]
+    visible=[]
     for route,g,c,name in rows:
         protected=bool(g.is_sensitive or g.identity_hidden or c.sensitive or c.identity_hiding)
         can_accept=actor.allows('execution:write',route.department_id) and (not protected or actor.allows('review:sensitive',route.department_id))
-        from backend.app.services.execution import cycle_order_filter
         assignment=by_case.get((g.id,c.responsible_department_id))
+        visible.append((route,g,c,name,assignment,can_accept,protected))
+        if assignment and can_accept and route.confirmation_status=='confirmed':
+            scopes.append(and_(WorkOrder.grievance_id==g.id,
+                               WorkOrder.department_id==route.department_id,
+                               cycle_order_filter(assignment)))
+    orders_by_pair={}
+    orders=[]
+    if scopes:
+        position=func.row_number().over(
+            partition_by=(WorkOrder.grievance_id,WorkOrder.department_id),
+            order_by=(WorkOrder.created_at,WorkOrder.id)).label('position')
+        ranked=select(WorkOrder.id,position).where(or_(*scopes)).subquery()
+        orders=(await db.scalars(select(WorkOrder).join(ranked,ranked.c.id==WorkOrder.id)
+            .where(ranked.c.position<=100).order_by(WorkOrder.created_at,WorkOrder.id))).all()
+        for order in orders:
+            orders_by_pair.setdefault((order.grievance_id,order.department_id),[]).append(order)
+    dependencies=(await db.execute(select(WorkOrderDependency.work_order_id,WorkOrder.due_at)
+        .join(WorkOrder,WorkOrder.id==WorkOrderDependency.depends_on_work_order_id)
+        .where(WorkOrderDependency.work_order_id.in_([o.id for o in orders]),
+               WorkOrder.status!='completed'))).all() if orders else []
+    blocked={oid for oid,_ in dependencies}
+    now=datetime.now(timezone.utc)
+    overdue={oid for oid,due in dependencies if due is not None and due<=now}
+    for route,g,c,name,assignment,can_accept,protected in visible:
         ready=bool(assignment and assignment.assignee_user_id and assignment.accepted_at)
         own=[]
         if assignment and can_accept and route.confirmation_status=='confirmed':
-            orders=(await db.scalars(select(WorkOrder).where(WorkOrder.grievance_id==g.id,WorkOrder.department_id==route.department_id,cycle_order_filter(assignment)).order_by(WorkOrder.created_at,WorkOrder.id).limit(100))).all()
-            dependencies=(await db.execute(select(WorkOrderDependency.work_order_id,WorkOrder.due_at).join(WorkOrder,WorkOrder.id==WorkOrderDependency.depends_on_work_order_id).where(WorkOrderDependency.work_order_id.in_([o.id for o in orders]),WorkOrder.status!='completed'))).all() if orders else []
-            blocked={oid for oid,_ in dependencies}
-            now=datetime.now(timezone.utc)
-            overdue={oid for oid,due in dependencies if due is not None and due<=now}
-            for o in orders:
+            for o in orders_by_pair.get((g.id,route.department_id),[]):
                 own.append({'overdue_dependency':o.id in overdue,'id':str(o.id),'title':o.title,'instructions':o.instructions,'status':o.status,'version':o.version,'blocked':o.id in blocked})
         result.append({'execution_ready':ready,'id':str(route.id),'case_id':str(g.id),'reference':g.public_reference,'category':c.name,'version':g.version,'department_id':str(route.department_id),'department':name,'status':route.confirmation_status,'can_accept':can_accept and not field_only(actor),'can_cancel':not field_only(actor) and actor.allows('execution:write',c.responsible_department_id) and (not protected or actor.allows('review:sensitive',c.responsible_department_id)),'orders':own})
     return result

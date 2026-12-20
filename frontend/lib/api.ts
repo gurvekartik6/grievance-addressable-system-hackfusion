@@ -27,7 +27,34 @@ export function errorMessage(error:unknown):string{
  if(error instanceof Error&&['Request timed out. Refresh the record before retrying.','Network unavailable. Check your connection and try again.','Invalid service response. Try again later.'].includes(error.message))return error.message;
  return 'Request failed.';
 }
-export async function request<T>(token:string,path:string,method='GET',body?:unknown,key?:string,timeoutMs=20000):Promise<T>{
+const reads=new Map<string,Promise<unknown>>();
+export async function request<T>(token:string,path:string,method='GET',body?:unknown,key?:string,timeoutMs=20000,signal?:AbortSignal):Promise<T>{
+ // Share only identical in-flight reads. Writes invalidate both sides of the mutation.
+ const read=method==='GET'&&body===undefined&&!key&&!signal&&typeof window!=='undefined';
+ const id=read?JSON.stringify([token,path,timeoutMs]):'';
+ const existing=reads.get(id);
+ if(existing)return structuredClone(await existing) as T;
+ const mutation=method!=='GET'&&path!=='/citizen/intake-assistance';
+ if(mutation)reads.clear();
+ const start=performance.now();
+ const flight=send<T>(token,path,method,body,key,timeoutMs,signal);
+ if(read)reads.set(id,flight);
+ try{return await flight}
+ finally{
+  if(mutation||reads.get(id)===flight) {
+   if(mutation)reads.clear();else reads.delete(id);
+  }
+  // Record duration without copying tokens, identifiers, URLs or bodies.
+  if(typeof window!=='undefined'&&performance.measure){
+   try{
+    const name='jansahayak.api.'+(method==='GET'?'read':'write');
+    if(performance.getEntriesByName(name).length>=100)performance.clearMeasures(name);
+    performance.measure(name,{start});
+   }catch{}
+  }
+ }
+}
+async function send<T>(token:string,path:string,method:string,body:unknown,key:string|undefined,timeoutMs:number,signal?:AbortSignal):Promise<T>{
  if(!path.startsWith('/')||path.startsWith('//')||path.includes('\\')||/[\u0000-\u0020]/.test(path))throw new Error('Invalid API path');
  const base=process.env.NEXT_PUBLIC_API_BASE || 'http://localhost:8000/api/v1';
  const configured=new URL(base);
@@ -37,8 +64,9 @@ export async function request<T>(token:string,path:string,method='GET',body?:unk
  if(url.origin!==configured.origin||!url.pathname.startsWith(prefix+'/'))throw new Error('Invalid API path');
  if(url.protocol!=='https:' && !(process.env.NODE_ENV!=='production' && url.protocol==='http:' && ['localhost','127.0.0.1'].includes(url.hostname))) throw new Error('HTTPS required');
  const headers:Record<string,string>={Authorization:`Bearer ${token}`,'Content-Type':'application/json'}; if(key)headers['Idempotency-Key']=key;
+ const deadline=AbortSignal.timeout(Math.min(75000,Math.max(1000,timeoutMs)));
  let response:Response;
- try{response=await fetch(url,{method,headers,body:body===undefined?undefined:JSON.stringify(body),cache:'no-store',redirect:'error',credentials:'omit',signal:AbortSignal.timeout(Math.min(75000,Math.max(1000,timeoutMs)))})}catch(e){throw new Error(e instanceof Error&&['AbortError','TimeoutError'].includes(e.name)?'Request timed out. Refresh the record before retrying.':'Network unavailable. Check your connection and try again.')}
+ try{response=await fetch(url,{method,headers,body:body===undefined?undefined:JSON.stringify(body),cache:'no-store',redirect:'error',credentials:'omit',signal:signal?AbortSignal.any([signal,deadline]):deadline})}catch(e){throw new Error(e instanceof Error&&['AbortError','TimeoutError'].includes(e.name)?'Request timed out. Refresh the record before retrying.':'Network unavailable. Check your connection and try again.')}
  if(!response.ok){
   const raw=response.headers.get('X-Request-ID')||'';
   const id=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(raw)?raw:undefined;

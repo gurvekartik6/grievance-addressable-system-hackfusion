@@ -1,9 +1,11 @@
 """Read current imported synthetic evidence; reject altered provenance."""
+import asyncio
 import hashlib
 import json
 from datetime import datetime
 from statistics import median
 from sqlalchemy import select, func
+from sqlalchemy.orm import load_only
 from backend.app.models.registry import EvidenceRecord, GrievanceCategory
 
 
@@ -16,7 +18,9 @@ async def history_rows(db, category_id=None):
         GrievanceCategory.policy_metadata['record']['identity_hiding'].astext=='FALSE',
         func.coalesce(GrievanceCategory.policy_metadata['dataset_version'].astext,'')==func.coalesce(EvidenceRecord.provenance['dataset_version'].astext,''),
     ).exists()
-    query = select(EvidenceRecord).where(
+    query = select(EvidenceRecord).options(load_only(
+        EvidenceRecord.provenance,EvidenceRecord.source_reference,EvidenceRecord.content_hash
+    )).where(
         active_category,
         EvidenceRecord.subject_type == "synthetic_history",
         EvidenceRecord.source_type == "SYNTHETIC_DEMO",
@@ -26,17 +30,25 @@ async def history_rows(db, category_id=None):
     if category_id is not None:
         query=query.where(EvidenceRecord.provenance['record']['category_id'].astext==category_id)
     records=(await db.scalars(query.order_by(EvidenceRecord.id).limit(5000))).all()
+    # Hash large evidence snapshots off the event loop. Never share a session with a thread.
+    snapshot=[(r.provenance,r.source_reference,r.content_hash) for r in records]
+    if len(snapshot)>50:
+        return await asyncio.to_thread(verified_rows,snapshot)
+    return verified_rows(snapshot)
+
+
+def verified_rows(snapshot):
     rows = []
-    for evidence in records:
-        if not isinstance(evidence.provenance, dict):
+    for provenance,reference,expected in snapshot:
+        if not isinstance(provenance, dict):
             continue
-        row = evidence.provenance.get("record")
+        row = provenance.get("record")
         if not isinstance(row, dict):
             continue
-        if row.get("data_origin") != "SYNTHETIC_DEMO" or row.get("grievance_id") != evidence.source_reference:
+        if row.get("data_origin") != "SYNTHETIC_DEMO" or row.get("grievance_id") != reference:
             continue
         digest = hashlib.sha256(json.dumps(row, sort_keys=True).encode()).hexdigest()
-        if digest == evidence.content_hash:
+        if digest == expected:
             rows.append(row)
     return rows
 

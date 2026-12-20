@@ -20,7 +20,8 @@ async def run(factory=None, once=False):
     if factory is None: raise RuntimeError('Database not configured')
     last_cleanup=0.0
     last_heartbeat=0.0
-    next_index=0.0
+    # Give startup checks and interactive requests priority over bulk indexing.
+    next_index=asyncio.get_running_loop().time()+20
     index_task=None
     async def index_batch():
         try:

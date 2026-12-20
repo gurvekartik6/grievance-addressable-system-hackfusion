@@ -57,16 +57,16 @@ export default function StaffDesk({ department, ...props }: WorkspaceProps & { d
   }, [token]);
   async function detail(id: string) {
     const base = '/workspace/grievances/' + id;
-    const data = await api<Detail>(base + '/department-detail');
-    const [life, people] = await Promise.all([
+    const [data, life] = await Promise.all([
+      api<Detail>(base + '/department-detail'),
       department ? api<Lifecycle>('/officer/grievances/' + id + '/lifecycle') : undefined,
-      department &&
+    ]);
+    const people = department &&
       ['triage', 'reopened', 'human_review', 'assignment_pending', 'assigned', 'in_progress'].includes(
         data.status,
       )
-        ? api<Officer[]>(base + '/assignee-options')
-        : [],
-    ]);
+        ? await api<Officer[]>(base + '/assignee-options')
+        : [];
     if (life && life.version !== data.version) throw new ApiError(409, 'Version conflict');
     select({ ...data, id, life, people });
     setFocus(id);

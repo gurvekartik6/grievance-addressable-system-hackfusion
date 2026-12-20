@@ -38,8 +38,19 @@ def similarity(a,b):
     x,y=tokens(a),tokens(b)
     return len(x&y)/sqrt(len(x)*len(y)) if x and y else 0.0
 
-@lru_cache(maxsize=1)
+from threading import Lock
+
+_model_lock = Lock()
+
+
 def embedding_model(path):
+    # Serialize first load across the index worker and interactive inference.
+    with _model_lock:
+        return _load_embedding_model(path)
+
+
+@lru_cache(maxsize=1)
+def _load_embedding_model(path):
     # Optional operator-installed multilingual model; offline only.
     from sentence_transformers import SentenceTransformer
     from pathlib import Path

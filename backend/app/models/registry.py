@@ -484,6 +484,8 @@ Notification = _model("Notification", "notifications", [
     J("payload"), I("attempt_count", nullable=False, default=0),
     D("scheduled_at", nullable=False, server_default=text("now()")), D("sent_at"), S("provider_reference", 180), T("last_error"),
 ], [
+    Index("ix_notifications_recipient_user_id_recent", "recipient_user_id", text("created_at DESC"), "id"),
+    Index("ix_notifications_citizen_id_recent", "citizen_id", text("created_at DESC"), "id"),
     CheckConstraint(
         "attempt_count >= 0",
         name="ck_notification_attempt_count_nonnegative",

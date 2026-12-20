@@ -1,4 +1,5 @@
 """Bounded local assistance; recommendations never authorize execution."""
+from functools import lru_cache
 import unicodedata
 import re
 TERMS={
@@ -115,16 +116,23 @@ def imported_terms(category):
     record=metadata.get('record') if isinstance(metadata,dict) else None
     if not isinstance(record,dict):record={}
     label=normalize_label(record.get('subcategory') or getattr(category,'name',''))
+    return _catalog_terms(label)
+
+
+@lru_cache(maxsize=1024)
+def _catalog_terms(label):
+    # Cache only public category terms. No descriptions or identity data.
     return tuple(dict.fromkeys([label,*[part.strip() for part in label.split('/') if len(part.strip())>=5],*LABEL_ALIASES.get(label,())]))
 
 def rank_imported_categories(description,categories):
     value=normalize_label(description)
     matches=[]
     for code,category in categories.items():
-        score=sum(len(term) for term in imported_terms(category) if term and term in value)
+        terms=imported_terms(category)
+        score=sum(len(term) for term in terms if term and term in value)
         # A reported leak can be separated from the asset by a long location phrase.
         # Match the imported service label, never a deployment-specific department ID.
-        if ('pipeline leakage' in imported_terms(category) and
+        if ('pipeline leakage' in terms and
             re.search(r'\b(?:pipe(?:line)?s?)\b[^.!?]{0,120}\bleak(?:ing|s|age|ed)?\b|\bleak(?:ing|s|age|ed)?\b[^.!?]{0,60}\bpipes?(?:line)?\b',value)):
             score+=30
         if score:

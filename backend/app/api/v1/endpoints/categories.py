@@ -2,6 +2,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import select
+from sqlalchemy.orm import load_only
 from sqlalchemy.ext.asyncio import AsyncSession
 from backend.app.core.auth import Principal, principal
 from backend.app.infrastructure.database.session import get_db_session
@@ -26,7 +27,7 @@ class CategoryResponse(BaseModel):
 
 @router.get('', response_model=list[CategoryResponse])
 async def categories(offset: int = Query(0, ge=0), limit: int = Query(50, ge=1, le=100), session: AsyncSession = Depends(get_db_session)):
-    return (await session.scalars(select(GrievanceCategory).order_by(GrievanceCategory.code).offset(offset).limit(limit))).all()
+    return (await session.scalars(select(GrievanceCategory).options(load_only(*(getattr(GrievanceCategory,key) for key in CategoryResponse.model_fields))).order_by(GrievanceCategory.code).offset(offset).limit(limit))).all()
 
 @router.get('/{category_id}', response_model=CategoryResponse)
 async def category(category_id: UUID, session: AsyncSession = Depends(get_db_session)):

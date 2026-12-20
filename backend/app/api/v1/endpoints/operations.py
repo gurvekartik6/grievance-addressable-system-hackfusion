@@ -3,7 +3,7 @@ from datetime import datetime, timezone, timedelta
 from fastapi import APIRouter, Depends, HTTPException, Query
 from uuid import UUID
 import os
-from sqlalchemy import select, func
+from sqlalchemy import select, func, literal, union_all
 from backend.app.core.auth import principal
 from backend.app.infrastructure.database.session import get_db_session
 from backend.app.models.registry import (Grievance, GrievanceCategory, GrievanceStatusHistory, WorkflowExecution, OutboxEvent, SLARecord, PolicyVersion, AuditLog, WorkOrder, Department)
@@ -26,9 +26,26 @@ async def operations(actor=Depends(principal),db=Depends(get_db_session),departm
         GrievanceCategory.sensitive.is_(False),GrievanceCategory.identity_hiding.is_(False))
     if department_id:
         eligible=eligible.where(GrievanceCategory.responsible_department_id==department_id)
-    statuses=(await db.execute(select(Grievance.status,func.count()).where(Grievance.id.in_(eligible)).group_by(Grievance.status))).all()
-    slas=(await db.execute(select(SLARecord.status,func.count()).where(SLARecord.grievance_id.in_(eligible)).group_by(SLARecord.status))).all()
-    orders=(await db.execute(select(WorkOrder.status,func.count()).where(WorkOrder.grievance_id.in_(eligible)).group_by(WorkOrder.status))).all()
+    # Share a single protected-case snapshot across the grouped counts.
+    eligible_ids=eligible.cte('eligible_ids')
+    eligible=select(eligible_ids.c.id)
+    def grouped(label, model, field=None):
+        stmt=select(literal(label),model.status,func.count()).select_from(model)
+        if field is not None:
+            stmt=stmt.where(field.in_(eligible))
+        return stmt.group_by(model.status)
+
+    groups={key:[] for key in ('cases','sla','orders','workflow','events')}
+    totals=union_all(
+        grouped('cases',Grievance,Grievance.id),
+        grouped('sla',SLARecord,SLARecord.grievance_id),
+        grouped('orders',WorkOrder,WorkOrder.grievance_id),
+        grouped('workflow',WorkflowExecution),
+        grouped('events',OutboxEvent),
+    )
+    for kind,state,total in (await db.execute(totals)).all():
+        groups[kind].append((state,total))
+    statuses,slas,orders,workflows,events=groups.values()
     # Compute elapsed time from each recorded state to the next, not from submission date.
     h=select(GrievanceStatusHistory.grievance_id,GrievanceStatusHistory.new_status.label('stage'),
         GrievanceStatusHistory.created_at.label('started'),func.lead(GrievanceStatusHistory.created_at).over(
@@ -40,8 +57,6 @@ async def operations(actor=Depends(principal),db=Depends(get_db_session),departm
         h.c.finished.is_not(None),h.c.finished>=since,h.c.finished<=now).group_by(h.c.stage))).all()
     # Small samples are withheld rather than presented as reliable performance metrics.
     def counts(rows): return {name:int(n) if n>=5 else None for name,n in rows}
-    workflows=(await db.execute(select(WorkflowExecution.status,func.count()).group_by(WorkflowExecution.status))).all()
-    events=(await db.execute(select(OutboxEvent.status,func.count()).group_by(OutboxEvent.status))).all()
     # Agent metrics use the selected period and exclude protected cases.
     from backend.app.models.registry import AgentRun
     agent_rows=(await db.execute(select(AgentRun.status,func.count()).join(

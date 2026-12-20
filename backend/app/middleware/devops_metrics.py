@@ -1,9 +1,17 @@
 """Measure HTTP response metadata without collecting paths or payloads."""
+import logging
+from collections import deque
 from time import monotonic,time_ns
 from backend.app.core import devops_metrics,devops_tracing
 
+logger=logging.getLogger(__name__)
+
+
 class MetricsMiddleware:
-    def __init__(self,app):self.app=app
+    def __init__(self,app):
+        self.app=app
+        self.first=True
+        self.timings=deque(maxlen=1024)
     async def __call__(self,scope,receive,send):
         if scope['type']!='http':
             return await self.app(scope,receive,send)
@@ -12,6 +20,8 @@ class MetricsMiddleware:
         if path.endswith('/metrics') or '/admin/devops' in path:
             return await self.app(scope,receive,send)
         start=monotonic();stamp=time_ns();status=0
+        first=self.first
+        self.first=False
         devops_metrics.begin()
         async def observe(message):
             nonlocal status
@@ -22,6 +32,16 @@ class MetricsMiddleware:
             status=500
             raise
         finally:
+            try:
+                route=getattr(scope.get('route'),'path','unmatched')
+                duration=(monotonic()-start)*1000
+                self.timings.append((route,status,first,duration))
+                # Avoid a synchronous log write on every successful fast request.
+                logger.log(logging.INFO if first or duration>=500 or status>=400 else logging.DEBUG,
+                           'request_timing route=%s status=%d first_request=%s duration_ms=%.1f',
+                           route,status,first,duration)
+            except Exception:
+                pass
             # Monitoring failure must never override an application response or exception.
             try:devops_metrics.finish(status,monotonic()-start)
             except Exception:pass

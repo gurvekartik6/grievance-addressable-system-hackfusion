@@ -1,13 +1,14 @@
 'use client';
+import dynamic from 'next/dynamic';
 import {useEffect, useState} from 'react';
 import {tr} from '../lib/i18n';
 import {ApiError, errorMessage, request} from '../lib/api';
 import {Feedback} from './feedback';
-import HotspotMap from './hotspot-map';
+const HotspotMap=dynamic(()=>import('./hotspot-map'),{loading:()=> <div className="civic-skeleton" aria-busy="true"><span/><span/></div>});
 
 type Props = {lang:string; token:string; logout:()=>void};
 type Historical = {
-  hotspots: Parameters<typeof HotspotMap>[0]['hotspots'];
+  hotspots: React.ComponentProps<typeof HotspotMap>['hotspots'];
   departments:string[]; categories:[string,string][]; statuses:string[];
   sample:number|null; dated_resolutions:number|null; median_days:number|null;
   late:number|null; feedback:Record<string,number|null>;

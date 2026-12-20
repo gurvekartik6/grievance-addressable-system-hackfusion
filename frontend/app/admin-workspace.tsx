@@ -1,18 +1,19 @@
 'use client';
+import dynamic from 'next/dynamic';
 import {useState} from 'react';
 import {type Report} from '../lib/api';
 import {tr} from '../lib/i18n';
 
 import {WorkspaceFrame,useWorkspaceController,Panel,ResultDetails,type WorkspaceProps} from './workspace-shared';
 import DistrictOverview from './district-overview';
-import OperationsDashboard from './operations';
-import DevOpsCentre from './devops-centre';
+const OperationsDashboard=dynamic(()=>import('./operations'),{loading:()=> <div className="civic-skeleton" aria-busy="true"><span/><span/></div>});
+const DevOpsCentre=dynamic(()=>import('./devops-centre'),{loading:()=> <div className="civic-skeleton" aria-busy="true"><span/><span/></div>});
 import {AssistedHelpdesk} from './civic-access';
 import Disputes from './role-summary';
-import StaffEmail from './staff-email';
+const StaffEmail=dynamic(()=>import('./staff-email'),{loading:()=> <div className="civic-skeleton" aria-busy="true"><span/><span/></div>});
 import {KnowledgeGraph} from './civic-visuals';
 import {HistoryExplorer} from './district-insights';
-import ResourceScenario from './resource-scenario';
+const ResourceScenario=dynamic(()=>import('./resource-scenario'),{loading:()=> <div className="civic-skeleton" aria-busy="true"><span/><span/></div>});
 export default function AdminWorkspace(props:WorkspaceProps){
  const {token,lang,logout}=props;
  const controller=useWorkspaceController(props,'overview');
