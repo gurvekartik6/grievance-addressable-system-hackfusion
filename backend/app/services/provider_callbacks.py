@@ -102,6 +102,13 @@ async def observe(db,channel,receipt,state):
             OutboxEvent.aggregate_type=='notification',OutboxEvent.event_type==EVENT).exists()).limit(1).with_for_update())
     if n and n.status in ('provider_accepted','delivered','failed'):
         record_terminal(db,n,state)
+    if channel == 'email':
+        receipt_event = await db.scalar(select(OutboxEvent).where(
+            OutboxEvent.event_type == 'citizen.email_receipt',
+            OutboxEvent.payload['provider_receipt_key'].as_string() == key,
+        ).limit(1).with_for_update())
+        if receipt_event and receipt_event.status == 'published':
+            receipt_event.payload = {**receipt_event.payload, 'delivery_status': state}
 
 def record_terminal(db,n,state):
     prior=n.status
