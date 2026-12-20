@@ -8,12 +8,20 @@ from threading import Lock, Thread
 
 _flush_lock = Lock()
 
-def flush_pending_traces():
+def flush_pending_traces(trace_id=None):
     if not langfuse_enabled() or not _flush_lock.acquire(blocking=False):
         return
     try:
         from langfuse import get_client
-        get_client().flush()
+        client=get_client()
+        logger.info('langfuse_auth_check: %s', 'passed' if client.auth_check() else 'failed')
+        client.flush()
+        if trace_id:
+            try:
+                client.api.trace.get(trace_id)
+                logger.info('langfuse_remote_trace_verified: %s',trace_id)
+            except Exception as exc:
+                logger.warning('langfuse_remote_trace_unconfirmed: %s status=%s error=%s',trace_id,getattr(exc,'status_code',None),type(exc).__name__)
         logger.info('langfuse_flush_completed; remote delivery not independently verified')
     except Exception as exc:
         logger.warning('langfuse_flush_failed: %s', type(exc).__name__)
@@ -66,7 +74,9 @@ def trace_step(step, trace_id=None, *, decision=None):
                 from langfuse import get_client
                 kwargs = {'trace_context': {'trace_id':trace_id}} if trace_id else {}
                 observation=stack.enter_context(get_client().start_as_current_observation(name=step,as_type='span',**kwargs))
-                traced = True
+                traced = bool(getattr(observation,'trace_id',None))
+                if trace_id and getattr(observation,'trace_id',None)!=trace_id:
+                    logger.warning('langfuse_trace_id_mismatch: expected=%s actual=%s',trace_id,getattr(observation,'trace_id',None))
             except Exception:
                 try:
                     stack.close()
@@ -92,7 +102,7 @@ def trace_step(step, trace_id=None, *, decision=None):
         except Exception:
             logger.warning(json.dumps({'event':'agent_trace_finalize_failed','stage':step}))
         if traced and step=='intake_advisory':
-            Thread(target=flush_pending_traces, daemon=True).start()
+            Thread(target=flush_pending_traces, args=(getattr(observation,'trace_id',None),), daemon=True).start()
         logger.info(json.dumps({'event':'agent_stage_finished','stage':step,'outcome':outcome,
                                 'duration_ms':round((monotonic()-started_at)*1000),
                                 'trace_started':traced}))
