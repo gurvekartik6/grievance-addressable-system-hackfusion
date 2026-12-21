@@ -15,6 +15,8 @@ type Historical = {
 };
 type Recent = {
   start:string; end:string; confirmed:number|null; disputed:number|null; reopened:number|null;
+  eligible_reports?:number|null; matched_reports?:number|null;
+  category_trends?:{category:string;count:number;recent_count:number|null;weekly_average:number|null}[];
   warnings:{area:string; category:string; count:number; weekly_average:number|null}[];
 };
 
@@ -60,7 +62,16 @@ export function EarlyWarning(props:Props) {
     <Feedback busy={!data&&!error} message={error} error lang={lang}/>
     {data&&<>
       <p>{tr(lang,'Last 7 days compared with the previous 4 weeks. Only matched areas are counted.')}</p>
-      {data.warnings.length===0?<p className="decision-note">{tr(lang,'No qualifying spikes.')}</p>:
+      {data.eligible_reports!==undefined&&<Metrics lang={lang} items={{'Eligible operational reports':data.eligible_reports,'Geographically matched reports':data.matched_reports??null}}/>}
+      <h3>{tr(lang,'Recurring complaint categories')}</h3>
+      <p>{tr(lang,'35-day operational trends, including reports without matched locations. These are not confirmed incidents.')}</p>
+      {data.category_trends===undefined?<p>{tr(lang,'Trend data unavailable.')}</p>:data.category_trends.length===0?<p>{tr(lang,'No category meets the minimum reporting threshold.')}</p>:data.category_trends.map(item=><article className="decision-note" key={item.category}>
+        <strong>{tr(lang,item.category)}</strong>
+        <p>{tr(lang,'Reports')} · {item.count} · {tr(lang,'Last 7 days')} · {item.recent_count??'—'}</p>
+        <progress value={item.count} max={Math.max(1,...(data.category_trends||[]).map(row=>row.count))} aria-label={tr(lang,item.category)}/>
+      </article>)}
+      <h3>{tr(lang,'High-confidence incident warnings')}</h3>
+      {data.warnings.length===0?<p className="decision-note">{tr(lang,'No qualifying spikes. Review recurring categories and geographic coverage above.')}</p>:
         data.warnings.map(w=><article key={w.area+'-'+w.category} className="decision-note">
           <strong>{w.area} · {w.category}</strong>
           <p>{tr(lang,'Reports')} · {w.count} / {tr(lang,'Weekly average')} · {w.weekly_average??'—'}</p>
