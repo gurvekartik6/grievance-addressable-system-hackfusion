@@ -110,14 +110,24 @@ async def citizen_progress(gid:UUID,response:Response,actor=Depends(principal),d
     saved=await db.scalar(current_intake_query(g).order_by(WorkflowExecution.created_at.desc(),WorkflowExecution.id.desc()).limit(1))
     steps=[] if not saved or protected else (await db.scalars(select(WorkflowStep).where(WorkflowStep.workflow_execution_id==saved.id).order_by(WorkflowStep.started_at,WorkflowStep.id).limit(50))).all()
     return {'reference':g.public_reference,'status':g.status,'version':g.version,'protected':protected,'sla':risk(g.due_at,datetime.now(timezone.utc)),'decision_receipt':decision_receipt(saved,protected),'workflow_execution':None if protected else workflow_metadata(saved,steps)}
+@router.get('/staff/grievances/{reference}/decision-passport')
 @router.get('/admin/grievances/{reference}/decision-passport')
 async def admin_decision_passport(reference:str,response:Response,actor=Depends(principal),db=Depends(get_db_session)):
-    if not actor.user_id or not actor.allows('intelligence:admin'):
+    if not actor.user_id:
         raise HTTPException(404,'Case unavailable')
     row=(await db.execute(select(Grievance,GrievanceCategory).join(GrievanceCategory,GrievanceCategory.id==Grievance.category_id).where(Grievance.public_reference==reference))).first()
     if not row:
         raise HTTPException(404,'Case unavailable')
     g,c=row
+    district=actor.allows('intelligence:admin')
+    if not district:
+        from backend.app.services.field_access import require_assigned
+        dept=c.responsible_department_id
+        if not dept or not actor.allows('review:decide',dept):
+            raise HTTPException(404,'Case unavailable')
+        if not await db.scalar(select(GrievanceDepartment.id).where(GrievanceDepartment.grievance_id==g.id,GrievanceDepartment.department_id==dept,GrievanceDepartment.involvement_type=='primary')):
+            raise HTTPException(404,'Case unavailable')
+        await require_assigned(db,actor,g.id)
     if g.is_sensitive or g.identity_hidden or c.sensitive or c.identity_hiding or protected_description(g.description):
         raise HTTPException(404,'Case unavailable')
     from backend.app.agents.orchestration import current_intake_query
@@ -151,14 +161,14 @@ async def admin_decision_passport(reference:str,response:Response,actor=Depends(
     return {'reference':g.public_reference,'status':g.status,'version':g.version,'category':c.name,
         'sla':risk(g.due_at,datetime.now(timezone.utc)),
         'decision_receipt':decision_receipt(saved,False),'workflow_execution':workflow_metadata(saved,steps),
-        'classification':{'confidence_heuristic':signal.get('confidence_heuristic'),'alternatives':None,'basis':'recorded local rule-based assessment' if signal else None},
+        'classification':{'confidence_heuristic':signal.get('confidence_heuristic'),'alternatives':(checkpoint.get('decision_explanation') or {}).get('assessment_candidates'),'basis':'recorded local rule-based assessment' if signal else None},
         'routing':{'current_category_master_department':department.name if department else None,'basis':'current category master, not a historical routing explanation'},
         'policy':{key:signal.get(key) for key in ('urgent','automatic_routing_candidate','auto_close_allowed','human_review_required')},
         'priority_assessment':{'current_priority':g.priority,'current_due_at':g.due_at,'recorded_sla':checkpoint.get('sla'),'master_default_priority':record.get('default_priority')},
-        'historical_evidence':evidence,'retrieval_mode':checkpoint.get('retrieval_mode'),
+        'assessment_explanation':{key:value for key,value in (checkpoint.get('decision_explanation') or {}).items() if key in ('selected_category','routing_basis','classification_basis','candidate_basis','assessment_candidates','policy_outcome','missing_fields','recommendation','priority_at_assessment','due_at_assessment')},'historical_evidence':evidence,'retrieval_mode':checkpoint.get('retrieval_mode'),
         'recorded_actions':[{'action':a.action_name,'summary':a.sanitized_summary,'outcome':a.outcome,'policy_outcome':a.policy_outcome,'confidence':a.confidence} for a in audits],
         'human_reviews':[{'type':review.review_type,'status':review.status,'reviewed_at':review.reviewed_at} for review in reviews],
-        'agent_runs':[{'agent':run.agent_name,'provider':run.model_provider,'model':run.model_name,'confidence':run.confidence,'trace_reference':run.trace_id,'status':run.status} for run in runs],
+        'agent_runs':[{'agent':run.agent_name,'provider':run.model_provider,'model':run.model_name,'confidence':run.confidence,'trace_reference':run.trace_id if district else None,'status':run.status} for run in runs],
         'limitations':['Historical evidence does not verify current conditions.','Confidence is heuristic, not calibrated.','Unrecorded alternatives and decision reasons are unavailable.']}
 
 @router.get('/officer/grievances/{gid}/action-plan')
