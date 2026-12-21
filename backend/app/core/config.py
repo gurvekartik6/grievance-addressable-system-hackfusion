@@ -60,6 +60,9 @@ class Settings(BaseSettings):
     groq_stt_model: Literal["whisper-large-v3","whisper-large-v3-turbo"] = "whisper-large-v3"
     stt_provider: str = "groq"
     tts_provider: str = "espeak"
+    sarvam_api_key: str = Field(default="", repr=False)
+    sarvam_tts_model: str = "bulbul:v3"
+    sarvam_tts_speaker: str = "shubh"
     twilio_verify_service_sid: str = ""
     twilio_whatsapp_from: str = ""
     twilio_content_templates: dict[str,str] = {}
