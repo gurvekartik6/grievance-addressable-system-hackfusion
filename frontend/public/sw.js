@@ -1,10 +1,10 @@
 /* Public-only cache. Never cache Next.js pages, API responses, tokens or complaint content. */
 'use strict';
 const PREFIX='jansahayak-public-pwa-';
-const CACHE=PREFIX+'v2';
+const CACHE=PREFIX+'v3';
 const GUIDE='/pwa/guide.html';
-const ASSETS=new Map([[GUIDE,'text/html'],['/pwa/offline.css','text/css'],['/pwa/offline.js','javascript'],['/pwa/icon-192.png','image/png'],['/pwa/icon-512.png','image/png'],['/manifest.webmanifest','json']]);
-const PUBLIC_NAV=new Set(['/','/about','/features','/faq','/how-it-works','/contact','/privacy','/track']);
+const ASSETS=new Map([[GUIDE,'text/html'],['/pwa/offline.css','text/css'],['/pwa/vault.js','javascript'],['/pwa/offline.js','javascript'],['/pwa/icon-192.png','image/png'],['/pwa/icon-512.png','image/png'],['/manifest.webmanifest','json']]);
+const PUBLIC_NAV=new Set(['/','/about','/features','/faq','/how-it-works','/contact','/privacy','/track','/citizen']);
 self.addEventListener('install',event=>event.waitUntil((async()=>{
  const cache=await caches.open(CACHE);
  try{
@@ -26,9 +26,9 @@ self.addEventListener('fetch',event=>{
  if(ASSETS.has(url.pathname)&&(!url.search||(url.pathname===GUIDE&&/^\?lang=(en|hi|mr|gu|te)$/.test(url.search)))){
   event.respondWith((async()=>{const cache=await caches.open(CACHE);return await cache.match(url.pathname)||fetch(req)})());return;
  }
- // Only allowlisted, query-free, public top-level navigations get an offline fallback.
- // OAuth callbacks, authenticated pages, server components and all API traffic are network-only.
- if(req.mode==='navigate'&&!url.search&&PUBLIC_NAV.has(url.pathname)){
+ // Only allowlisted, public or citizen top-level navigations get an offline fallback.
+ // OAuth callbacks, private responses, server components and all API traffic are network-only.
+ if(req.mode==='navigate'&&PUBLIC_NAV.has(url.pathname)&&(!url.search||(url.pathname==='/citizen'&&url.search==='?view=register'))){
   event.respondWith(fetch(req).catch(async()=>await (await caches.open(CACHE)).match(GUIDE)||Response.error()));
  }
 });

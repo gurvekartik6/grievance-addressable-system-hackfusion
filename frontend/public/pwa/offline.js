@@ -12,42 +12,100 @@ const help={
  gu:'અહીં ડ્રાફ્ટ સાચવો. ઓનલાઈન થયા પછી નોંધણીમાં ખોલો.',
  te:'చిత్తుప్రతిని ఇక్కడ సేవ్ చేయండి. ఆన్‌లైన్‌లో నమోదులో తెరవండి.'
 };
+const labels={
+ en:['Locality','Landmark (optional)','Description','Photo (8 MB max)','Private passphrase (12+ characters)','Unlock saved draft','Save encrypted draft','Read saved status','Erase local copies','Remove photo','Draft & tracking'],
+ hi:['इलाका','पास की पहचान','विवरण','फोटो (8 MB)','गुप्त वाक्य (12+ अक्षर)','मसौदा खोलें','मसौदा सुरक्षित रखें','स्थिति देखें','स्थानीय प्रतियाँ मिटाएँ','फोटो हटाएँ','मसौदा और स्थिति'],
+ mr:['परिसर','जवळची खूण','वर्णन','फोटो (8 MB)','गुप्त वाक्य (12+ अक्षरे)','मसुदा उघडा','मसुदा सुरक्षित ठेवा','स्थिती पहा','स्थानिक प्रती हटवा','फोटो काढा','मसुदा व स्थिती'],
+ gu:['વિસ્તાર','નજીકની નિશાની','વર્ણન','ફોટો (8 MB)','ગુપ્ત વાક્ય (12+ અક્ષર)','ડ્રાફ્ટ ખોલો','ડ્રાફ્ટ સાચવો','સ્થિતિ જુઓ','સ્થાનિક નકલો કાઢો','ફોટો કાઢો','ડ્રાફ્ટ અને સ્થિતિ'],
+ te:['ప్రాంతం','దగ్గరి గుర్తు','వివరణ','ఫోటో (8 MB)','రహస్య పదబంధం (12+ అక్షరాలు)','ముసాయిదా తెరవండి','ముసాయిదా భద్రపరచండి','స్థితి చూడండి','స్థానిక కాపీలు తొలగించండి','ఫోటో తొలగించండి','ముసాయిదా మరియు స్థితి']
+};
 function tools(){
+ const words=labels[select.value];
+ document.querySelectorAll('#draft label').forEach((label,i)=>label.firstChild.textContent=words[i]);
+ ['recover','save','open','erase','remove'].forEach((id,i)=>get(id).textContent=words[i+5]);
+ document.querySelector('a[href="#draft"]').textContent=words[10];
+ get('a1').textContent=help[select.value];
  get('tools').textContent=help[select.value];
  get('footer').textContent=help[select.value];
- const phone=localStorage.getItem('js-helpline');
+ let phone='';try{phone=localStorage.getItem('js-helpline')}catch{}
  if(/^\+[1-9]\d{7,14}$/.test(phone)){get('call').href='tel:'+phone;get('call').hidden=false}
 }
 tools();select.addEventListener('change',tools);
-async function transfer(name){
- const pass=get('pass').value, result=get('result');
- result.textContent='';
- if(pass.length<12){result.textContent='Use at least 12 characters.';return}
+import {vault,record,seal} from '/pwa/vault.js';
+let recovered=null;
+function connection(){
+ get('network').textContent=navigator.onLine?'Online · Review and confirm in Register. Nothing is sent automatically.':'Offline · Save your draft before closing.';
+ get('resume').hidden=!navigator.onLine;
+}
+connection();
+for(const event of ['online','offline'])window.addEventListener(event,connection);
+get('resume').onclick=()=>sessionStorage.setItem('jansahayak.citizen-view','register');
+function preview(photo){
+ get('preview').hidden=get('remove').hidden=!photo;
+ if(photo)get('preview').src=photo;
+ else get('preview').removeAttribute('src');
+}
+function reset(){
+ recovered=null;
+ for(const id of ['pass','issue','landmark','place','picture'])get(id).value='';
+ preview('');
+}
+get('remove').onclick=()=>{get('picture').value='';if(recovered)recovered.photo='';preview('')};
+async function compress(file){
+ if(file.size>8000000||!/^image\/(jpeg|png|webp)$/.test(file.type))throw Error();
+ const img=await createImageBitmap(file);
  try{
-  const enc=new TextEncoder(), data=name==='status'?JSON.parse(localStorage.getItem('js-status')):null;
-  const salt=data?new Uint8Array(data.s):crypto.getRandomValues(new Uint8Array(16));
-  const iv=data?new Uint8Array(data.i):crypto.getRandomValues(new Uint8Array(12));
-  const secret=await crypto.subtle.importKey('raw',enc.encode(pass),'PBKDF2',false,['deriveKey']);
-  const key=await crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:600000,hash:'SHA-256'},secret,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
-  const algorithm={name:'AES-GCM',iv,additionalData:enc.encode(name)};
-  if(name==='status'){
-   const raw=await crypto.subtle.decrypt(algorithm,key,new Uint8Array(data.c));
-   const snapshot=JSON.parse(new TextDecoder().decode(raw));
-   result.textContent=[new Date(snapshot.time).toLocaleString(),...snapshot.items.map(pair=>pair.join(' · '))].join('\n');
+  const canvas=document.createElement('canvas');
+  const scale=Math.min(1,1024/Math.max(img.width,img.height));
+  canvas.width=Math.max(1,Math.round(img.width*scale));
+  canvas.height=Math.max(1,Math.round(img.height*scale));
+  canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height);
+  for(const quality of [.83,.65,.45]){
+   const photo=canvas.toDataURL('image/jpeg',quality);
+   if(photo.length<580000)return photo;
+  }
+  throw Error();
+ }finally{img.close()}
+}
+const result=get('result');
+async function transfer(action){
+ const pass=get('pass').value;
+ if(pass.length<12){result.textContent='Use at least 12 characters.';return}
+ if(get('draft').inert)return;
+ get('draft').inert=true;
+ try{
+  if(action==='status'){
+   const snapshot=await seal('status',pass);
+   result.textContent=['Saved status · '+(snapshot.synced?'Last sync':'Snapshot saved')+': '+new Date(snapshot.time).toLocaleString(select.value),...snapshot.items.map(pair=>pair.join(' · '))].join('\n');
+  }else if(action==='recover'){
+   const d=await seal('draft',pass);
+   if((get('issue').value||get('place').value||get('picture').files.length)&&!confirm('Replace unsaved changes?'))return;
+   reset();recovered=d;
+   get('issue').value=d.text;get('place').value=d.place;get('landmark').value=d.landmark||'';
+   preview(d.photo);
+   result.textContent='Unlocked on this device. Save any edits before leaving.';
   }else{
-   const text=get('issue').value.trim(),place=get('place').value.trim(),file=get('picture').files[0];
-   if(!text||!place){result.textContent='Enter a description and location.';return}
-   if(file&&(file.size>450000||!/^image\/(png|webp|jpeg)$/.test(file.type))){result.textContent='Choose a JPEG, PNG or WebP under 450 KB.';return}
-   if(localStorage.getItem('js-draft')&&!confirm('Replace the existing device draft?'))return;
-   const photo=file?await new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=reject;r.readAsDataURL(file)}):'';
-   const encrypted=await crypto.subtle.encrypt(algorithm,key,enc.encode(JSON.stringify({text,place,photo})));
-   localStorage.setItem('js-draft',JSON.stringify({s:Array.from(salt),i:Array.from(iv),c:Array.from(new Uint8Array(encrypted))}));
-   for(const id of ['issue','place','picture'])get(id).value='';
+   const text=get('issue').value.trim(),place=get('place').value.trim(),landmark=get('landmark').value.trim();
+   if(!text||!place){result.textContent='Enter a description and locality.';return}
+   if(await record('draft')&&!confirm('Replace the saved device draft?'))return;
+   const file=get('picture').files[0];
+   let photo=recovered?.photo||'';
+   if(file)try{photo=await compress(file)}catch{result.textContent='Choose a readable JPEG, PNG or WebP up to 8 MB.';return}
+   await seal('draft',pass,{text,place,landmark,photo,id:recovered?.id||crypto.randomUUID()});
+   reset();
    result.textContent='Saved on this device. Keep your passphrase. No complaint submitted.';
   }
   get('pass').value='';
- }catch{result.textContent='Check the passphrase, saved snapshot and available storage.'}
+ }catch{result.textContent='Check your passphrase, saved copy and available storage.'}
+ finally{get('draft').inert=false}
 }
-get('save').onclick=()=>transfer('draft');
-get('open').onclick=()=>transfer('status');
-get('erase').onclick=()=>{if(confirm('Remove the saved draft and status snapshot?')){localStorage.removeItem('js-draft');localStorage.removeItem('js-status');get('result').textContent='Removed.'}};
+for(const id of ['save','recover','open'])get(id).onclick=()=>transfer(id==='open'?'status':id);
+get('erase').onclick=async()=>{
+ if(!confirm('Remove the saved draft and status snapshot?'))return;
+ try{
+  await vault('','clear');
+  for(const name of ['draft','status'])localStorage.removeItem('js-'+name);
+  reset();result.textContent='Removed.';
+ }catch{result.textContent='Could not erase all saved copies.'}
+};
+window.addEventListener('pagehide',()=>{reset();result.textContent=''});
