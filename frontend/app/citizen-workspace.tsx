@@ -18,7 +18,7 @@ import {CitizenAssistant,CitizenProgress} from './agent-experience';
 import {CaseFacts,CaseHistory} from './case-presentation';
 export default function CitizenWorkspace(props:WorkspaceProps){
  const {token,lang,w,logout}=props;
- const {online}=usePwa();
+ const {online,lowData}=usePwa();
  useEffect(()=>{const phone=process.env.NEXT_PUBLIC_EXOTEL_NUMBER;try{if(phone&&/^\+[1-9]\d{7,14}$/.test(phone))localStorage.setItem("js-helpline",phone);else localStorage.removeItem("js-helpline")}catch{}},[]);
  const controller=useWorkspaceController(props,'chat');
  const [telephone,Telephone]=useState(false);
@@ -54,7 +54,7 @@ export default function CitizenWorkspace(props:WorkspaceProps){
  const selected=cases.find(c=>c.grievance_id===lifeId);
  const trackingVisible=show('tracking');
  useEffect(()=>{
-  if(!trackingVisible||!online)return;
+  if(!trackingVisible||!online||lowData)return;
   let active=true;
   const refresh=async()=>{
    if(!active||refreshLock.current||busy||document.hidden)return;
@@ -66,8 +66,10 @@ export default function CitizenWorkspace(props:WorkspaceProps){
    finally{refreshLock.current=false}
   };
   const timer=setInterval(()=>void refresh(),30000);
-  return()=>{active=false;clearInterval(timer)};
- },[trackingVisible,online,token,caseOffset,busy]);
+  const visible=()=>{if(!document.hidden)void refresh()};
+  document.addEventListener('visibilitychange',visible);
+  return()=>{active=false;clearInterval(timer);document.removeEventListener('visibilitychange',visible)};
+ },[trackingVisible,online,lowData,token,caseOffset,busy]);
  const lifeBase=(id:string)=>'/citizen/grievances/'+encodeURIComponent(id);
  const clearSelection=()=>{ProgressId('');Timeline([]);TimelineId('');Life(null);LifeId('');LifeText('')};
  const loadLife=async(id:string)=>{if(id!==lifeId){Life(null);LifeText('')}LifeId(id);Life(await api<Lifecycle>(lifeBase(id)+'/lifecycle'))};
@@ -90,6 +92,7 @@ export default function CitizenWorkspace(props:WorkspaceProps){
  }
  useEffect(()=>{if(!online||controller.initialLoaded)return;void run(async()=>{const results=await Promise.allSettled([loadCategories().then(C),api<Case[]>('/citizen/grievances').then(CS),api<{profile:{full_name:string}|null}>('/me').then(me=>N(old=>old||me.profile?.full_name||''))]);const failed=results.find(result=>result.status==='rejected');if(failed?.status==='rejected')throw failed.reason;InitialLoaded(true)},true)},[token,online]);
  useEffect(()=>{let intent=new URLSearchParams(window.location.search).get('view');try{intent=intent||sessionStorage.getItem('jansahayak.citizen-view');sessionStorage.removeItem('jansahayak.citizen-view')}catch{}if(intent==='tracking'||intent==='register'||intent==='chat')View(intent)},[]);
+ useEffect(()=>{if(!show('register'))Telephone(false)},[controller.view]);
  const field=(k:keyof Fields,v:string)=>{F(s=>({...s,[k]:v}));CF(false)};
  return <WorkspaceFrame controller={controller} props={props} route={0} menus={['chat','tracking','register','community','siteEvidence','assistance','profile','notifications','guide','overview']}>
  {(show('chat')||show('register'))&&<Panel title={w[4]}><div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,12rem),1fr))',gap:'0.75rem'}}><button type="button" aria-pressed={show('chat')&&!telephone} onClick={()=>{Telephone(false);View('chat')}}>{intakeLabels[0]}</button><button type="button" aria-pressed={show('register')&&!telephone} onClick={()=>{Telephone(false);View('register')}}>{intakeLabels[1]}</button><button type="button" aria-pressed={telephone} onClick={()=>{Telephone(true);View('register')}}>{intakeLabels[2]}</button></div><button type="button" onClick={()=>{Telephone(false);View('tracking');void run(async()=>{CS(await api<Case[]>('/citizen/grievances'));CaseOffset(0)},true)}}>{tr(lang,'Track your complaint')}</button></Panel>}
