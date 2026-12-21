@@ -29,7 +29,10 @@ function downloadDecisionReceipt(data:Progress,lang:string){
  if(data.protected||!data.decision_receipt)return;
  const r=data.decision_receipt,t=(key:string)=>tr(lang,key);
  const lines=['JanSahayak AI',t('Decision receipt'),t('Tracking reference')+': '+data.reference,t('Outcome')+': '+t(r.outcome.replaceAll('_',' ')),t('Policy version')+': '+(r.policy_version??'—'),t('Status')+': '+t(r.status),t('Completed at')+': '+(r.completed_at?new Date(r.completed_at).toLocaleString(lang):'—'),...(r.execution_authorized?[t('Simulated fulfillment only; no real civic work performed.')]:[t('Advisory only — not a final decision'),t('Human authorization required before execution'),t('Historical evidence only; current conditions are not verified.')])];
- lines.push('',t('Recorded agent stages'),t('SLA risk')+': '+t(data.sla.replaceAll('_',' ')),t('Status')+': '+t(data.status.replaceAll('_',' ')));\n for(const step of data.workflow_execution?.steps||[]){lines.push([t(step.key),t(step.status),t('Attempts')+': '+step.attempts,t('Started at')+': '+(step.started_at||'—'),t('Completed at')+': '+(step.completed_at||'—')].join(' | '))}\n if(!data.workflow_execution?.steps.length)lines.push(t('No recorded execution yet.'));\n const url=URL.createObjectURL(new Blob(['\uFEFF'+lines.join('\n')],{type:'text/plain;charset=utf-8'}));
+ lines.push('',t('Recorded agent stages'),t('SLA risk')+': '+t(data.sla.replaceAll('_',' ')),t('Status')+': '+t(data.status.replaceAll('_',' ')));
+ for(const step of data.workflow_execution?.steps||[]){lines.push([t(step.key),t(step.status),t('Attempts')+': '+step.attempts,t('Started at')+': '+(step.started_at||'—'),t('Completed at')+': '+(step.completed_at||'—')].join(' | '))}
+ if(!data.workflow_execution?.steps.length)lines.push(t('No recorded execution yet.'));
+ const url=URL.createObjectURL(new Blob(['\uFEFF'+lines.join('\n')],{type:'text/plain;charset=utf-8'}));
  const a=document.createElement('a');a.href=url;a.download='decision-passport-'+data.reference.replace(/[^a-zA-Z0-9_-]/g,'')+'.txt';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 export function CitizenProgress({token,id,lang,logout}:{token:string;id:string;lang:string;logout:()=>void}){
