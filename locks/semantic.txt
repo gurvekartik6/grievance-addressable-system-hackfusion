@@ -63,6 +63,8 @@ deprecated==3.0.1
     # via svix
 distro==1.9.0
     # via langsmith
+espeakng-loader==0.2.4
+    # via jansahayak-ai
 fastapi==0.168.1
     # via jansahayak-ai (pyproject.toml)
 filelock==4.6.1

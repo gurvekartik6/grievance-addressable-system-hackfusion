@@ -2,11 +2,10 @@
 import asyncio
 import base64
 import hmac
-import io
+import httpx
 import re
 import secrets
 import struct
-import wave
 import unicodedata
 from backend.app.agents.tracing import trace_step
 from datetime import datetime, timedelta, timezone
@@ -22,7 +21,7 @@ from backend.app.schemas.citizen import DraftCreate, DraftFields, Confirm
 from backend.app.services.citizen_service import CitizenService
 from backend.app.services.contact_identity import bound, identity, record, SCOPE
 from backend.app.services.channel_consent import lock, fingerprint
-from backend.app.services.live_communication import NoRedirect
+from backend.app.services import call_speech
 from backend.app.agents.assistance import protected_description
 
 QUESTIONS = {
@@ -50,7 +49,7 @@ RECOVER={
 
 
 def ready():
-    return bool(cfg.exotel_account_sid and cfg.google_speech_api_key and len(cfg.exotel_stream_secret)>=32
+    return bool(cfg.exotel_account_sid and cfg.groq_api_key and cfg.stt_provider=="groq" and cfg.tts_provider=="espeak" and len(cfg.exotel_stream_secret)>=32
                 and len(cfg.communication_binding_secret)>=32 and not cfg.isolated_demo_mode)
 
 
@@ -86,29 +85,6 @@ async def authorize(db, actor, language=None):
         return {'code':code}
 
 
-def speech(text, lang, audio=None):
-    import json
-    from urllib.request import Request, build_opener
-    if audio is None:
-        url='https://texttospeech.googleapis.com/v1/text:synthesize'
-        payload={'input':{'text':text},'voice':{'languageCode':lang+'-IN'},
-                 'audioConfig':{'audioEncoding':'LINEAR16','sampleRateHertz':8000}}
-    else:
-        url='https://speech.googleapis.com/v1/speech:recognize'
-        payload={'config':{'encoding':'LINEAR16','sampleRateHertz':8000,'languageCode':lang+'-IN'},
-                 'audio':{'content':base64.b64encode(audio).decode()}}
-    req=Request(url,data=json.dumps(payload).encode(),headers={'X-Goog-Api-Key':cfg.google_speech_api_key,
-                                                              'Content-Type':'application/json'})
-    with build_opener(NoRedirect()).open(req,timeout=12) as response:
-        result=json.loads(response.read(2000000))
-    if audio is not None:
-        return ' '.join(v['alternatives'][0]['transcript'] for v in result.get('results',[])).strip()[:600]
-    with wave.open(io.BytesIO(base64.b64decode(result['audioContent']))) as wav:
-        if (wav.getframerate(),wav.getnchannels(),wav.getsampwidth())!=(8000,1,2):
-            raise ValueError('Unsupported audio format')
-        return wav.readframes(wav.getnframes())
-
-
 async def receive(ws, frames):
     while True:
         msg=await ws.receive_json()
@@ -127,7 +103,7 @@ async def receive(ws, frames):
             frames.put_nowait(frame)
 
 
-async def conversation(ws, start, frames):
+async def conversation(ws, start, frames, client):
     phone=start['from']
     if re.fullmatch(r'0?[6-9][0-9]{9}',phone):
         phone='+91'+phone[-10:]
@@ -152,7 +128,8 @@ async def conversation(ws, start, frames):
     q=QUESTIONS[lang]
 
     async def say(text):
-        pcm=await asyncio.to_thread(speech,text,lang)
+        with trace_step('call_tts'):
+            pcm=await call_speech.speak(text,lang,fixed=text in q or text==RECOVER[lang])
         for offset in range(0,len(pcm),1600):
             await ws.send_json({'event':'media','stream_sid':start['stream_sid'],
                                 'media':{'payload':base64.b64encode(pcm[offset:offset+1600].ljust(1600,b'\0')).decode()}})
@@ -180,15 +157,24 @@ async def conversation(ws, start, frames):
                 break
         if not buf:
             return ''
-        return await asyncio.to_thread(speech,'',lang,bytes(buf))
+        # Never accept a cut-off response (especially a partial confirmation).
+        if quiet < 60:
+            return ''
+        try:
+            with trace_step('call_stt'):
+                return await call_speech.recognize(client,bytes(buf),lang,cfg.groq_api_key,cfg.groq_stt_model)
+        except call_speech.SpeechUnavailable:
+            if draft is not None:
+                await say(RECOVER[lang])
+            raise
 
+    draft=None
     spoken=await ask(q[0])
     pin=''.join(str(unicodedata.decimal(c)) if c.isdecimal() else c
                 for c in spoken if not c.isspace() and c not in '-.,।')
     if datetime.now(timezone.utc)>=deadline or not re.fullmatch('[0-9]{6}',pin) or not hmac.compare_digest(expected,fingerprint('call',phone+':'+pin)):
         return
     answers=[]
-    draft=None
     from backend.app.api.v1.endpoints.assistance import Intake, intake_advisory
     from backend.app.schemas.citizen import DraftUpdate
     for i in range(1,6):
@@ -200,31 +186,35 @@ async def conversation(ws, start, frames):
         answers.append(answer)
         # Keep the routing input free of question keywords such as danger.
         description='\n'.join([answers[0]]+[f'{q[j+1]} {a}' for j,a in enumerate(answers) if j])
-        if len(description.encode('utf-8'))>4300:
-            await say(RECOVER[lang])
-            return
-        if any(protected_description(a) for a in answers):
+        if protected_description(answer):
             return
         place=answers[1] if i>=2 else None
         async with AsyncSessionFactory() as db, db.begin():
             service=CitizenService(db,uid)
-            category=None
-            if i==5:
-                with trace_step('intake_advisory'):
-                    result=await intake_advisory(Intake(description=answers[0],locality_reference=place),db,uid)
-                category=next(iter(result.get('candidates') or []),None)
-            fields=DraftFields(description=description,locality_reference=place,
-                               category_candidate=category['id'] if category and not category['protected'] else None)
+            fields=DraftFields(description=description,locality_reference=place)
             if draft is None:
                 draft=await service.create_draft(DraftCreate(language=lang,input_mode='voice',draft_fields=fields),
                                                  transaction=False,key='call:'+start['call_sid'])
             else:
                 draft=await service.update_draft(UUID(draft['draft_id']),DraftUpdate(
                     expected_draft_version=draft['version'],draft_fields=fields),transaction=False)
-    if not fields.category_candidate or protected_description(description):
+    # All five answers have committed before advisory or readback can fail.
+    async with AsyncSessionFactory() as db, db.begin():
+        with trace_step('intake_advisory'):
+            result=await intake_advisory(Intake(description=answers[0],locality_reference=place),db,uid)
+        category=next(iter(result.get('candidates') or []),None)
+        if category and not category['protected'] and not protected_description(description):
+            fields=DraftFields(description=description,locality_reference=place,category_candidate=category['id'])
+            draft=await CitizenService(db,uid).update_draft(UUID(draft['draft_id']),DraftUpdate(
+                expected_draft_version=draft['version'],draft_fields=fields),transaction=False)
+    if not fields.category_candidate:
         await say(RECOVER[lang])
         return
-    confirmation=await ask(description+'. '+category['name']+'. '+category['department']+'. '+q[6])
+    # Read back in bounded segments, including any longer Indic-language replies.
+    for line in description.splitlines():
+        if line.strip():
+            await say(line)
+    confirmation=await ask(category['name']+'. '+category['department']+'. '+q[6])
     if confirmation.casefold().strip(' .।!')!=q[7]:
         await say(RECOVER[lang])
         return
@@ -234,7 +224,7 @@ async def conversation(ws, start, frames):
             return
         receipt=await CitizenService(db,uid).confirm(UUID(draft['draft_id']),Confirm(
             expected_draft_version=draft['version'],citizen_confirmed=True,confirmed_fields=fields),
-            'call:'+start['call_sid'],transaction=False,external=True)
+            'call:'+start['call_sid'],transaction=False,external=True,call_answers=answers)
     await say(q[8]+' '+' '.join(receipt['tracking_reference']))
 
 
@@ -259,15 +249,8 @@ async def stream(ws):
             frames=asyncio.Queue(maxsize=100)
             reader=asyncio.create_task(receive(ws,frames))
             try:
-                with trace_step('exotel_intake'):
-                    task=asyncio.create_task(conversation(ws,start,frames))
-                    try:
-                        done,_=await asyncio.wait([reader,task],return_when=asyncio.FIRST_COMPLETED)
-                        for finished in done:
-                            finished.result()
-                    finally:
-                        task.cancel()
-                        await asyncio.gather(task,return_exceptions=True)
+                async with httpx.AsyncClient(timeout=10,follow_redirects=False,trust_env=False) as client:
+                    await run_stream(ws,start,frames,reader,client)
             finally:
                 reader.cancel()
                 await asyncio.gather(reader,return_exceptions=True)
@@ -281,3 +264,15 @@ async def stream(ws):
             await ws.close()
         except (RuntimeError,WebSocketDisconnect):
             pass
+
+
+async def run_stream(ws,start,frames,reader,client):
+    with trace_step('exotel_intake'):
+        task=asyncio.create_task(conversation(ws,start,frames,client))
+        try:
+            done,_=await asyncio.wait([reader,task],return_when=asyncio.FIRST_COMPLETED)
+            for finished in done:
+                finished.result()
+        finally:
+            task.cancel()
+            await asyncio.gather(task,return_exceptions=True)

@@ -130,7 +130,7 @@ class CitizenService:
             row.draft_status = 'needs_clarification' if missing_fields(fields) else 'awaiting_citizen_confirmation'
             return self.draft_view(row)
 
-    async def confirm(self, draft_id, data, key, *, transaction=True, external=False):
+    async def confirm(self, draft_id, data, key, *, transaction=True, external=False, call_answers=None):
         scope = f'citizen:{self.user_id}:confirm' + (':external' if external else '')
         digest = hashlib.sha256(json.dumps({'draft':str(draft_id), 'body':data.model_dump(mode='json')}, sort_keys=True).encode()).hexdigest()
         async with (self.db.begin() if transaction else nullcontext()):
@@ -181,6 +181,9 @@ class CitizenService:
                 title=fields['description'][:240],description=fields['description'],language=row.language,
                 locality_code=normalized_locality,status='submitted',submitted_at=now,due_at=due,
                 is_sensitive=bool(category.sensitive or imported_protection or protected_description(fields['description'])),identity_hidden=bool(category.identity_hiding or imported_protection or protected_description(fields['description'])),version=1)
+            if external and call_answers is not None:
+                keys=('issue','locality_and_landmark','duration','people_affected','immediate_danger')
+                g.extra_data={'call_intake':dict(zip(keys,call_answers,strict=True))}
             self.db.add(g)
             await self.db.flush()
             self.db.add_all([

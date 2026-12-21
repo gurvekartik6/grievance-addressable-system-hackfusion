@@ -56,7 +56,10 @@ class Settings(BaseSettings):
     whatsapp_template_language: str = "en"
     exotel_account_sid: str = ""
     exotel_stream_secret: str = Field(default="",repr=False)
-    google_speech_api_key: str = Field(default="",repr=False)
+    groq_api_key: str = Field(default="",repr=False)
+    groq_stt_model: Literal["whisper-large-v3","whisper-large-v3-turbo"] = "whisper-large-v3"
+    stt_provider: str = "groq"
+    tts_provider: str = "espeak"
     twilio_verify_service_sid: str = ""
     twilio_whatsapp_from: str = ""
     twilio_content_templates: dict[str,str] = {}
