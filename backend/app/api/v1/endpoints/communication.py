@@ -161,3 +161,21 @@ async def call_code(response: Response, language: str|None=Query(None,pattern="^
     from backend.app.services.calling_agent import authorize
     response.headers['Cache-Control']='no-store'
     return await authorize(db,actor,language)
+
+
+@router.post('/webhooks/n8n/operations')
+async def operations(request: Request, db=Depends(get_db_session)):
+    import hmac
+    import os
+    from backend.app.services.n8n_operations import daily
+    from backend.app.agents.tracing import trace_step
+    token = os.getenv('N8N_OPERATIONS_TOKEN', '')
+    if (not settings.live_channels or settings.isolated_demo_mode or len(token) < 32
+            or token in (settings.n8n_callback_secret, settings.n8n_webhook_token)):
+        raise HTTPException(404, 'Unavailable')
+    if not hmac.compare_digest(request.headers.get('authorization', '').encode(), ('Bearer '+token).encode()):
+        raise HTTPException(403, 'Forbidden')
+    with trace_step('n8n_operations'):
+        async with db.begin():
+            await daily(db)
+    return {'completed': True}

@@ -30,6 +30,11 @@ async def run(factory=None, once=False):
             await populate_active_batch(factory,settings.local_embedding_model_path)
         except Exception:
             logging.warning('Offline evidence indexing unavailable')
+    if not once:
+        from backend.app.agents.tracing import langfuse_configured
+        if langfuse_configured():
+            from backend.app.services.langfuse_visibility import audit_recent
+            asyncio.get_running_loop().run_in_executor(None, audit_recent)
     next_recovery=0
     next_workflow_recovery=0
     async def heartbeat(healthy):

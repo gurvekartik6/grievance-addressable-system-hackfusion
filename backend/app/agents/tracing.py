@@ -36,7 +36,7 @@ def flush_pending_traces(trace_id=None):
         _flush_lock.release()
 
 logger = logging.getLogger("jansahayak.agents")
-STAGES = frozenset({'retrieval','verification','risk','policy','classification','recommendation','intake_advisory','synthetic_demo','routine_fulfillment','provider_dispatch','whatsapp_dispatch','sms_dispatch','email_dispatch','n8n_dispatch','n8n_completion','exotel_intake','call_stt','call_tts','offline_sync','sla_escalation','incident_grouping','assignment_selection','inspection_dispatch','predictive_sla'})
+STAGES = frozenset({'retrieval','verification','risk','policy','classification','recommendation','intake_advisory','synthetic_demo','routine_fulfillment','provider_dispatch','whatsapp_dispatch','sms_dispatch','email_dispatch','n8n_dispatch','n8n_completion','n8n_operations','exotel_intake','call_stt','call_tts','offline_sync','sla_escalation','incident_grouping','assignment_selection','inspection_dispatch','predictive_sla'})
 
 def langfuse_enabled():
     return os.getenv("LANGFUSE_ENABLED", "").strip().lower() in {"1", "true", "yes", "on"}

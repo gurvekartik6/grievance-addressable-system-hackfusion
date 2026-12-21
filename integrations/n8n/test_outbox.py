@@ -33,18 +33,21 @@ class OutboxWorkflow(unittest.TestCase):
         def sample(kind):
             return dict(headers=headers,body=dict(dispatch_id=dispatch,event_id=source,event_type=kind))
         items=[sample(k) for k in ('grievance.submitted','offline.submitted','exotel.submitted',
-               'execution.sla_breached','execution.officer_designated','lifecycle.closed')]
+               'execution.sla_breached','execution.officer_designated','lifecycle.closed',
+               'execution.sla_alert','execution.officer_reassigned','execution.assignment_acknowledged',
+               'execution.assignment_unavailable','lifecycle.resolution_proposed','lifecycle.resolved',
+               'lifecycle.reopened','lifecycle.clarification_requested')]
         items+=[items[0],sample('unknown'),dict(items[0],headers={}),
                 dict(items[0],body=dict(items[0]['body'],phone='private')),
                 dict(items[0],headers={**headers,'x-jansahayak-timestamp':'1000000000'})]
         script="""const run=new Function('$input',process.argv[1]);
         console.log(JSON.stringify(JSON.parse(process.argv[2]).map(json=>run({first:()=>({json})})[0].json)))"""
         rows=json.loads(subprocess.check_output(['node','-e',script,validate,json.dumps(items)]))
-        self.assertEqual(rows[0],rows[6])
-        for row in rows[:7]:
+        self.assertEqual(rows[0],rows[14])
+        for row in rows[:15]:
             self.assertEqual(row['body'],body)
             self.assertEqual(row['signature'],signature)
-        self.assertEqual(rows[7:],[{'valid':False}]*4)
+        self.assertEqual(rows[15:],[{'valid':False}]*4)
 
 
 if __name__=='__main__':
