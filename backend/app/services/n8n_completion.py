@@ -116,9 +116,9 @@ async def recover_workflows(factory):
                 continue
             if e.attempt_count>=4:
                 n.status='failed'
-                e.last_error=n.last_error='Workflow acknowledgement missing'
+                e.last_error=n.last_error=n.last_error or 'Workflow acknowledgement missing'
                 await alert_admins(db,n.id)
                 continue
             n.status=e.status='pending'
             e.available_at=now
-            e.last_error=n.last_error=None
+            e.last_error=n.last_error

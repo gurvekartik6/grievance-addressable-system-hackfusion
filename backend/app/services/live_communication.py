@@ -174,7 +174,7 @@ def send(channel,target,event,nid,event_id,reply=None,*,language='en',citizen=Fa
             raise ValueError('Unverified SMS acknowledgement')
         return sid
     if channel=='n8n':
-        headers={'Authorization':'Bearer '+settings.n8n_webhook_token,'Idempotency-Key':str(nid)}
+        headers={'User-Agent':'JanSahayak-Workflow/1.0','Accept':'application/json','Authorization':'Bearer '+settings.n8n_webhook_token,'Idempotency-Key':str(nid)}
         if settings.n8n_outbox_mode:
             from backend.app.services.n8n_completion import completion_headers
             headers.update(completion_headers(nid,event_id))
@@ -233,6 +233,15 @@ def record_dispatch(db,n,stage,reason):
     db.add(automated_event(actor_type='AI_SYSTEM',action_name='communication.'+stage,subject_type='notification',
         subject_id=n.id,policy_outcome=reason,sanitized_summary=summaries[stage],
         outcome={'claimed':'pending','blocked':'blocked','rate_limited':'failed','provider_accepted':'success'}[stage]))
+
+async def _workflow_failure(factory,eid,nid,attempt,reason):
+    from backend.app.services.n8n_diagnostics import remember_failure
+    logger.warning('n8n stage=dispatch_error dispatch_id=%s attempt=%s reason=%s',nid,attempt,reason)
+    async with factory() as db, db.begin():
+        event=await db.get(OutboxEvent,eid,with_for_update=True)
+        notification=await db.get(Notification,nid,with_for_update=True)
+        remember_failure(event,notification,reason,attempt)
+
 
 async def process_live_one(factory):
     if not settings.live_channels:return False
@@ -303,6 +312,7 @@ async def process_live_one(factory):
             n.status='delivery_unknown';n.attempt_count+=1;event.attempt_count+=1
             record_dispatch(db,n,'claimed','pending_provider_evidence')
             event.status='dead_letter';event.last_error='Delivery outcome unknown; reconcile with provider'
+            attempt=n.attempt_count
             eid,nid,channel,kind,event_id=event.id,n.id,n.channel,n.template_key,payload['event_id']
             if channel=='n8n' and settings.n8n_outbox_mode:
                 kind=payload.get('workflow_kind',kind)
@@ -317,6 +327,10 @@ async def process_live_one(factory):
                 receipt=await asyncio.to_thread(send,channel,target,kind,nid,event_id,reply) if reply else await asyncio.to_thread(send,channel,target,kind,nid,event_id)
         if not isinstance(receipt,str) or not receipt or len(receipt)>180:raise ValueError('Invalid provider receipt')
     except HTTPError as exc:
+        if channel=='n8n':
+            from backend.app.services.n8n_diagnostics import failure_reason
+            await _workflow_failure(factory,eid,nid,attempt,failure_reason(exc))
+            return True
         if sandbox_send and 400<=exc.code<500 and exc.code not in (408,429):
             async with factory() as db, db.begin():
                 e=await db.get(OutboxEvent,eid,with_for_update=True)
@@ -345,6 +359,10 @@ async def process_live_one(factory):
                     record_dispatch(db,n,'rate_limited','provider_rate_limit')
         return True
     except Exception as exc:
+        if channel=='n8n':
+            from backend.app.services.n8n_diagnostics import failure_reason
+            await _workflow_failure(factory,eid,nid,attempt,failure_reason(exc))
+            return True
         if channel=='email':logger.warning('email_agent stage=delivery_unknown notification_id=%s error_type=%s',nid,type(exc).__name__)
         # Durable claim already records uncertain outcome. Never retry ambiguous I/O.
         return True
@@ -360,6 +378,8 @@ async def process_live_one(factory):
             if n.status in ('workflow_completed','workflow_failed'):return True
             if channel=='n8n' and settings.n8n_outbox_mode:
                 # A response without the signed completion is not a successful execution.
+                from backend.app.services.n8n_diagnostics import remember_failure
+                remember_failure(e,n,'missing_signed_callback',attempt)
                 logger.warning('n8n_missing_completion dispatch_id=%s',nid)
                 return True
             now=datetime.now(timezone.utc)
