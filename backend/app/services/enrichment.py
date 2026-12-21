@@ -181,7 +181,18 @@ async def enrich(db,event):
         run=await db.get(AgentRun,agent_id)
         run.output_summary={'outcome':result['outcome'],'execution_authorized':True,'simulated':True}
     if not protected_case and workflow.status=='completed':
+        from sqlalchemy import select
+        from backend.app.models.registry import GrievanceCategory
+        from backend.app.agents.assistance import rank_imported_categories
+        async with db.begin_nested():
+            catalog=(await db.scalars(select(GrievanceCategory).where(
+                GrievanceCategory.sensitive.is_(False),GrievanceCategory.identity_hiding.is_(False)
+            ).order_by(GrievanceCategory.id).limit(500))).all()
+            candidates={str(item.id):item for item in catalog}
+            ranked=rank_imported_categories(g.description,candidates)
         result['decision_explanation']={
+            'assessment_candidates':[candidates[key].name for key in ranked],
+            'candidate_basis':'Local lexical ranking at enrichment time; not original intake alternatives',
             'selected_category':c.name,
             'routing_basis':'Category master responsible department at assessment',
             'responsible_department_id':str(c.responsible_department_id) if c.responsible_department_id else None,
