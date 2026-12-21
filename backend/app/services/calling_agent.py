@@ -52,7 +52,7 @@ RECOVER={
 
 
 def ready():
-    return bool(cfg.exotel_account_sid and cfg.groq_api_key and cfg.stt_provider=="groq" and cfg.tts_provider=="espeak" and len(cfg.exotel_stream_secret)>=32
+    return bool(cfg.exotel_account_sid and cfg.groq_api_key and cfg.stt_provider=="groq" and cfg.tts_provider in ("espeak", "sarvam") and len(cfg.exotel_stream_secret)>=32
                 and len(cfg.communication_binding_secret)>=32 and not cfg.isolated_demo_mode)
 
 
