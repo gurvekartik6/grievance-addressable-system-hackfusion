@@ -174,7 +174,7 @@ def test_signed_identity_multi_role_grievance_lifecycle(monkeypatch):
                 await call("admin","POST",invites,ticket,201)
                 await call("admin","POST","/admin/staff-accounts/"+old["id"]+"/update",
                     {"portal":"officer","active":False,"department_id":str(uuid4())},422)
-                for role in ("citizen","outsider","reviewer","primary","support","arbiter"):
+                for role in ("citizen","outsider"):
                     assert (await call(role,"GET","/workspace/access"))["citizen"]
                 await call("citizen","POST","/admin/staff-invitations",{"portal":"department"},403)
                 await call("admin","POST","/admin/staff-invitations",{"portal":"department"},422)
@@ -182,6 +182,8 @@ def test_signed_identity_multi_role_grievance_lifecycle(monkeypatch):
                     invite=await call("admin","POST","/admin/staff-invitations",{
                         "portal":portal,"department_id":str(department),
                         "email":subjects[role]+"@staff.local.org"},201)
+                    # Reserve the unused address before first sign-in. Access stays citizen until redemption.
+                    assert (await call(role,"GET","/workspace/access"))["citizen"]
                     await call("outsider","POST","/workspace/enroll",{
                         "portal":portal,"display_name":"Synthetic mismatch",
                         "invitation":invite["invitation"]},403)

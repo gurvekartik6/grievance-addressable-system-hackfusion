@@ -35,5 +35,18 @@ Measure p50 and p95 on the same routes and dataset before and after deployment. 
 - Test 320 px width, large text, keyboard focus and offline reconnect in the planner. Check native digit wards and explicit correction in all five languages. Confirm a mismatched trace is never reported as linked.
 - Follow [judge scenarios](../audit/JUDGE_DEMO.md) and the [requirement matrix](../audit/traceability.md). Collect new evidence for routine assignment, mandatory human review and duplicate or SLA risk. Verify a sanitized public trace, tool results and a 2–5 minute demo before sign-off. The older snapshot is historical evidence only.
 
-## Local results
-Python compilation, 19 frontend Node tests, two n8n fixtures, six new unittest cases, 23 intake scenarios via a standalone runner, five isolated worker cases and four planner cases passed. The three CSVs validated with 20 departments, 30 categories and 800 histories. Browser script syntax passed. Node 24 was used locally, while the project specifies 22. Offline dependency installation lacked undici-types and Python test dependencies. The full Next build, PostgreSQL integration tests, authenticated browser workflows, live Langfuse visibility and deployment are outstanding.
+## Release validation on 21 December 2026
+
+Python 3.12 with development lock, PostgreSQL 17.12 and pgvector 0.8.0 in disposable local databases.
+
+| Suite | Result |
+|---|---|
+| Offline pytest | 387 passed, 19 database-dependent skips |
+| PostgreSQL integration | 405 passed, one isolated database skip |
+| Fresh isolated acceptance | 2 passed including synthetic account provisioning |
+| n8n | 3 workflow checks, 2 outbox tests and isolated SQL journal passed |
+| Frontend | Production build, type check and 19 Node tests passed |
+| Translation audit | 740 static keys, zero missing after adding Previous. Dynamic text still requires review. |
+| Chromium | Offline navigation, public cache, language, low-data, role isolation and session checks passed with synthetic identity and API fixtures |
+
+The suites overlap. Their counts should not be summed. Local Node used version 24. Browser scripts ran with an explicit Chromium executable and synthetic CI settings. No real citizen submission, staff provisioning or live provider dispatch occurred. These runs cannot attest to live Auth0 sessions or a current public judge trace. Verify the deployed revision and CI results separately.

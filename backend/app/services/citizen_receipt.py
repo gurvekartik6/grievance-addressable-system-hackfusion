@@ -204,6 +204,8 @@ async def process_citizen_receipt(factory) -> bool:
 
 def recoverable(event):
     """Never replay a transport timeout or an accepted request."""
+    if event.event_type != 'citizen.email_receipt':
+        return False
     payload = event.payload or {}
     return (event.event_type == 'citizen.email_receipt' and event.status == 'dead_letter'
             and event.published_at is None and event.aggregate_type == 'grievance'
