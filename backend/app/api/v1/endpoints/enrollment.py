@@ -56,10 +56,11 @@ async def ensure_demo_role(db, portal):
         .on_conflict_do_nothing(index_elements=['code']).returning(Role.id))
     role = await db.scalar(select(Role).where(Role.code == code))
     if created is not None:
-        for name in sorted(grants_for_role):
-            await db.execute(insert(Permission).values(code=name).on_conflict_do_nothing(index_elements=['code']))
-            permission_id = await db.scalar(select(Permission.id).where(Permission.code == name))
-            db.add(RolePermission(role_id=role.id, permission_id=permission_id))
+        names = sorted(grants_for_role)
+        await db.execute(insert(Permission).values([dict(code=name) for name in names])
+                         .on_conflict_do_nothing(index_elements=['code']))
+        ids = (await db.scalars(select(Permission.id).where(Permission.code.in_(names)))).all()
+        db.add_all([RolePermission(role_id=role.id, permission_id=pid) for pid in ids])
         await db.flush()
     grants = set((await db.scalars(select(Permission.code).join(RolePermission, RolePermission.permission_id == Permission.id).where(RolePermission.role_id == role.id))).all())
     if grants != grants_for_role:

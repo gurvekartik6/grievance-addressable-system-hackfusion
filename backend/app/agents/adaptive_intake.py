@@ -12,6 +12,7 @@ _WARD = {"ward","वार्ड","वॉर्ड","વોર્ડ","వార
 def locality_proposal(description):
     """Return one explicitly reported place, or nothing if ambiguous."""
     value = unicodedata.normalize("NFKC", description or "")
+    value = "".join(str(unicodedata.decimal(ch)) if ch.isdecimal() else ch for ch in value)
     found = []
     for pattern in (_LABELLED, _IN_PLACE):
         for match in pattern.finditer(value):

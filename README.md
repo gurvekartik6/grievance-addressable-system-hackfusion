@@ -1,5 +1,7 @@
 # JanSahayak AI
 
+[Current database review and release checks](docs/release-review.md)
+
 [HackFusion audit and reproducible judge scenarios](audit/README.md) · Local verification, 19 December 2026
 
 Multilingual public grievance management and agent-assisted case coordination. Citizens submit complaints to departments. Department administrators assign work and verify results, officers handle their own cases and the system administrator reviews disputes. It is a release candidate, not an authorized government service or a verified production release.

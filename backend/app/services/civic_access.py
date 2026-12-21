@@ -43,9 +43,12 @@ def audit(db,actor,action,kind,uid,before=None,after=None):
     db.add(AuditLog(actor_user_id=actor.user_id,actor_type='user',action=action,subject_type=kind,subject_id=uid,before_snapshot=before or {},after_snapshot=after or {}))
 async def serialize(db,key):
     await db.execute(text('SELECT pg_advisory_xact_lock(hashtext(:key))'),{'key':key})
+def active_citizen_ids():
+    return select(User.id).join(UserRole,UserRole.user_id==User.id).join(RolePermission,RolePermission.role_id==UserRole.role_id).join(Permission,Permission.id==RolePermission.permission_id).where(
+        User.is_active.is_(True),User.is_service_account.is_(False),staff_filter(User.id),Permission.code=='citizen:self',UserRole.scope_department_id.is_(None))
+
 async def active_citizen(db,uid):
-    return await db.scalar(select(User.id).join(UserRole,UserRole.user_id==User.id).join(RolePermission,RolePermission.role_id==UserRole.role_id).join(Permission,Permission.id==RolePermission.permission_id).where(
-        User.id==uid,User.is_active.is_(True),User.is_service_account.is_(False),staff_filter(User.id),Permission.code=='citizen:self',UserRole.scope_department_id.is_(None)).limit(1))
+    return await db.scalar(active_citizen_ids().where(User.id==uid).limit(1))
 
 async def issue_consent(db,actor):
     citizen(actor);await take_quota(str(actor.user_id),'assisted_consent',5)
@@ -162,8 +165,13 @@ async def transferable(db,g,c,d):
     if not current or current.responsible_department_id!=d:fail()
     c=current
     if g.status!='triage' or not ordinary(g,c) or g.source_grievance_id is not None:fail(409,'Transfer requires an ordinary unassigned triage case')
-    for model,col in [(Assignment,Assignment.grievance_id),(WorkOrder,WorkOrder.grievance_id),(HumanReview,HumanReview.subject_id)]:
-        if await db.scalar(select(model.id).where(col==g.id).limit(1)):fail(409,'Transfer requires an ordinary unassigned triage case')
+    blocked=or_(
+        select(Assignment.id).where(Assignment.grievance_id==g.id).exists(),
+        select(WorkOrder.id).where(WorkOrder.grievance_id==g.id).exists(),
+        select(HumanReview.id).where(HumanReview.subject_id==g.id).exists(),
+    )
+    if await db.scalar(select(blocked)):
+        fail(409,'Transfer requires an ordinary unassigned triage case')
     if await db.scalar(select(WorkflowExecution.id).where(WorkflowExecution.subject_type=='grievance',WorkflowExecution.subject_id==g.id,WorkflowExecution.status.in_(['pending','running','paused'])).limit(1)):fail()
     if await db.scalar(select(GrievanceRelation.id).where(or_(GrievanceRelation.source_grievance_id==g.id,GrievanceRelation.target_grievance_id==g.id),GrievanceRelation.confirmation_status=='confirmed').limit(1)):fail(409,'Incident group requires independent review')
     routes=(await db.scalars(select(GrievanceDepartment).where(GrievanceDepartment.grievance_id==g.id).with_for_update())).all()

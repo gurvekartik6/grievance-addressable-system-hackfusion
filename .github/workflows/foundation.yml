@@ -1,7 +1,12 @@
 name: Backend foundation
 # Keep the full release gate, but do not spend hosted runner allowance on every development push.
-# Run the workflow manually against main before accepting a release.
-on: [pull_request, workflow_dispatch]
+# A release review update also requests the full gate on main.
+on:
+  pull_request:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [docs/release-review.md]
 permissions:
   contents: read
 concurrency:
@@ -87,7 +92,7 @@ jobs:
           node-version: '22'
       - name: Install dependencies from committed lockfile
         run: npm ci
-      - run: node --experimental-strip-types --test tests/i18n.test.cjs tests/pkce.test.cjs tests/api.test.cjs tests/pwa.test.cjs
+      - run: node --experimental-strip-types --test tests/i18n.test.cjs tests/pkce.test.cjs tests/api.test.cjs tests/pwa.test.cjs tests/private-draft.test.cjs
       - run: npx tsc --noEmit
       - run: npm run audit:i18n -- --strict
       - run: npm run build

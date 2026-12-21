@@ -28,16 +28,16 @@ async def publish(factory, failures):
     if not names:
         return
     async with factory.begin() as db:
-        for name in names:
-            stmt = insert(Record).values(
-                scope=SCOPE, idempotency_key=name, status="completed",
-                request_hash=sha256(name.encode()).hexdigest(),
-                expires_at=func.now() + timedelta(seconds=60),
-            )
-            await db.execute(stmt.on_conflict_do_update(
-                index_elements=["scope", "idempotency_key"],
-                set_={"expires_at": func.greatest(Record.expires_at, stmt.excluded.expires_at)}
-            ))
+        stmt = insert(Record).values([
+            dict(scope=SCOPE, idempotency_key=name, status="completed",
+                 request_hash=sha256(name.encode()).hexdigest(),
+                 expires_at=func.now() + timedelta(seconds=60))
+            for name in names
+        ])
+        await db.execute(stmt.on_conflict_do_update(
+            index_elements=["scope", "idempotency_key"],
+            set_={"expires_at": func.greatest(Record.expires_at, stmt.excluded.expires_at)}
+        ))
 
 
 @asynccontextmanager

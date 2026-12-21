@@ -34,15 +34,32 @@ function downloadDecisionReceipt(data:Progress,lang:string){
 }
 export function CitizenProgress({token,id,lang,logout}:{token:string;id:string;lang:string;logout:()=>void}){
  const [data,D]=useState<Progress|null>(null),[error,E]=useState(''),t=(x:string)=>tr(lang,x);const {online,lowData}=usePwa();
- useEffect(()=>{D(null);E('');if(!id)return;let active=true;let busy=false;const load=async()=>{if(busy||document.hidden||!navigator.onLine)return;busy=true;try{const result=await request<Progress>(token,'/citizen/grievances/'+encodeURIComponent(id)+'/agent-progress');if(active){D(result);E('')}}catch(e){if(active){D(null);if(e instanceof ApiError&&e.status===401)logout();E(errorMessage(e))}}finally{busy=false}};if(online)void load();const timer=online&&!lowData?setInterval(load,12000):null;return()=>{active=false;if(timer!==null)clearInterval(timer)}},[token,id,online,lowData]);
+ useEffect(()=>{D(null);E('');if(!id)return;let active=true;let busy=false;const load=async()=>{if(!active||busy||document.hidden||!navigator.onLine)return;busy=true;try{const result=await request<Progress>(token,'/citizen/grievances/'+encodeURIComponent(id)+'/agent-progress');if(active){D(result);E('')}}catch(e){if(active){D(null);if(e instanceof ApiError&&e.status===401)logout();E(errorMessage(e))}}finally{busy=false}};if(online)void load();const timer=online&&!lowData?setInterval(load,12000):null;return()=>{active=false;if(timer!==null)clearInterval(timer)}},[token,id,online,lowData]);
  return <div className="m13-progress"><h3>{t('Agent processing and case progress')}</h3><p className="m13-muted">{t(lowData?'Automatic refresh is paused in low data mode.':'Refreshes from recorded server state every 12 seconds while open.')}</p><Feedback busy={online&&!data&&!error} label="Waiting for recorded progress…" message={error} lang={lang} error/>{data?<><div className="m13-summary"><strong>{data.reference}</strong><span className="m13-tag">{t(data.status.replaceAll('_',' '))}</span><span>{t('SLA risk')}: {t(data.sla.replaceAll('_',' '))}</span></div><AgentGraph lang={lang} run={data.workflow_execution} protectedCase={data.protected}/>{!data.protected&&data.decision_receipt&&<section className="m13-stage-detail"><h4>{t('Decision receipt')}</h4><dl className="details"><div><dt>{t('Outcome')}</dt><dd>{t(data.decision_receipt.outcome.replaceAll('_',' '))}</dd></div><div><dt>{t('Policy version')}</dt><dd>{data.decision_receipt.policy_version??'—'}</dd></div><div><dt>{t('Status')}</dt><dd>{t(data.decision_receipt.status)}</dd></div><div><dt>{t('Completed at')}</dt><dd>{data.decision_receipt.completed_at?new Date(data.decision_receipt.completed_at).toLocaleString(lang):'—'}</dd></div></dl>{data.decision_receipt.execution_authorized?<p>{t('Simulated fulfillment only; no real civic work performed.')}</p>:<><p>{t('Advisory only — not a final decision')}</p><p>{t('Human authorization required before execution')}</p><p>{t('Historical evidence only; current conditions are not verified.')}</p></>}<button type="button" onClick={()=>downloadDecisionReceipt(data,lang)}>{t('Download decision receipt')}</button></section>}</>:null}</div>
 }
 type Plan={reference:string;version:number;status:string;sla:string;steps:string[];total:number;completed:number;support_blocked:boolean;proposal:{department_id:string;title:string;instructions:string}|null};
 export function DepartmentPlanner({token,id,version,lang,logout,onApply}:{token:string;id:string;version:number;lang:string;logout:()=>void;onApply:(proposal:NonNullable<Plan['proposal']>)=>void}){
  const [plan,P]=useState<Plan|null>(null),[error,E]=useState(''),t=(x:string)=>tr(lang,x);
- useEffect(()=>{if(!id)return;let active=true,busy=false;P(null);E('');const refresh=async()=>{if(busy||document.hidden)return;busy=true;try{const next=await request<Plan>(token,'/officer/grievances/'+encodeURIComponent(id)+'/action-plan');if(active){P(next);E('')}}catch(e){if(active){P(null);if(e instanceof ApiError&&e.status===401)logout();E(errorMessage(e))}}finally{busy=false}};void refresh();const timer=setInterval(refresh,12000);return()=>{active=false;clearInterval(timer)}},[token,id,version]);
+ const {online,lowData}=usePwa();
+ useEffect(()=>{
+  P(null);E('');
+  if(!id||!online)return;
+  let active=true,busy=false,started=false;
+  const refresh=async()=>{
+   if(!active||busy||document.hidden||!navigator.onLine)return;
+   started=true;busy=true;try{const next=await request<Plan>(token,'/officer/grievances/'+encodeURIComponent(id)+'/action-plan');if(active){P(next);E('')}}catch(e){if(active){P(null);if(e instanceof ApiError&&e.status===401)logout();E(errorMessage(e))}}finally{busy=false}};
+  void refresh();
+  const timer=lowData?null:setInterval(refresh,12000);
+  const onVisibility=()=>{if(!document.hidden&&(!lowData||!started))void refresh()};
+  document.addEventListener('visibilitychange',onVisibility);
+  return()=>{
+   active=false;
+   if(timer!==null)clearInterval(timer);
+   document.removeEventListener('visibilitychange',onVisibility);
+  };
+ },[token,id,version,online,lowData]);
  if(!id)return null;
- return <div className="m13-planner"><span className="m13-kicker">{t('Planning agent · Advisory')}</span><h3>{t('Recommended next actions')}</h3>{error?<Feedback message={error} lang={lang} error/>:plan?<><div className="m13-summary"><span className="m13-tag">{t(plan.sla.replaceAll('_',' '))}</span><span>{plan.completed}/{plan.total} {t('Completed work orders')}</span></div><ol>{plan.steps.map(x=><li key={x}>{t(x)}</li>)}</ol>{plan.proposal&&<button type="button" disabled={plan.version!==version} onClick={()=>onApply(plan.proposal!)}>{t('Use suggested work-order draft')}</button>}<p>{t('No work order or assignment is executed without your confirmation.')}</p></>:<Feedback busy lang={lang}/>}</div>
+ return <div className="m13-planner"><span className="m13-kicker">{t('Planning agent · Advisory')}</span><h3>{t('Recommended next actions')}</h3>{!online?<p role="status">{t('You are offline')}</p>:error?<Feedback message={error} lang={lang} error/>:plan?<><div className="m13-summary"><span className="m13-tag">{t(plan.sla.replaceAll('_',' '))}</span><span>{plan.completed}/{plan.total} {t('Completed work orders')}</span></div><ol>{plan.steps.map(x=><li key={x}>{t(x)}</li>)}</ol>{plan.proposal&&<button type="button" disabled={plan.version!==version} onClick={()=>onApply(plan.proposal!)}>{t('Use suggested work-order draft')}</button>}<p>{t('No work order or assignment is executed without your confirmation.')}</p></>:<Feedback busy lang={lang}/>}</div>
 }
 type Order={id:string;title:string;status:string;blocked:boolean;due_at:string};
 export function WorkBoard({orders,lang,onSelect}:{orders:Order[];lang:string;onSelect:(id:string)=>void}){

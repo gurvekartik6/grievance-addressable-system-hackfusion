@@ -107,12 +107,13 @@ async def recover_workflows(factory):
             OutboxEvent.created_at>=now-timedelta(hours=24),
             OutboxEvent.available_at<=now-timedelta(minutes=2),
             Notification.channel=='n8n',Notification.status=='delivery_unknown',
+            Notification.payload.contains({'simulated':False}),
             Notification.template_key.in_(WORKFLOW_EVENTS),
             Notification.recipient_user_id.is_(None),Notification.citizen_id.is_(None)
         ).order_by(OutboxEvent.available_at).limit(10).with_for_update(of=OutboxEvent,skip_locked=True))
         for e in rows:
             n=await db.get(Notification,e.aggregate_id,with_for_update=True)
-            if n.status!='delivery_unknown' or (n.payload or {}).get('simulated') is not False:
+            if n is None or n.status!='delivery_unknown' or (n.payload or {}).get('simulated') is not False:
                 continue
             if e.attempt_count>=4:
                 n.status='failed'

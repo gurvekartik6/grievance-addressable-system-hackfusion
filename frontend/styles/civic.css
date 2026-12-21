@@ -289,3 +289,22 @@ body .civic-workspace .case-browser :is(.case-index,.case-reader)>.desk{padding:
 }
 body .civic-workspace .civic-header-tools .m45-account-menu{flex:none;min-width:max-content}
 body .civic-workspace .civic-header-tools .m45-account-menu summary{white-space:nowrap;padding-inline:10px}
+
+/* Make translated case details readable on narrow screens and at high zoom. */
+:is(.m13-planner,.m13-progress,.m13-board,.m13-column,.m13-work-card) {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+:is(.m13-planner,.m13-progress,.m13-board) button {
+  min-block-size: 44px;
+  white-space: normal;
+  max-inline-size: 100%;
+}
+:is(.m13-planner,.m13-progress,.m13-board) button:focus-visible {
+  outline: 3px solid currentColor;
+  outline-offset: 3px;
+}
+@media (max-width: 42rem) {
+  .m13-board { grid-template-columns: minmax(0,1fr); }
+  .m13-planner .m13-summary { flex-wrap: wrap; }
+}

@@ -98,13 +98,16 @@ async def populate_active_batch(factory, path, limit=8):
         if len(accepted)>=limit:break
     if not accepted:return 0
     vectors=await asyncio.to_thread(model.embed_many,[description for _,description in accepted])
-    count=0
+    batch=[dict(id=str(row["id"]), digest=row["content_hash"], embedding=str(vector))
+           for (row,_),vector in zip(accepted,vectors,strict=True)]
     async with factory() as db, db.begin():
-        for (item,_),vector in zip(accepted,vectors):
-            inserted = await db.scalar(text("""
+        inserted = await db.execute(text("""
                 INSERT INTO synthetic_evidence_embeddings(evidence_id,model,content_hash,embedding)
-                SELECT e.id,:model,e.content_hash,CAST(:vector AS vector) FROM evidence_records e
-                WHERE e.id=:id AND e.content_hash=:hash AND source_type='SYNTHETIC_DEMO'
+                SELECT e.id,:model,e.content_hash,CAST(b.embedding AS vector)
+                FROM evidence_records e
+                JOIN jsonb_to_recordset(CAST(:batch AS jsonb))
+                  AS b(id uuid, digest text, embedding text) ON e.id=b.id
+                WHERE e.content_hash=b.digest AND source_type='SYNTHETIC_DEMO'
                   AND subject_type='synthetic_history'
                   AND provenance->'record'->>'sensitive'='FALSE'
                   AND provenance->'record'->>'identity_hiding'='FALSE'
@@ -116,6 +119,5 @@ async def populate_active_batch(factory, path, limit=8):
                 SET content_hash=excluded.content_hash, embedding=excluded.embedding
                 WHERE synthetic_evidence_embeddings.content_hash<>excluded.content_hash
                 RETURNING evidence_id
-            """), {"id":item["id"],"hash":item["content_hash"],"model":model.embedding_model,"vector":str(vector)})
-            count += int(inserted is not None)
-    return count
+            """), {"batch":json.dumps(batch),"model":model.embedding_model})
+        return len(inserted.all())

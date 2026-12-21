@@ -95,14 +95,17 @@ async def publish_progress(db,event):
         GrievanceRelation.confirmation_status=='confirmed',Grievance.category_id==root.category_id,
         locality_key(Grievance.locality_code)==locality_key(root.locality_code),
         Grievance.status.in_(OPEN_STATES)).order_by(Grievance.id).limit(MAX_MEMBERS))).all()
+    notices=[]
     for member,rel in rows:
         if not member.citizen_id or not compatible(member,root,c):continue
         try: confirmed=datetime.fromisoformat((rel.evidence or {})['decision_at'])
         except (KeyError,ValueError,TypeError):continue
         if confirmed.tzinfo is None or event.created_at is None or event.created_at<confirmed:continue
         nid=uuid5(NAMESPACE_URL,f'incident-progress:{event.id}:{member.id}')
-        await db.execute(insert(Notification).values(id=nid,citizen_id=member.citizen_id,channel='in_app',
-            template_key=template,status='pending',payload={'reference':member.public_reference}).on_conflict_do_nothing(index_elements=['id']))
+        notices.append(dict(id=nid,citizen_id=member.citizen_id,channel='in_app',
+            template_key=template,status='pending',payload={'reference':member.public_reference}))
+    if notices:
+        await db.execute(insert(Notification).values(notices).on_conflict_do_nothing(index_elements=['id']))
 
 async def coordination_summary(db,g,c,visible_ids,links):
     """Only count currently visible confirmed cases; never share order contents."""

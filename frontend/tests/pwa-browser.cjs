@@ -11,7 +11,7 @@ const assert=require('node:assert/strict');
    const keys=(await caches.keys()).filter(k=>k.startsWith('jansahayak-public-pwa-'));
    return (await Promise.all(keys.map(async k=>(await (await caches.open(k)).keys()).map(r=>new URL(r.url).pathname)))).flat();
   });
-  assert.equal(cached.length,6);
+  assert.deepEqual(cached.sort(),['/manifest.webmanifest','/pwa/guide.html','/pwa/icon-192.png','/pwa/icon-512.png','/pwa/offline.css','/pwa/offline.js','/pwa/vault.js']);
   assert.ok(cached.every(p=>p.startsWith('/pwa/')||p==='/manifest.webmanifest'));
   await page.locator('.m45-public-menu summary').click();
   await page.getByRole('button',{name:'Low data mode',exact:true}).click();

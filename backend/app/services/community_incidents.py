@@ -5,9 +5,9 @@ from sqlalchemy import select,func
 from sqlalchemy.dialects.postgresql import insert
 from backend.app.models.registry import (Grievance,GrievanceCategory,GrievanceRelation,Department,IdempotencyRecord,Notification,User,Citizen,OutboxEvent,GrievanceDepartment)
 from backend.app.services.incident_coordination import eligible,compatible,OPEN_STATES,MAX_MEMBERS
-from backend.app.services.worker_isolation import case_filter,staff_filter
+from backend.app.services.worker_isolation import case_filter
 from backend.app.services.governance import context
-from backend.app.services.civic_access import citizen,reviewer,audit,serialize,now,fail,active_citizen
+from backend.app.services.civic_access import citizen,reviewer,audit,serialize,now,fail,active_citizen,active_citizen_ids
 from backend.app.core.rate_limits import take_quota
 from hashlib import sha256
 from backend.app.agents.locality_catalog import locality_key,match_locality
@@ -29,14 +29,10 @@ async def group(db,root,c):
     if root.id not in routed:return False
     ids={uid for gid,uid in ids_by_case.items() if gid in routed}
     if len(ids)<3:return False
-    users=(await db.scalars(select(Citizen.user_id).join(User,User.id==Citizen.user_id).where(Citizen.id.in_(ids),User.is_active.is_(True),User.is_service_account.is_(False),staff_filter(User.id)))).all()
-    distinct=set(users)
-    if len(distinct)<3:return False
-    count=0
-    for uid in distinct:
-        if await active_citizen(db,uid):count+=1
-        if count>=3:return True
-    return False
+    # Count distinct eligible accounts, even when a citizen has several grants.
+    eligible_users = active_citizen_ids().join(Citizen,Citizen.user_id==User.id).where(
+        Citizen.id.in_(ids)).distinct().limit(3)
+    return len((await db.scalars(eligible_users)).all()) == 3
 
 async def projection(db,row):
     if row.status!='published' or not row.resource_id or not row.expires_at or row.expires_at<=now():return None
@@ -87,11 +83,17 @@ async def listing(db,actor,offset):
     citizen(actor)
     if not await active_citizen(db,actor.user_id):fail(403)
     rows=(await db.scalars(select(IdempotencyRecord).where(IdempotencyRecord.scope==PUBLIC,IdempotencyRecord.status=='published',IdempotencyRecord.expires_at>now()).order_by(IdempotencyRecord.created_at.desc(),IdempotencyRecord.id).offset(offset).limit(30))).all()
+    scopes=[SUB+str(row.id) for row in rows]
+    owned=(await db.scalars(select(IdempotencyRecord).where(
+        IdempotencyRecord.scope.in_(scopes),
+        IdempotencyRecord.idempotency_key==str(actor.user_id),
+        IdempotencyRecord.resource_id==actor.user_id))).all() if scopes else []
+    by_scope={item.scope:item for item in owned}
     result=[]
     for row in rows:
         view=await projection(db,row)
         if not view:continue
-        sub=await db.scalar(select(IdempotencyRecord).where(IdempotencyRecord.scope==SUB+str(row.id),IdempotencyRecord.idempotency_key==str(actor.user_id)))
+        sub=by_scope.get(SUB+str(row.id))
         view['subscribed']=bool(sub and sub.status=='subscribed')
         view['affected']=bool(sub and sub.status=='subscribed' and isinstance(sub.response_snapshot,dict) and sub.response_snapshot.get('affected') is True)
         result.append(view)

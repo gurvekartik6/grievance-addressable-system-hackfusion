@@ -88,12 +88,13 @@ def trace_step(step, trace_id=None, *, decision=None):
                 observation=stack.enter_context(get_client().start_as_current_observation(name=step,as_type='span',**kwargs))
                 traced = bool(getattr(observation,'trace_id',None))
                 if trace_id and getattr(observation,'trace_id',None)!=trace_id:
-                    logger.warning('langfuse_trace_id_mismatch: expected=%s actual=%s',trace_id,getattr(observation,'trace_id',None))
+                    traced=False
+                    logger.warning(json.dumps({'event':'langfuse_trace_id_mismatch','stage':step}))
             except Exception:
                 try:
                     stack.close()
                 except Exception:
-                    pass
+                    logger.warning(json.dumps({"event":"agent_trace_cleanup_failed","stage":step}))
                 logger.warning(json.dumps({'event':'agent_trace_unavailable','stage':step}))
         try:
             yield traced
@@ -114,7 +115,10 @@ def trace_step(step, trace_id=None, *, decision=None):
         except Exception:
             logger.warning(json.dumps({'event':'agent_trace_finalize_failed','stage':step}))
         if traced and step=='intake_advisory':
-            Thread(target=flush_pending_traces, args=(getattr(observation,'trace_id',None),), daemon=True).start()
+            try:
+                Thread(target=flush_pending_traces, args=(getattr(observation,'trace_id',None),), daemon=True).start()
+            except RuntimeError:
+                logger.warning(json.dumps({'event':'agent_trace_flush_unavailable','stage':step}))
         logger.info(json.dumps({'event':'agent_stage_finished','stage':step,'outcome':outcome,
                                 'duration_ms':round((monotonic()-started_at)*1000),
                                 'trace_started':traced}))

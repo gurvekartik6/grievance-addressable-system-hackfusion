@@ -21,6 +21,7 @@ async def run(factory=None, once=False):
     if factory is None: raise RuntimeError('Database not configured')
     last_cleanup=0.0
     last_heartbeat=0.0
+    heartbeat_state=None
     # Give startup checks and interactive requests priority over bulk indexing.
     next_index=asyncio.get_running_loop().time()+20
     index_task=None
@@ -38,12 +39,13 @@ async def run(factory=None, once=False):
     next_recovery=0
     next_workflow_recovery=0
     async def heartbeat(healthy):
-        nonlocal last_heartbeat
+        nonlocal last_heartbeat,heartbeat_state
         current=asyncio.get_running_loop().time()
-        if last_heartbeat and current-last_heartbeat<30: return
+        if heartbeat_state is healthy and last_heartbeat and current-last_heartbeat<30: return
         try:
             async with factory() as db: await record_heartbeat(db,healthy)
             last_heartbeat=current
+            heartbeat_state=healthy
         except Exception:
             logging.warning('Worker heartbeat unavailable')
     try:
@@ -59,6 +61,7 @@ async def run(factory=None, once=False):
                 # Citizen receipts are an independent external-delivery lane. Run them
                 # before monitoring/automation so an unrelated subsystem failure cannot
                 # starve the receipt queue for the entire iteration.
+                healthy=True
                 try:
                     receipt=await process_citizen_receipt(factory)
                     if not once and now>=next_recovery:
@@ -66,6 +69,8 @@ async def run(factory=None, once=False):
                         from backend.app.services.citizen_receipt import recover_receipts
                         await recover_receipts(factory)
                 except Exception:
+                    if once: raise
+                    healthy=False
                     receipt=False
                     last_error=datetime.now(timezone.utc)
                     logging.exception('Citizen receipt processing failed')
@@ -75,6 +80,8 @@ async def run(factory=None, once=False):
                         from backend.app.services.n8n_completion import recover_workflows
                         await recover_workflows(factory)
                     except Exception:
+                        healthy=False
+                        last_error=datetime.now(timezone.utc)
                         logging.warning("Workflow recovery postponed")
                 async with factory() as db: monitored=await monitor_one(db)
                 if not monitored:
@@ -91,8 +98,9 @@ async def run(factory=None, once=False):
                 await heartbeat(False)
                 await asyncio.sleep(5)
             else:
-                last_success=datetime.now(timezone.utc)
-                await heartbeat(True)
+                if healthy:
+                    last_success=datetime.now(timezone.utc)
+                await heartbeat(healthy)
                 if once: return
                 await asyncio.sleep(0.1 if monitored or processed else 2)
     finally:

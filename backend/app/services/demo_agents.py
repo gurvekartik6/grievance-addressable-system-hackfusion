@@ -39,10 +39,9 @@ async def group(db,g,c):
             score=semantic[i];basis='local_semantic_normalized_locality_72h'
         root=await db.scalar(select(GrievanceRelation.target_grievance_id).where(GrievanceRelation.source_grievance_id==old.id,GrievanceRelation.relation_type=='related_incident',GrievanceRelation.confirmation_status.in_(['suggested','confirmed'])).limit(1)) or old.id
         if root==g.id:continue
-        root_case=await db.scalar(select(Grievance).where(Grievance.id==root,case_filter()))
+        root_case=await db.scalar(select(Grievance).where(Grievance.id==root,case_filter(),
+            locality_key(Grievance.locality_code)==locality_key(g.locality_code)))
         if not root_case or not compatible(g,root_case,c):continue
-        same_locality=await db.scalar(select(locality_key(Grievance.locality_code)==locality_key(g.locality_code)).where(Grievance.id==root))
-        if not same_locality:continue
         inserted=await db.scalar(insert(GrievanceRelation).values(source_grievance_id=g.id,target_grievance_id=root,relation_type='related_incident',confidence=round(score,4),confirmation_status='suggested',evidence={'basis':basis,'individual_tracking_preserved':True,'confidence_calibrated':False}).on_conflict_do_nothing(index_elements=['source_grievance_id','target_grievance_id','relation_type']).returning(GrievanceRelation.id))
         if inserted:
             await record_tool(db,grievance_id=g.id,event_id=inserted,tool='incident_grouping',confidence=round(score,4),started_at=started)

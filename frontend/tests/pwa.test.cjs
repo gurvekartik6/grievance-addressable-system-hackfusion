@@ -27,13 +27,14 @@ test('PWA manifest and icon dimensions',()=>{
 test('service worker only precaches explicit credential-free public assets',async()=>{
  const {handlers,stores,requests}=worker();
  let installed;handlers.install({waitUntil:p=>installed=p});await installed;
- assert.equal(requests.length,6);
+ const expected=['/manifest.webmanifest','/pwa/guide.html','/pwa/icon-192.png','/pwa/icon-512.png','/pwa/offline.css','/pwa/offline.js','/pwa/vault.js'];
+ assert.deepEqual(requests.map(req=>req.url).sort(),expected.map(asset=>origin+asset));
  assert.ok(requests.every(req=>req.credentials==='omit'&&req.method==='GET'));
- const cached=[...stores.values()][0];assert.equal(cached.size,6);
+ const cached=[...stores.values()][0];assert.deepEqual([...cached.keys()].sort(),expected);
  assert.ok([...cached.keys()].every(k=>k.startsWith('/pwa/')||k==='/manifest.webmanifest'));
  for(const [url,method,headers,mode] of [
   ['/api/session','GET',{},'cors'],['/api/v1/citizen/drafts','GET',{},'cors'],
-  ['/citizen','GET',{},'navigate'],['/?code=secret&state=x','GET',{},'navigate'],
+  ['/citizen?code=private','GET',{},'navigate'],['/citizen','GET',{},'cors'],['/?code=secret&state=x','GET',{},'navigate'],
   ['/faq','GET',{Authorization:'Bearer private'},'navigate'],['/faq','GET',{RSC:'1'},'cors'],
   ['/faq','POST',{},'cors'],['https://other.test/pwa/guide.html','GET',{},'navigate']
  ]){
@@ -41,6 +42,9 @@ test('service worker only precaches explicit credential-free public assets',asyn
   handlers.fetch({request:{url:new URL(url,origin).href,method,mode,headers:new Headers(headers)},respondWith:()=>intercepted=true});
   assert.equal(intercepted,false,url);
  }
- let response;handlers.fetch({request:{url:origin+'/faq',method:'GET',mode:'navigate',headers:new Headers()},respondWith:p=>response=p});
- assert.ok(response);assert.equal(await (await response).text(),'public fixture');
+ for(const route of ['/faq','/citizen','/citizen?view=register']){
+ let response;handlers.fetch({request:{url:origin+route,method:'GET',mode:'navigate',headers:new Headers()},respondWith:p=>response=p});
+ assert.ok(response);assert.equal(await response,cached.get('/pwa/guide.html'));
+ assert.deepEqual([...cached.keys()].sort(),expected);
+ }
 });
