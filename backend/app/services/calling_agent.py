@@ -1,5 +1,7 @@
 """Opt-in Exotel AgentStream intake. No audio recordings or caller-ID-only login."""
 import asyncio
+import logging
+from backend.app.services.exotel_start import caller_number, rejection
 import base64
 import hmac
 import httpx
@@ -23,6 +25,8 @@ from backend.app.services.contact_identity import bound, identity, record, SCOPE
 from backend.app.services.channel_consent import lock, fingerprint
 from backend.app.services import call_speech
 from backend.app.agents.assistance import protected_description
+
+logger=logging.getLogger(__name__)
 
 QUESTIONS = {
     'en': ['Say your one-time call code.', 'What happened?', 'Where? Include a landmark.',
@@ -104,22 +108,24 @@ async def receive(ws, frames):
 
 
 async def conversation(ws, start, frames, client):
-    phone=start['from']
-    if re.fullmatch(r'0?[6-9][0-9]{9}',phone):
-        phone='+91'+phone[-10:]
-    if not re.fullmatch(r'\+[1-9][0-9]{7,14}',phone):
+    phone=caller_number(start.get('from'))
+    if not phone:
         return
     async with AsyncSessionFactory() as db, db.begin():
         users=(await db.scalars(select(User).where(User.phone_number==phone,User.is_active.is_(True),
                                                User.is_service_account.is_(False)).limit(2))).all()
-        if len(users)!=1:return
+        if len(users)!=1:
+            logger.warning('exotel stage=caller_unmatched')
+            return
         user=users[0]
         if not user or not await bound(db,user.id,phone):
+            logger.warning("exotel stage=phone_unverified")
             return
         uid=user.id
         await lock(db,uid,'call')
         grant=await record(db,'call:'+str(uid))
         if not grant or grant.status!='pending' or grant.expires_at<=datetime.now(timezone.utc):
+            logger.warning('exotel stage=no_active_code')
             return
         lang=(grant.response_snapshot or {}).get('language','en')
         deadline=grant.expires_at
@@ -169,10 +175,12 @@ async def conversation(ws, start, frames, client):
             raise
 
     draft=None
+    logger.info('exotel stage=prompt_code')
     spoken=await ask(q[0])
     pin=''.join(str(unicodedata.decimal(c)) if c.isdecimal() else c
                 for c in spoken if not c.isspace() and c not in '-.,।')
     if datetime.now(timezone.utc)>=deadline or not re.fullmatch('[0-9]{6}',pin) or not hmac.compare_digest(expected,fingerprint('call',phone+':'+pin)):
+        logger.warning('exotel stage=code_rejected')
         return
     answers=[]
     from backend.app.api.v1.endpoints.assistance import Intake, intake_advisory
@@ -230,19 +238,18 @@ async def conversation(ws, start, frames, client):
 
 async def stream(ws):
     await ws.accept()
+    logger.info('exotel stage=socket_accepted')
     try:
         async with asyncio.timeout(360):
             msg=await asyncio.wait_for(ws.receive_json(),5)
             if msg['event']=='connected':
                 msg=await asyncio.wait_for(ws.receive_json(),5)
+            reason=rejection(msg,cfg.exotel_account_sid,cfg.exotel_stream_secret)
+            if reason or not ready():
+                logger.warning('exotel stage=rejected reason=%s',reason or 'not_configured')
+                return
             start=msg['start']
-            if (not ready() or not start.get('stream_sid') or not start.get('from')
-                    or msg.get('stream_sid',start['stream_sid'])!=start['stream_sid']):
-                return
-            if (msg['event']!='start' or not re.fullmatch(r'[A-Za-z0-9_-]{1,128}',start['call_sid']) or start['account_sid']!=cfg.exotel_account_sid
-                    or str(start['media_format']['sample_rate'])!='8000'
-                    or not hmac.compare_digest(start['custom_parameters'].get('secret',''),cfg.exotel_stream_secret)):
-                return
+            logger.info('exotel stage=authenticated')
             ws.state.stream_id=start['stream_sid']
             ws.state.playback_id=''
             ws.state.played=asyncio.Event()
@@ -254,11 +261,12 @@ async def stream(ws):
             finally:
                 reader.cancel()
                 await asyncio.gather(reader,return_exceptions=True)
-    except (WebSocketDisconnect,TimeoutError):
-        pass
-    except Exception:
-        import logging
-        logging.getLogger(__name__).warning('Voice intake interrupted')
+    except WebSocketDisconnect:
+        logger.info('exotel stage=disconnected')
+    except TimeoutError:
+        logger.warning('exotel stage=timeout')
+    except Exception as exc:
+        logger.warning('exotel stage=interrupted error_type=%s',type(exc).__name__)
     finally:
         try:
             await ws.close()

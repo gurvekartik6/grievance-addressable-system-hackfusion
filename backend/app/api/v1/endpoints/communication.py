@@ -149,6 +149,8 @@ from fastapi import WebSocket
 async def voice_stream(ws: WebSocket):
     from backend.app.services.calling_agent import ready, stream
     if not ready():
+        import logging
+        logging.getLogger(__name__).warning('exotel stage=not_configured')
         await ws.close()
         return
     await stream(ws)
