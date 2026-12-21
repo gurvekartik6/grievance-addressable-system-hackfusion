@@ -174,11 +174,30 @@ async def operations_view(db, rows, now):
             ).select_from(clean)
         )
     ).one()
-    warnings = detect_spikes(groups, catalog)
+    group_rows = list(groups)
+    warnings = detect_spikes(group_rows, catalog)
+    matched = sum(current + previous for location, category, current, previous in group_rows if len(catalog.get(location, {})) == 1)
+    category_rows = (await db.execute(
+        select(clean.c.category, func.count(), func.count().filter(clean.c.submitted_at >= boundary))
+        .where(clean.c.category.is_not(None))
+        .group_by(clean.c.category)
+        .having(func.count() >= MIN_GROUP)
+        .order_by(func.count().desc(), clean.c.category)
+        .limit(25)
+    )).all()
+    total = await db.scalar(select(func.count()).select_from(clean))
+    category_trends = [
+        {"category": category, "count": count, "recent_count": disclose(recent),
+         "weekly_average": disclose(count - recent) / 4 if count - recent >= MIN_GROUP else None}
+        for category, count, recent in category_rows
+    ]
     return {
         "start": start,
         "end": now,
         "warnings": warnings,
+        "eligible_reports": disclose(total or 0),
+        "matched_reports": disclose(matched),
+        "category_trends": category_trends,
         "preventive_recommendations": [
             {**warning, "action": "investigate recurring service disruption", "approval_required": True,
              "execution_authorized": False, "provenance": "operational_grievance_aggregates"}
