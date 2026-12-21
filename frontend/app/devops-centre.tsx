@@ -26,6 +26,13 @@ function LatencyChart({points,lang}:{points:Point[];lang:string}){
 }
 export default function DevOpsCentre({token,lang,logout}:{token:string;lang:string;logout:()=>void}){
  const [data,D]=useState<Snapshot|null>(null),[ci,C]=useState<CI|null>(null),[busy,B]=useState(false),[ciBusy,CB]=useState(false),[error,E]=useState(''),[ciError,CE]=useState('');
+ const [calls,setCalls]=useState<Counts>(),[loadingCalls,setLoadingCalls]=useState(false),[callError,setCallError]=useState(false);
+ async function loadCalls(){
+   setLoadingCalls(true);setCallError(false);
+   try{setCalls(await request<Counts>(token,'/admin/voice/summary'))}
+   catch(e){setCalls(undefined);setCallError(true);if(e instanceof ApiError && e.status===401)logout()}
+   finally{setLoadingCalls(false)}
+ }
  const [diagnosticBusy,DB]=useState(false),[diagnosticMessage,DM]=useState('');
  async function runDiagnostics(){DB(true);DM('');try{await request(token,'/admin/devops/diagnostics','POST');DM(tr(lang,'Diagnostic requested. Results update automatically.'));}catch(e){DM(errorMessage(e));}finally{DB(false)}}
  const generation=useRef(0),pending=useRef(false),ciPending=useRef(false),logoutRef=useRef(logout);logoutRef.current=logout;
@@ -53,6 +60,12 @@ export default function DevOpsCentre({token,lang,logout}:{token:string;lang:stri
  <div className="devops-grid"><CountsPanel title="HTTP status classes" values={http?.status_counts} lang={lang}/><CountsPanel title="Authentication and rate-limit responses" values={http?.security_counts} lang={lang}/><CountsPanel title="Workflow runs (24 hours)" values={db?.workflows_24h} lang={lang}/><CountsPanel title="Agent executions (24 hours)" values={db?.agents_24h} lang={lang}/><CountsPanel title="Outbox health" values={db?.outbox} lang={lang}/><section className="devops-panel"><h3>{t('Agent tool performance')}</h3><dl className="devops-counts"><div><dt>{t('Tool calls (24 hours)')}</dt><dd>{num(db?.tools_24h,lang)}</dd></div><div><dt>{t('Mean latency')}</dt><dd>{db?.tool_mean_ms_24h!=null?num(db.tool_mean_ms_24h,lang)+' ms':'—'}</dd></div></dl><p>{t('Oldest due event')}: {when(db?.oldest_due_event,lang)}</p></section></div>
  <section className="devops-panel"><h3>{t('Release and CI/CD')}</h3><dl className="devops-counts"><div><dt>{t('Backend version')}</dt><dd>{data?.release.version||'—'}</dd></div><div><dt>{t('Backend commit')}</dt><dd><code>{data?.release.sha?.slice(0,12)||'—'}</code></dd></div><div><dt>{t('Frontend commit')}</dt><dd><code>{safeSha?.slice(0,12)||'—'}</code></dd></div></dl><p>{t('Commit identifiers are build metadata, not deployment health checks.')}</p><button type="button" disabled={ciBusy} onClick={()=>void loadCI()}>{t('Refresh CI/CD')}</button><Feedback busy={ciBusy&&!ci} message={ciError} lang={lang} error/><p>{t('Last observation')}: {when(ci?.fetched_at,lang)}</p>{ci&&<Status lang={lang} value={ci.state}/>}
  {ci?.workflows.map(w=><article className="devops-workflow" key={w.workflow}><div className="devops-line"><strong>{statusLabel(lang,w.workflow)}</strong><Status lang={lang} value={w.conclusion||w.state}/></div><small>{when(w.observed_at,lang)} · <code>{w.sha?.slice(0,12)||'—'}</code></small>{data?.release.sha&&w.sha&&<p>{t(data.release.sha===w.sha?'Matches backend commit':'Different commit from backend')}</p>}{w.url&&/^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/actions\/runs\/\d+$/.test(w.url)&&<p><a href={w.url} target="_blank" rel="noopener noreferrer">{t('View workflow run')}</a></p>}{w.jobs_unavailable&&<p>{t('Unavailable')}</p>}{w.jobs.map(j=><div className="devops-line" key={j.name}><span>{statusLabel(lang,j.name)}</span><Status lang={lang} value={j.conclusion||j.state}/></div>)}</article>)}</section>
+ <section className="devops-panel"><h3>Exotel calls · last 24 hours</h3>
+ <p>Starts and outcomes are counted when each event occurs. Calls without an active code are excluded.</p>
+ <button disabled={loadingCalls} onClick={loadCalls}>{loadingCalls?'Loading…':'Refresh call counts'}</button>
+ {callError&&<p role="alert">Call counts unavailable.</p>}
+ {calls&&<dl aria-live="polite">{Object.entries(calls).map(([key,value])=><div key={key}><dt>{key.replaceAll('_',' ')}</dt><dd>{value}</dd></div>)}</dl>}
+ </section>
  <section className="devops-panel"><h3>{t('Operational alert history')}</h3><p>{t('Current dead-letter records grouped by last update hour, not a permanent alert log.')}</p>{!db?.dead_letter_history?<p>{t('Unavailable')}</p>:db.dead_letter_history.length===0?<p>{t('No records.')}</p>:<div className="table-scroll" tabIndex={0}><table><thead><tr><th>{t('Date')}</th><th>{t('Dead-letter events')}</th></tr></thead><tbody>{db.dead_letter_history.map(p=><tr key={p.at}><td>{when(p.at,lang)}</td><td>{num(p.count,lang)}</td></tr>)}</tbody></table></div>}<details><summary>{t('Operational failures and pending events')}</summary><OperationsFailures token={token} lang={lang} logout={logout}/></details></section>
  </div>
 }

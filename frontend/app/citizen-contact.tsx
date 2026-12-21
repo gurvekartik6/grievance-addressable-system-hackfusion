@@ -36,11 +36,11 @@ export default function CitizenContact({token,lang,logout}:{token:string;lang:st
   finally{setBusy(false)}
  }
  const helpline=process.env.NEXT_PUBLIC_EXOTEL_NUMBER||'';
- async function authorizeCall(){
+ async function authorizeCall(purpose:"register"|"status"){
   setBusy(true);
   try{
-   const result=await request<{code:string}>(token,'/citizen/contact/call?language='+encodeURIComponent(lang),'POST',{});
-   setMessage('One-time call code '+result.code+' · valid for five minutes');
+   const result=await request<{code:string}>(token,'/citizen/contact/call?purpose='+purpose+'&language='+encodeURIComponent(lang),'POST',{});
+   setMessage((purpose==='status'?'Latest complaint status':'New complaint')+' · One-time call code '+result.code+' · valid for five minutes');
   }catch{setMessage('Complete your citizen profile and verify your number. If a code was issued, wait five minutes before retrying.')}
   finally{setBusy(false)}
  }
@@ -56,7 +56,9 @@ export default function CitizenContact({token,lang,logout}:{token:string;lang:st
   </form>
   {data?.phone&&/^\+[1-9]\d{7,14}$/.test(helpline)&&<div>
    <p>Call from your verified phone. Groq transcribes your speech, including the one-time call code. Answers are saved as a draft. JanSahayak does not store call audio. Only confirm after hearing the details. If disconnected, open Register → Recover saved complaints. A new call requires a new code.</p>
-   <button type="button" disabled={busy} onClick={authorizeCall}>Allow one call and get code</button>
+   <button type="button" disabled={busy} onClick={()=>authorizeCall("register")}>Get code to register a complaint</button>
+   <p>For a status call, only the latest complaint’s status is read aloud. For private cases, use My complaints.</p>
+   <button type="button" disabled={busy} onClick={()=>authorizeCall("status")}>Get code to hear latest status</button>
    <a href={'tel:'+helpline}>Call helpline</a>
   </div>}
   <p role="status">{message}</p>

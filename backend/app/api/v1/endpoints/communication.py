@@ -157,10 +157,10 @@ async def voice_stream(ws: WebSocket):
 
 
 @router.post('/citizen/contact/call')
-async def call_code(response: Response, language: str|None=Query(None,pattern="^(en|hi|mr|gu|te)$"), actor=Depends(principal), db=Depends(get_db_session)):
+async def call_code(response: Response, purpose: str=Query("register",pattern="^(register|status)$"), language: str|None=Query(None,pattern="^(en|hi|mr|gu|te)$"), actor=Depends(principal), db=Depends(get_db_session)):
     from backend.app.services.calling_agent import authorize
     response.headers['Cache-Control']='no-store'
-    return await authorize(db,actor,language)
+    return await authorize(db,actor,language,purpose)
 
 
 @router.post('/webhooks/n8n/operations')
@@ -179,3 +179,21 @@ async def operations(request: Request, db=Depends(get_db_session)):
         async with db.begin():
             await daily(db)
     return {'completed': True}
+
+
+@router.get('/admin/voice/summary')
+async def voice_summary(response: Response, actor=Depends(principal), db=Depends(get_db_session)):
+    from datetime import datetime, timezone, timedelta
+    from sqlalchemy import select, func
+    from backend.app.models.registry import AuditLog
+    if not actor.user_id or not actor.allows('intelligence:admin'):
+        raise HTTPException(403, 'Administrator permission required')
+    response.headers['Cache-Control']='no-store'
+    counts=dict(started=0, registered=0, status_played=0, incomplete=0)
+    rows=await db.execute(select(AuditLog.action,func.count()).where(
+        AuditLog.subject_type=='voice_call',
+        AuditLog.created_at>=datetime.now(timezone.utc)-timedelta(days=1),
+        AuditLog.action.in_(['voice.'+key for key in counts])).group_by(AuditLog.action))
+    for action,total in rows:
+        counts[action.removeprefix('voice.')]=total
+    return counts

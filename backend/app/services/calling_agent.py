@@ -11,14 +11,14 @@ import struct
 import unicodedata
 from backend.app.agents.tracing import trace_step
 from datetime import datetime, timedelta, timezone
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import HTTPException, WebSocketDisconnect
 from sqlalchemy import select
 
 from backend.app.core.config import settings as cfg
 from backend.app.infrastructure.database.session import AsyncSessionFactory
-from backend.app.models.registry import IdempotencyRecord, User
+from backend.app.models.registry import IdempotencyRecord, User, AuditLog
 from backend.app.schemas.citizen import DraftCreate, DraftFields, Confirm
 from backend.app.services.citizen_service import CitizenService
 from backend.app.services.contact_identity import bound, identity, record, SCOPE
@@ -57,7 +57,7 @@ def ready():
                 and len(cfg.communication_binding_secret)>=32 and not cfg.isolated_demo_mode)
 
 
-async def authorize(db, actor, language=None):
+async def authorize(db, actor, language=None, purpose="register"):
     if not ready() or not actor.allows('citizen:self'):
         raise HTTPException(409, 'Calling unavailable')
     async with db.begin():
@@ -85,7 +85,7 @@ async def authorize(db, actor, language=None):
         grant.request_hash=fingerprint('call',user.phone_number+':'+code)
         grant.expires_at=now+timedelta(minutes=5)
         grant.status='pending'
-        grant.response_snapshot={'language':lang}
+        grant.response_snapshot={'language':lang, 'purpose':purpose}
         return {'code':code}
 
 
@@ -128,9 +128,13 @@ async def conversation(ws, start, frames, client):
             logger.warning('exotel stage=no_active_code')
             return
         lang=(grant.response_snapshot or {}).get('language','en')
+        purpose=(grant.response_snapshot or {}).get('purpose','register')
         deadline=grant.expires_at
         expected=grant.request_hash
         grant.status='used'
+        execution=uuid4()
+        db.add(call_event(execution,'started'))
+    ws.state.execution=execution
     q=QUESTIONS[lang]
 
     async def say(text):
@@ -181,6 +185,16 @@ async def conversation(ws, start, frames, client):
                 for c in spoken if not c.isspace() and c not in '-.,।')
     if datetime.now(timezone.utc)>=deadline or not re.fullmatch('[0-9]{6}',pin) or not hmac.compare_digest(expected,fingerprint('call',phone+':'+pin)):
         logger.warning('exotel stage=code_rejected')
+        return
+    if purpose=='status':
+        from backend.app.services.call_status import latest
+        async with AsyncSessionFactory() as db, db.begin():
+            response=await latest(db,uid,phone,lang)
+        if response:
+            await say(response)
+            ws.state.outcome='status_played'
+        return
+    if purpose!='register':
         return
     answers=[]
     from backend.app.api.v1.endpoints.assistance import Intake, intake_advisory
@@ -233,10 +247,18 @@ async def conversation(ws, start, frames, client):
         receipt=await CitizenService(db,uid).confirm(UUID(draft['draft_id']),Confirm(
             expected_draft_version=draft['version'],citizen_confirmed=True,confirmed_fields=fields),
             'call:'+start['call_sid'],transaction=False,external=True,call_answers=answers)
+    ws.state.outcome='registered'
     await say(q[8]+' '+' '.join(receipt['tracking_reference']))
 
 
+def call_event(execution, outcome):
+    return AuditLog(actor_type='system', action='voice.'+outcome,
+                    subject_type='voice_call', subject_id=execution)
+
+
 async def stream(ws):
+    ws.state.execution=None
+    ws.state.outcome='incomplete'
     await ws.accept()
     logger.info('exotel stage=socket_accepted')
     try:
@@ -268,6 +290,12 @@ async def stream(ws):
     except Exception as exc:
         logger.warning('exotel stage=interrupted error_type=%s',type(exc).__name__)
     finally:
+        if ws.state.execution:
+            try:
+                async with asyncio.timeout(3), AsyncSessionFactory() as db, db.begin():
+                    db.add(call_event(ws.state.execution,ws.state.outcome))
+            except Exception:
+                logger.warning('exotel stage=audit_unavailable')
         try:
             await ws.close()
         except (RuntimeError,WebSocketDisconnect):
