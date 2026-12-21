@@ -21,7 +21,7 @@ def observations(trace_id=None):
     if host not in {'https://cloud.langfuse.com','https://us.cloud.langfuse.com','https://jp.cloud.langfuse.com'}:
         raise ValueError('Unsupported Langfuse cloud endpoint')
     now=datetime.now(timezone.utc)
-    query=urlencode({**({'traceId':trace_id} if trace_id else {}),'fields':'core','limit':10 if trace_id else 100,
+    query=urlencode({**({'traceId':trace_id} if trace_id else {}),'fields':'core' if trace_id else 'core,basic','limit':10 if trace_id else 100,
         'fromStartTime':(now-timedelta(hours=1 if trace_id else 24)).isoformat(),'toStartTime':(now+timedelta(minutes=1)).isoformat()})
     req=Request(host+'/api/public/v2/observations?'+query,headers={
         'Authorization':'Bearer '+os.environ['LANGFUSE_SECRET_KEY'],
