@@ -11,6 +11,7 @@ from backend.app.agents.incident_matching import locality_key as sql_locality
 from backend.app.agents.locality_catalog import locality_index
 from backend.app.models.registry import (
     CitizenDispute,
+    Department,
     Grievance,
     GrievanceCategory,
     ResolutionRecord,
@@ -156,54 +157,72 @@ async def operations_view(db, rows, now):
         .where(key.in_(list(catalog)), clean.c.category.is_not(None))
         .group_by(key, clean.c.category)
     )
+    # District-only totals are separate from privacy-filtered geographic warnings.
+    operational = select(Grievance.id.label("gid"), Grievance.status,
+        Grievance.submitted_at, Grievance.category_id).where(
+        case_filter(), Grievance.source_grievance_id.is_(None),
+        Grievance.submitted_at < now).subquery()
     confirmed = (
         select(ResolutionRecord.id)
         .where(
-            ResolutionRecord.grievance_id == clean.c.gid,
+            ResolutionRecord.grievance_id == operational.c.gid,
             ResolutionRecord.citizen_confirmed.is_(True),
         )
         .exists()
     )
-    disputed = select(CitizenDispute.id).where(CitizenDispute.grievance_id == clean.c.gid).exists()
+    disputed = select(CitizenDispute.id).where(CitizenDispute.grievance_id == operational.c.gid).exists()
     quality = (
         await db.execute(
             select(
-                func.count().filter((clean.c.status == "closed") & confirmed),
+                func.count().filter((operational.c.status == "closed") & confirmed),
                 func.count().filter(disputed),
-                func.count().filter(clean.c.status == "reopened"),
-            ).select_from(clean)
+                func.count().filter(operational.c.status == "reopened"),
+            ).select_from(operational)
         )
     ).one()
     group_rows = list(groups)
     warnings = detect_spikes(group_rows, catalog)
     matched = sum(current + previous for location, category, current, previous in group_rows if len(catalog.get(location, {})) == 1)
     category_rows = (await db.execute(
-        select(clean.c.category, func.count(), func.count().filter(clean.c.submitted_at >= boundary))
-        .where(clean.c.category.is_not(None))
-        .group_by(clean.c.category)
-        .having(func.count() >= MIN_GROUP)
-        .order_by(func.count().desc(), clean.c.category)
-        .limit(25)
+        select(GrievanceCategory.id, GrievanceCategory.name, Department.name,
+               func.count(operational.c.gid),
+               func.count(operational.c.gid).filter(operational.c.submitted_at >= boundary))
+        .select_from(GrievanceCategory)
+        .outerjoin(Department, Department.id == GrievanceCategory.responsible_department_id)
+        .outerjoin(operational, operational.c.category_id == GrievanceCategory.id)
+        .group_by(GrievanceCategory.id, GrievanceCategory.name, Department.name)
+        .order_by(func.count(operational.c.gid).desc(), GrievanceCategory.name)
+    )).all()
+    department_rows = (await db.execute(
+        select(Department.id, Department.name, func.count(operational.c.gid))
+        .select_from(Department)
+        .outerjoin(GrievanceCategory, GrievanceCategory.responsible_department_id == Department.id)
+        .outerjoin(operational, operational.c.category_id == GrievanceCategory.id)
+        .group_by(Department.id, Department.name)
+        .order_by(Department.name)
     )).all()
     total = await db.scalar(select(func.count()).select_from(clean))
+    operational_total = await db.scalar(select(func.count()).select_from(operational))
     category_trends = [
-        {"category": category, "count": count, "recent_count": disclose(recent),
-         "weekly_average": disclose(count - recent) / 4 if count - recent >= MIN_GROUP else None}
-        for category, count, recent in category_rows
+        {"id": str(cid), "category": name, "department": department, "count": count, "recent_count": recent}
+        for cid, name, department, count, recent in category_rows
     ]
     return {
         "start": start,
         "end": now,
         "warnings": warnings,
-        "eligible_reports": disclose(total or 0),
-        "matched_reports": disclose(matched),
+        "eligible_reports": total or 0,
+        "operational_total": operational_total or 0,
+        "department_totals": [{"id": str(did), "department": name, "count": count} for did, name, count in department_rows],
+        "unmapped_department_total": (operational_total or 0) - sum(count for _, _, count in department_rows),
+        "matched_reports": matched,
         "category_trends": category_trends,
         "preventive_recommendations": [
             {**warning, "action": "investigate recurring service disruption", "approval_required": True,
              "execution_authorized": False, "provenance": "operational_grievance_aggregates"}
             for warning in warnings
         ],
-        "confirmed": disclose(quality[0]),
-        "disputed": disclose(quality[1]),
-        "reopened": disclose(quality[2]),
+        "confirmed": quality[0],
+        "disputed": quality[1],
+        "reopened": quality[2],
     }
