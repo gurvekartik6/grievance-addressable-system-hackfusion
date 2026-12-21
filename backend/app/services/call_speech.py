@@ -1,5 +1,7 @@
 """Short telephone utterances only. No transcript, audio or credentials in logs."""
 import asyncio
+import base64
+import logging
 import io
 import os
 from pathlib import Path
@@ -9,6 +11,9 @@ import time
 import wave
 from functools import lru_cache
 import httpx
+from backend.app.core.config import settings
+
+logger = logging.getLogger(__name__)
 
 LANGUAGES = frozenset(('en','hi','mr','gu','te'))
 ENDPOINT = 'https://api.groq.com/openai/v1/audio/transcriptions'
@@ -39,8 +44,62 @@ def render(text, lang):
 prompt_audio = lru_cache(maxsize=40)(render)
 
 
+sarvam_cache = {}
+sarvam_lock = asyncio.Lock()
+sarvam_retry_after = 0.0
+
+
+async def sarvam_render(text, lang, key, model, speaker):
+    if lang not in LANGUAGES or not 0 < len(text) <= 2500:
+        raise SpeechUnavailable('Invalid synthesis request')
+    try:
+        async with asyncio.timeout(8), httpx.AsyncClient(
+                timeout=7, follow_redirects=False, trust_env=False) as client:
+            response = await client.post('https://api.sarvam.ai/text-to-speech',
+                headers={'api-subscription-key': key},
+                json={'text': text, 'language_code': lang+'-IN',
+                      'model': model, 'speaker': speaker, 'pace': 0.9,
+                      'speech_sample_rate': 8000, 'output_audio_codec': 'wav'})
+            response.raise_for_status()
+            audios = response.json()['audios']
+            if not isinstance(audios, list) or len(audios) != 1 or len(audios[0]) > 3000000:
+                raise ValueError('Invalid audio response')
+            with wave.open(io.BytesIO(base64.b64decode(audios[0], validate=True)), 'rb') as wav:
+                if (wav.getnchannels(), wav.getsampwidth(), wav.getframerate(), wav.getcomptype()) != (1, 2, 8000, 'NONE'):
+                    raise ValueError('Invalid audio format')
+                if not 0 < wav.getnframes() <= 960000:
+                    raise ValueError('Invalid audio duration')
+                pcm = wav.readframes(wav.getnframes())
+                if len(pcm) != wav.getnframes()*2 or not any(pcm):
+                    raise ValueError('Invalid audio')
+                return pcm
+    except (httpx.HTTPError, TimeoutError, ValueError, TypeError, KeyError,
+            AttributeError, EOFError, wave.Error):
+        raise SpeechUnavailable('Sarvam synthesis unavailable') from None
+
+
 async def speak(text, lang, *, fixed=False):
+    global sarvam_retry_after
     async with slots:
+        # Only public, fixed prompts may leave the service for neural synthesis.
+        # Dynamic citizen answers and tracking references remain local.
+        if fixed and settings.tts_provider == 'sarvam' and settings.sarvam_api_key:
+            cache_key = (settings.sarvam_tts_model, settings.sarvam_tts_speaker, lang, text)
+            async with sarvam_lock:
+                if cache_key in sarvam_cache:
+                    return sarvam_cache[cache_key]
+                if time.monotonic() >= sarvam_retry_after:
+                    try:
+                        pcm = await sarvam_render(text, lang, settings.sarvam_api_key,
+                                                  settings.sarvam_tts_model, settings.sarvam_tts_speaker)
+                        if len(sarvam_cache) >= 64:
+                            sarvam_cache.pop(next(iter(sarvam_cache)))
+                        sarvam_cache[cache_key] = pcm
+                        logger.info('exotel stage=tts provider=sarvam')
+                        return pcm
+                    except SpeechUnavailable:
+                        sarvam_retry_after = time.monotonic() + 60
+                        logger.warning('exotel stage=tts_fallback provider=sarvam')
         return await asyncio.to_thread(prompt_audio if fixed else render, text, lang)
 
 
