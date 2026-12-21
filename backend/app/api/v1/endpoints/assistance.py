@@ -124,7 +124,42 @@ async def admin_decision_passport(reference:str,response:Response,actor=Depends(
     saved=await db.scalar(current_intake_query(g).order_by(WorkflowExecution.created_at.desc(),WorkflowExecution.id.desc()).limit(1))
     steps=[] if not saved else (await db.scalars(select(WorkflowStep).where(WorkflowStep.workflow_execution_id==saved.id).order_by(WorkflowStep.started_at,WorkflowStep.id).limit(50))).all()
     response.headers['Cache-Control']='no-store'
-    return {'reference':g.public_reference,'status':g.status,'version':g.version,'category':c.name,'sla':risk(g.due_at,datetime.now(timezone.utc)),'decision_receipt':decision_receipt(saved,False),'workflow_execution':workflow_metadata(saved,steps)}
+    from backend.app.models.registry import AIActionLog, AgentRun, HumanReview
+    from backend.app.agents.orchestration import verify_refs
+    from backend.app.agents.active_history import history_rows
+    from backend.app.services.worker_isolation import case_filter
+    if not await db.scalar(select(Grievance.id).where(Grievance.id==g.id,case_filter())):
+        raise HTTPException(404,'Case unavailable')
+    record=(c.policy_metadata or {}).get('record') or {}
+    if c.source_category_id and (record.get('sensitive')!='FALSE' or record.get('identity_hiding')!='FALSE'):
+        raise HTTPException(404,'Case unavailable')
+    checkpoint=saved.checkpoint or {} if saved else {}
+    signal=checkpoint.get('policy_signal') or {}
+    department=await db.get(Department,c.responsible_department_id) if c.responsible_department_id else None
+    audits=[]; runs=[]; evidence=[]
+    if saved:
+        audits=(await db.scalars(select(AIActionLog).where(AIActionLog.workflow_execution_id==saved.id,AIActionLog.subject_id==g.id).limit(50))).all()
+        runs=(await db.scalars(select(AgentRun).where(AgentRun.workflow_execution_id==saved.id).limit(20))).all()
+        rows=await history_rows(db,c.source_category_id) if c.source_category_id else []
+        sources={row['grievance_id']:row for row in rows}
+        for kind in ('evidence','semantic_evidence','hybrid_evidence'):
+            refs=checkpoint.get(kind)
+            for ref in verify_refs(refs,rows,c.source_category_id)[:10] if isinstance(refs,list) else []:
+                source=sources[ref['source_reference']]
+                evidence.append({'kind':kind,'source_reference':ref['source_reference'],'historical_status':source.get('status'),'provenance':'synthetic_historical_dataset',**{key:ref[key] for key in ('similarity','semantic_score','lexical_score','score','fusion_score') if isinstance(ref.get(key),(int,float))}})
+    reviews=(await db.scalars(select(HumanReview).where(HumanReview.subject_type=='grievance',HumanReview.subject_id==g.id,HumanReview.status=='completed').order_by(HumanReview.reviewed_at.desc()).limit(20))).all()
+    return {'reference':g.public_reference,'status':g.status,'version':g.version,'category':c.name,
+        'sla':risk(g.due_at,datetime.now(timezone.utc)),
+        'decision_receipt':decision_receipt(saved,False),'workflow_execution':workflow_metadata(saved,steps),
+        'classification':{'confidence_heuristic':signal.get('confidence_heuristic'),'alternatives':None,'basis':'recorded local rule-based assessment' if signal else None},
+        'routing':{'current_category_master_department':department.name if department else None,'basis':'current category master, not a historical routing explanation'},
+        'policy':{key:signal.get(key) for key in ('urgent','automatic_routing_candidate','auto_close_allowed','human_review_required')},
+        'priority_assessment':{'current_priority':g.priority,'current_due_at':g.due_at,'recorded_sla':checkpoint.get('sla'),'master_default_priority':record.get('default_priority')},
+        'historical_evidence':evidence,'retrieval_mode':checkpoint.get('retrieval_mode'),
+        'recorded_actions':[{'action':a.action_name,'summary':a.sanitized_summary,'outcome':a.outcome,'policy_outcome':a.policy_outcome,'confidence':a.confidence} for a in audits],
+        'human_reviews':[{'type':review.review_type,'status':review.status,'reviewed_at':review.reviewed_at} for review in reviews],
+        'agent_runs':[{'agent':run.agent_name,'provider':run.model_provider,'model':run.model_name,'confidence':run.confidence,'trace_reference':run.trace_id,'status':run.status} for run in runs],
+        'limitations':['Historical evidence does not verify current conditions.','Confidence is heuristic, not calibrated.','Unrecorded alternatives and decision reasons are unavailable.']}
 
 @router.get('/officer/grievances/{gid}/action-plan')
 async def action_plan(gid:UUID,response:Response,actor=Depends(principal),db=Depends(get_db_session)):
