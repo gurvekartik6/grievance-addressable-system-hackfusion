@@ -174,10 +174,16 @@ async def operations_view(db, rows, now):
             ).select_from(clean)
         )
     ).one()
+    warnings = detect_spikes(groups, catalog)
     return {
         "start": start,
         "end": now,
-        "warnings": detect_spikes(groups, catalog),
+        "warnings": warnings,
+        "preventive_recommendations": [
+            {**warning, "action": "investigate recurring service disruption", "approval_required": True,
+             "execution_authorized": False, "provenance": "operational_grievance_aggregates"}
+            for warning in warnings
+        ],
         "confirmed": disclose(quality[0]),
         "disputed": disclose(quality[1]),
         "reopened": disclose(quality[2]),
