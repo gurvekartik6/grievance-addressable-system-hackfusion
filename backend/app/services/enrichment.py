@@ -180,6 +180,20 @@ async def enrich(db,event):
         result['execution_authorized']=True
         run=await db.get(AgentRun,agent_id)
         run.output_summary={'outcome':result['outcome'],'execution_authorized':True,'simulated':True}
+    if not protected_case and workflow.status=='completed':
+        result['decision_explanation']={
+            'selected_category':c.name,
+            'routing_basis':'Category master responsible department at assessment',
+            'responsible_department_id':str(c.responsible_department_id) if c.responsible_department_id else None,
+            'classification_basis':'Previously selected category checked by local advisory rules',
+            'policy_outcome':result['outcome'],
+            'missing_fields':result.get('missing_fields',[]),
+            'recommendation':('Review missing intake details' if result['outcome']=='clarification_required' else
+                'Review grievance and authorize appropriate action' if result['outcome']=='human_review_required' else
+                'Review recorded simulated fulfillment' if resolution else 'Manual review required'),
+            'priority_at_assessment':g.priority,
+            'due_at_assessment':g.due_at.isoformat() if g.due_at else None,
+        }
     workflow.trace_id=result.get('trace_reference')
     workflow.checkpoint={**result,'version':g.version,'policy_id':str(p.id),'policy_version':p.version}
     workflow.completed_at=datetime.now(timezone.utc)
