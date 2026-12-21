@@ -31,6 +31,7 @@ async def run(factory=None, once=False):
         except Exception:
             logging.warning('Offline evidence indexing unavailable')
     next_recovery=0
+    next_workflow_recovery=0
     async def heartbeat(healthy):
         nonlocal last_heartbeat
         current=asyncio.get_running_loop().time()
@@ -63,6 +64,13 @@ async def run(factory=None, once=False):
                     receipt=False
                     last_error=datetime.now(timezone.utc)
                     logging.exception('Citizen receipt processing failed')
+                if not once and settings.n8n_outbox_mode and now>=next_workflow_recovery:
+                    next_workflow_recovery=now+180
+                    try:
+                        from backend.app.services.n8n_completion import recover_workflows
+                        await recover_workflows(factory)
+                    except Exception:
+                        logging.warning("Workflow recovery postponed")
                 async with factory() as db: monitored=await monitor_one(db)
                 if not monitored:
                     async with factory() as db: monitored=await predictive_monitor(db)

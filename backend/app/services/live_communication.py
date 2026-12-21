@@ -58,7 +58,9 @@ def n8n_ready():
     try:
         url=urlsplit(settings.n8n_webhook_url)
         return bool(url.scheme=='https' and url.hostname and not url.username and not url.password
-                    and not url.fragment and url.port in (None,443) and settings.n8n_webhook_token)
+                    and not url.fragment and url.port in (None,443) and settings.n8n_webhook_token
+                    and (not settings.n8n_outbox_mode or (len(settings.n8n_callback_secret)>=32
+                    and settings.n8n_callback_secret!=settings.n8n_webhook_token)))
     except ValueError:
         return False
 
@@ -103,8 +105,17 @@ async def enqueue_n8n(db,event,g,c):
         await enqueue(db,event,g,'n8n')
 
 async def enqueue(db,event,g,channel,*,citizen_id=None,user_id=None,binding=None):
+    route={}
+    if channel=='n8n' and settings.n8n_outbox_mode:
+        meta=event.payload or {}
+        kind=event.event_type
+        if kind=='grievance.submitted' and meta.get('origin') in ('exotel','offline'):
+            kind=meta['origin']+'.submitted'
+        elif kind=='execution.sla_alert' and meta.get('status')=='breached':
+            kind='execution.sla_breached'
+        route={'workflow_kind':kind}
     nid=uuid5(NAMESPACE_URL,f'jansahayak:live:{event.id}:{channel}:{citizen_id or user_id or "workflow"}')
-    row=await db.scalar(insert(Notification).values(id=nid,citizen_id=citizen_id,recipient_user_id=user_id,channel=channel,template_key=event.event_type,status='pending',payload={'simulated':False,'event_id':str(event.id),'grievance_id':str(g.id),**({'binding':binding} if binding else {})}).on_conflict_do_nothing(index_elements=['id']).returning(Notification.id))
+    row=await db.scalar(insert(Notification).values(id=nid,citizen_id=citizen_id,recipient_user_id=user_id,channel=channel,template_key=event.event_type,status='pending',payload={**route,'simulated':False,'event_id':str(event.id),'grievance_id':str(g.id),**({'binding':binding} if binding else {})}).on_conflict_do_nothing(index_elements=['id']).returning(Notification.id))
     if row:
         dispatch = OutboxEvent(aggregate_type='notification',aggregate_id=nid,event_type=EVENT,payload={'notification_id':str(nid)})
         # Signed journal completion can release these messages early. A missing
@@ -163,7 +174,12 @@ def send(channel,target,event,nid,event_id,reply=None,*,language='en',citizen=Fa
             raise ValueError('Unverified SMS acknowledgement')
         return sid
     if channel=='n8n':
-        result=post_json(settings.n8n_webhook_url,{'Authorization':'Bearer '+settings.n8n_webhook_token,'Idempotency-Key':str(nid)},{'event_id':event_id,'dispatch_id':str(nid),'event_type':event})
+        headers={'Authorization':'Bearer '+settings.n8n_webhook_token,'Idempotency-Key':str(nid)}
+        if settings.n8n_outbox_mode:
+            from backend.app.services.n8n_completion import completion_headers
+            headers.update(completion_headers(nid,event_id))
+        result=post_json(settings.n8n_webhook_url,headers,
+                         {'event_id':event_id,'dispatch_id':str(nid),'event_type':event})
         if result.get('accepted') is not True or result.get('dispatch_id')!=str(nid):raise ValueError('Unverified workflow acknowledgement')
         return result['dispatch_id']
     raise ValueError('Unsupported provider')
@@ -211,6 +227,7 @@ def record_dispatch(db,n,stage,reason):
         'rate_limited':'Provider explicitly rate limited dispatch; bounded retry policy applied.',
         'provider_accepted':'Provider acknowledged dispatch; final delivery or workflow completion is not inferred.',
     }
+    if n.channel=='n8n':logger.info('n8n stage=%s dispatch_id=%s reason=%s',stage,n.id,reason)
     if n.channel=='whatsapp':logger.info('whatsapp_agent stage=%s notification_id=%s reason=%s',stage,n.id,reason)
     if n.channel=='email':logger.info('email_agent stage=%s notification_id=%s reason=%s',stage,n.id,reason)
     db.add(automated_event(actor_type='AI_SYSTEM',action_name='communication.'+stage,subject_type='notification',
@@ -226,7 +243,7 @@ async def process_live_one(factory):
             n=await db.get(Notification,event.aggregate_id)
             if event.aggregate_type!='notification' or not n:
                 event.status='dead_letter';event.last_error='Notification missing';return True
-            if n.channel=='whatsapp' and n.status!='pending':
+            if n.status!='pending':
                 event.status='dead_letter';event.last_error='Dispatch already claimed';return True
             payload=n.payload or {}
             sandbox_send=n.channel=='whatsapp' and sandbox.active()
@@ -287,9 +304,13 @@ async def process_live_one(factory):
             record_dispatch(db,n,'claimed','pending_provider_evidence')
             event.status='dead_letter';event.last_error='Delivery outcome unknown; reconcile with provider'
             eid,nid,channel,kind,event_id=event.id,n.id,n.channel,n.template_key,payload['event_id']
+            if channel=='n8n' and settings.n8n_outbox_mode:
+                kind=payload.get('workflow_kind',kind)
     try:
         from backend.app.agents.tracing import trace_step
-        with trace_step('whatsapp_dispatch' if sandbox_send else 'provider_dispatch'):
+        stage={'whatsapp':'whatsapp_dispatch','sms':'sms_dispatch','email':'email_dispatch',
+               'n8n':'n8n_dispatch'}.get(channel,'provider_dispatch')
+        with trace_step(stage,UUID(str(nid)).hex):
             if channel in ('email','sms','whatsapp'):
                 receipt=await asyncio.to_thread(send,channel,target,kind,nid,event_id,reply,language=language,citizen=citizen_email)
             else:
@@ -337,6 +358,10 @@ async def process_live_one(factory):
             n=await db.scalar(select(Notification).where(Notification.id==nid).with_for_update())
             if not e or not n:return True
             if n.status in ('workflow_completed','workflow_failed'):return True
+            if channel=='n8n' and settings.n8n_outbox_mode:
+                # A response without the signed completion is not a successful execution.
+                logger.warning('n8n_missing_completion dispatch_id=%s',nid)
+                return True
             now=datetime.now(timezone.utc)
             n.status='provider_accepted';n.provider_reference=receipt;n.sent_at=now;n.last_error=None
             if channel in ('email','sms','whatsapp'):

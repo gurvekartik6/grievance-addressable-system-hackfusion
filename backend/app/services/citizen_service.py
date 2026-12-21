@@ -102,7 +102,7 @@ class CitizenService:
                     # Never persist a second copy of complaint content in idempotency metadata.
                     return await self.recover_draft(old.resource_id)
             row = GrievanceDraft(citizen_user_id=self.user_id, language=data.language,
-                draft_payload={'schema_version':1,'fields':fields,'input_mode':data.input_mode,'transcript':data.transcript}, version=1,
+                draft_payload={'schema_version':1,'fields':fields,'input_mode':data.input_mode,'offline':bool(key and key.startswith('offline:')),'transcript':data.transcript}, version=1,
                 draft_status='needs_clarification' if missing_fields(fields) else 'awaiting_citizen_confirmation',
                 expires_at=datetime.now(timezone.utc)+timedelta(days=7))
             self.db.add(row)
@@ -188,7 +188,9 @@ class CitizenService:
                 SLARecord(grievance_id=g.id,target_at=due,calculation_snapshot={'sla_days':category.sla_days,'basis':'calendar_days','base_priority':base_priority,'reported_impact_review_priority':priority}),
                 GrievanceStatusHistory(grievance_id=g.id,new_status='submitted',changed_by_user_id=self.user_id),
                 AuditLog(actor_user_id=self.user_id,actor_type='citizen',action='grievance.submitted',subject_type='grievance',subject_id=g.id),
-                OutboxEvent(aggregate_type='grievance',aggregate_id=g.id,event_type='grievance.submitted',payload={'grievance_id':str(g.id),'version':1}),
+                OutboxEvent(aggregate_type='grievance',aggregate_id=g.id,event_type='grievance.submitted',payload={'grievance_id':str(g.id),'version':1,
+                    **({'origin':'exotel'} if external and key.startswith('call:') else
+                       {'origin':'offline'} if row.draft_payload.get('offline') else {})}),
             ])
             # Queue a privacy-minimal receipt only for an eligible case and a
             # verified OIDC email already bound to this exact citizen account.

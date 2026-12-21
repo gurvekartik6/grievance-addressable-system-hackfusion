@@ -30,6 +30,10 @@ async def list_drafts(response: Response,offset: int=Query(0,ge=0),limit: int=Qu
 @router.post('/citizen/drafts', status_code=201)
 async def create(data: DraftCreate,key: str|None=Header(default=None,alias='Idempotency-Key',min_length=1,max_length=200),s=Depends(service)):
     if key is not None and not key.strip(): raise HTTPException(422,'Empty idempotency key')
+    if key and key.startswith('offline:'):
+        from backend.app.agents.tracing import trace_step
+        with trace_step('offline_sync'):
+            return await s.create_draft(data,key=key)
     return await s.create_draft(data,key=key) if key is not None else await s.create_draft(data)
 
 @router.get('/citizen/drafts/{draft_id}')

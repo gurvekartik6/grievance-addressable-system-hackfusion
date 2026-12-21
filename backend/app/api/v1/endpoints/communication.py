@@ -108,8 +108,10 @@ async def external_session(data:ExternalSession,response:Response,actor=Depends(
 async def n8n_webhook(request:Request,db=Depends(get_db_session)):
     from backend.app.services.n8n_completion import verify,observe
     dispatch_id,event_id,status=verify(await provider_callbacks.bounded_body(request),request.headers)
-    async with db.begin():
-        await observe(db,dispatch_id,event_id,status)
+    from backend.app.agents.tracing import trace_step
+    with trace_step('n8n_completion',dispatch_id.hex):
+        async with db.begin():
+            await observe(db,dispatch_id,event_id,status)
     return {'received':True}
 
 
@@ -153,7 +155,7 @@ async def voice_stream(ws: WebSocket):
 
 
 @router.post('/citizen/contact/call')
-async def call_code(response: Response, actor=Depends(principal), db=Depends(get_db_session)):
+async def call_code(response: Response, language: str|None=Query(None,pattern="^(en|hi|mr|gu|te)$"), actor=Depends(principal), db=Depends(get_db_session)):
     from backend.app.services.calling_agent import authorize
     response.headers['Cache-Control']='no-store'
-    return await authorize(db,actor)
+    return await authorize(db,actor,language)

@@ -13,7 +13,9 @@ async def monitor_one(db):
         if not breached:
             s.warning_at = now
         if breached:
-            s.breached_at=now
-            db.add(AuditLog(actor_type='system',action='execution.sla_breached',subject_type='grievance',subject_id=g.id,after_snapshot={'status':'breached'}))
+            from backend.app.agents.tracing import trace_step
+            with trace_step('sla_escalation'):
+                s.breached_at=now
+                db.add(AuditLog(actor_type='system',action='execution.sla_breached',subject_type='grievance',subject_id=g.id,after_snapshot={'status':'breached'}))
         db.add(OutboxEvent(aggregate_type='grievance',aggregate_id=g.id,event_type='execution.sla_alert',payload={'grievance_id':str(g.id),'status':s.status}))
         return True

@@ -28,7 +28,7 @@ function tools(){
  get('tools').textContent=help[select.value];
  get('footer').textContent=help[select.value];
  let phone='';try{phone=localStorage.getItem('js-helpline')}catch{}
- if(/^\+[1-9]\d{7,14}$/.test(phone)){get('call').href='tel:'+phone;get('call').hidden=false}
+ if(/^\+[1-9]\d{7,14}$/.test(phone)){get('call').href='tel:'+phone;get('call').hidden=false;get('call-note').hidden=false}
 }
 tools();select.addEventListener('change',tools);
 import {vault,record,seal} from '/pwa/vault.js';
@@ -109,3 +109,4 @@ get('erase').onclick=async()=>{
  }catch{result.textContent='Could not erase all saved copies.'}
 };
 window.addEventListener('pagehide',()=>{reset();result.textContent=''});
+
