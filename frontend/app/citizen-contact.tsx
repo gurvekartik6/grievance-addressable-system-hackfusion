@@ -56,9 +56,9 @@ export default function CitizenContact({token,lang,logout}:{token:string;lang:st
   </form>
   {data?.phone&&/^\+[1-9]\d{7,14}$/.test(helpline)&&<div>
    <p>Call from your verified phone. Groq transcribes your speech, including the one-time call code. Answers are saved as a draft. JanSahayak does not store call audio. Only confirm after hearing the details. If disconnected, open Register → Recover saved complaints. A new call requires a new code.</p>
-   <button type="button" disabled={busy} onClick={()=>authorizeCall("register")}>Get code to register a complaint</button>
+   <button type="button" disabled={busy} onClick={()=>authorizeCall("register")}>Get Code to Register Complaint</button>
    <p>For a status call, only the latest complaint’s status is read aloud. For private cases, use My complaints.</p>
-   <button type="button" disabled={busy} onClick={()=>authorizeCall("status")}>Get code to hear latest status</button>
+   <button type="button" disabled={busy} onClick={()=>authorizeCall("status")}>Get Code to Check Complaint Status</button>
    <a href={'tel:'+helpline}>Call helpline</a>
   </div>}
   <p role="status">{message}</p>
