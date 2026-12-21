@@ -8,7 +8,6 @@ import { beginLogin, loginEnabled, providerLogout, type Portal } from '../lib/lo
 import { useSession } from './session';
 import { Feedback } from './feedback';
 import { PwaNotice, usePwa } from './pwa-provider';
-import DemoLogin from './demo-login';
 import Preferences from './preferences';
 import AuthShell from './auth-shell';
 import dynamic from 'next/dynamic';
@@ -122,9 +121,9 @@ export default function Home({ route }: { route?: number }) {
   const { online } = usePwa();
   const paths = ['citizen', 'officer', 'department', 'admin'];
   const router = useRouter();
-  const specialist = !!(access.reviewer||access.monitor||access.helpdesk);
+  const specialist = !!(access.reviewer||access.helpdesk);
   const specialView = specialist && (route===undefined || !access[paths[route]]);
-  const specialistTitle = tr(lang,access.reviewer?'Independent review':access.monitor?'System health':'Assisted registration');
+  const specialistTitle = tr(lang,access.reviewer?'Independent review':'Assisted registration');
   useEffect(() => {
     if (session && !specialist && route === undefined) {
       const target = ['admin', 'department', 'officer', 'citizen'].find((p) => access[p]);
@@ -218,7 +217,7 @@ export default function Home({ route }: { route?: number }) {
             <option value="te">తెలుగు</option>
           </select>
           <details className="m45-account-menu"><summary>{tr(lang, "Menu")}</summary><div className="m45-menu-panel"><Link href="/how-it-works#portal-guides">{tr(lang,"User guide")}</Link><Link href="/faq">{tr(lang,"Help & FAQ")}</Link><Preferences lang={lang} />
-          {session && loginEnabled && process.env.NEXT_PUBLIC_ISOLATED_DEMO !== 'true' && (
+          {session && loginEnabled && (
             <button
               type="button"
               disabled={signing}
@@ -274,7 +273,6 @@ export default function Home({ route }: { route?: number }) {
         {!session ? (
           <AuthShell lang={lang} role={route === undefined ? tr(lang, 'My workspace') : w[route]}>
             <p>{tr(lang, 'Sign in to access your authorized services.')}</p>
-            <DemoLogin lang={lang} />
             {loginEnabled && (
               <button disabled={!online || checking || signing} onClick={() => void signIn()}>
                 {tr(lang, 'Sign in')}

@@ -107,6 +107,8 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_security(self):
+        if self.environment == 'production' and self.simulated_channels:
+            raise ValueError('Simulation requires a test environment')
         if self.live_channels and (self.isolated_demo_mode or self.simulated_channels or self.environment!="production"):
             raise ValueError("Live delivery requires production and cannot mix with simulation")
         if self.external_intake_enabled and not self.live_channels:

@@ -3,7 +3,7 @@ from pydantic import BaseModel, Field
 from datetime import UTC, date, datetime
 from backend.app.agents.district_insights import historical_view, operations_view
 from backend.app.core.auth import principal
-from backend.app.agents.civic import report, simulate
+from backend.app.agents.civic import report
 from backend.app.agents.active_history import history_rows
 from backend.app.infrastructure.database.session import get_db_session
 router=APIRouter()
@@ -24,26 +24,6 @@ async def analytics(actor=Depends(principal),db=Depends(get_db_session)):
                 candidates[log.subject_id]['human_status']=log.after_snapshot['decision']
     return result
 
-class Scenario(BaseModel):
-    queue:int=Field(ge=0,le=100000)
-    staff:int=Field(ge=1,le=100000)
-    jobs_per_staff_day:int=Field(ge=1,le=100000)
-    arrivals_per_day:int=Field(ge=0,le=100000)
-    sla_days:int=Field(ge=1,le=100000)
-    snapshot:datetime
-    staff_change:int=Field(default=0,ge=-100000,le=100000)
-    extra_arrivals:int=Field(default=0,ge=0,le=100000)
-    department_unavailable:bool=False
-    revised_sla_days:int|None=Field(default=None,ge=1,le=100000)
-
-@router.post('/admin/civic-intelligence/simulate')
-async def simulation(body:Scenario, actor=Depends(principal)):
-    authorize(actor)
-    if body.snapshot.utcoffset() is None:
-        raise HTTPException(422,'Snapshot must include timezone')
-    if body.staff + body.staff_change < 0:
-        raise HTTPException(422, 'Cannot remove more staff than available')
-    return simulate(**body.model_dump())
 
 
 from uuid import UUID

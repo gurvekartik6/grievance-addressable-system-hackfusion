@@ -89,6 +89,6 @@ export default function DistrictOverview({token,lang,logout,onChange}:WorkspaceP
   {!data.months.length&&<p>{t('No publishable data yet.')}</p>}
   {data.months.map(m=><div className="month-bar" key={m.month}><span>{m.month}</span>{m.on_time!==null&&<progress max={m.total} value={m.on_time} aria-label={m.month}/>}<strong>{pct(m.on_time,m.total)}</strong></div>)}
   <h3>{t('Geographic hotspots')}</h3><Heatmap key={data.as_of} cells={data.cells} lang={lang}/></article></div>}</>}
-  <div className="district-links">{[['Analytics','analytics'],['Disputes','disputes'],['Staff accounts','invitations'],['System health','devops'],['AI monitoring','operations'],['Simulation','simulation']].map(([label,target])=><button type="button" key={target} onClick={()=>onChange(target)}>{t(label)} →</button>)}</div>
+  <div className="district-links">{[['Analytics','analytics'],['Disputes','disputes'],['Staff accounts','invitations']].map(([label,target])=><button type="button" key={target} onClick={()=>onChange(target)}>{t(label)} →</button>)}</div>
  </section>
 }

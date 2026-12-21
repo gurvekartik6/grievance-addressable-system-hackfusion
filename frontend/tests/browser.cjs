@@ -4,11 +4,7 @@ const assert = require('node:assert/strict');
  const browser = await chromium.launch({headless:true});
  async function navTo(page,name){
    const nav=page.locator('.service-navigation');
-   const mobile=await nav.locator('.m45-more summary').isVisible();
-   const direct=nav.locator('.m45-primary').getByRole('button',{name,exact:true});
-   if(await direct.count()){await direct.click();return}
-   if(mobile){const more=nav.locator('.m45-more');if(!await more.evaluate(x=>x.open))await more.locator('summary').click();await more.getByRole('button',{name,exact:true}).click();if(await more.evaluate(x=>x.open))await more.locator('summary').click()}
-   else {const advanced=nav.locator('.workspace-advanced');const target=nav.locator('.m45-desktop button').filter({has:page.getByText(name,{exact:true})});if(!await target.isVisible()&&await advanced.count())await advanced.locator('summary').click();await target.click()}
+   await nav.getByRole('button',{name,exact:true}).click()
  }
  async function assertControlDensity(page,selector,label){
   await page.setViewportSize({width:1280,height:844});
@@ -133,7 +129,7 @@ const assert = require('node:assert/strict');
    if(path.endsWith('/TEST-1/timeline'))return route.fulfill({json:[{status:'submitted',at:'2026-01-01T00:00:00Z'},{status:'resolved',at:'2026-01-02T00:00:00Z'}]});
    if(path.endsWith('/workspace/channel-consent'))return route.fulfill({json:{live_enabled:false,channels:[]}});
    if(path.endsWith('/citizen/external-intake'))return route.fulfill({json:[]});
-   if(path.endsWith('/workspace/notifications')&&notificationLoads++===0)return route.fulfill({json:[{id:'demo-notice-1',event:'grievance.submitted',status:'simulated_delivered',channel:'whatsapp',at:'2026-01-01T00:00:00Z',reference:'TEST-1',message:'Synthetic receipt',attempts:1,simulated:true},{id:'demo-notice-2',event:'grievance.submitted',status:'pending',channel:'in_app',at:'2026-01-01T00:00:00Z',reference:'TEST-1'}]});
+   if(path.endsWith('/workspace/notifications')&&notificationLoads++===0)return route.fulfill({json:[{id:'demo-notice-1',event:'grievance.submitted',status:'delivered',channel:'whatsapp',at:'2026-01-01T00:00:00Z',reference:'TEST-1',message:'Synthetic receipt',attempts:1},{id:'demo-notice-2',event:'grievance.submitted',status:'pending',channel:'in_app',at:'2026-01-01T00:00:00Z',reference:'TEST-1'}]});
    if(path.endsWith('/synthetic-case/lifecycle')) return route.fulfill({json:{status:lifecycleStatus,version:lifecycleVersion,resolution:'Synthetic resolution'}});
    if(path.endsWith('/synthetic-case/resolution/dispute')){
     assert.deepEqual(route.request().postDataJSON(),{version:5,text:'Issue remains'});
@@ -295,7 +291,7 @@ const assert = require('node:assert/strict');
   assert.equal(await page.getByRole('button',{name:'Sign out'}).count(),0);
 
   // Each staff portal uses a separate account and only unlocks after enrollment.
-  for(const [portal,title,heading,menu] of [['officer','Officer','Officer workspace','My work'],['department','Department administrator','Department coordination','Department inbox'],['admin','Administrator','District analytics','AI monitoring']]){
+  for(const [portal,title,heading,menu] of [['officer','Officer','Officer workspace','My work'],['department','Department administrator','Department coordination','Department inbox'],['admin','Administrator','District analytics','Staff accounts']]){
    const context=await browser.newContext();
    try{
     const staffPage=await context.newPage();
@@ -322,9 +318,6 @@ const assert = require('node:assert/strict');
      if(path.endsWith('/assignee-options'))return route.fulfill({json:[{id:'off1',name:'Assigned officer',email:'assigned@staff.local.org',active:true,available:true,active_workload:0,capacity:20},{id:'off2',name:'Unavailable',email:'inactive@staff.local.org',active:false,available:false,active_workload:0,capacity:20}]});
      if(path.endsWith('/department/officers'))return route.fulfill({json:{department_id:'synthetic-dept',department_name:'Water',officers:[{id:'off1',name:'First',email:'assigned@staff.local.org',active:true,active_workload:1,capacity:20}],pending:[]}});
      if(path.endsWith('/lifecycle'))return route.fulfill({json:{status:'triage',version:2}});
-     if(path.endsWith('/intelligence/synthetic-examples'))return route.fulfill({json:[{source_id:'SYN-1',category_id:'CAT-1',description:'Fictional water issue'}]});
-     if(path.endsWith('/intelligence/synthetic-demo')){assert.deepEqual(route.request().postDataJSON(),{source_id:'SYN-1',consent:true});return route.fulfill({json:{source_id:'SYN-1',category_agreement:true,execution_authorized:false,outcome:'human_review_required',classification:{draft:{category_id:'CAT-1',language:'en',description:'Fictional water issue',locality:''},missing_fields:['locality']},semantic:{hybrid_evidence:[],duplicate_candidates:[]}}})}
-     if(path.endsWith('/intelligence'))return route.fulfill({json:{case_summary:{reference:'TEST-STAFF-001',description:'Synthetic complaint',category:'Water',locality:'Demo',language:'en',status:'triage'},outcome:'human_review_required',sla:'within_sla',policy_version:1,version:2,workflow_execution:{type:'intake_advisory',status:'completed',started_at:null,completed_at:null,steps:[{key:'advisory',type:'langgraph',status:'completed',attempts:1,started_at:null,completed_at:null}]},evidence:[],duplicate_candidates:[]}});
      if(path.endsWith('/admin/civic-intelligence'))return route.fulfill({json:{hotspots:[],graph:[],limitations:[],historical_unresolved_workload:{},recommendations:[]}});
      if(path.endsWith('/admin/staff-departments')&&route.request().method()==='POST'){
        const body=route.request().postDataJSON();
@@ -383,11 +376,9 @@ const assert = require('node:assert/strict');
     assert.equal(await staffPage.locator('.channel-consent-panel').count(),0);
     assert.equal(await staffPage.getByRole('button',{name:'Refresh notifications'}).count(),0);
     await staffPage.locator('.user-guide').getByRole('heading',{name:'User guide',exact:true}).waitFor();
+    assert.equal(await staffPage.locator('.service-navigation').getByText(/^(AI monitoring|System health|Simulation|Recovery|Community publication|Advanced tools|Intelligence)$/i).count(),0);
     await navTo(staffPage,menu);
     if(portal==='admin'){
-      await staffPage.getByRole('heading',{name:'Live operational intelligence'}).waitFor();
-      await staffPage.getByText('No qualifying spikes.',{exact:true}).waitFor();
-      await staffPage.getByRole('button',{name:'Staff accounts',exact:true}).click();
       await staffPage.getByRole('heading',{name:'Department administrators · 0/20'}).waitFor();
       assert.equal(await staffPage.getByRole('button',{name:'Invite officer',exact:true}).count(),10);
       assert.equal(await staffPage.getByRole('button',{name:'Invite department administrator',exact:true}).count(),10);
@@ -444,8 +435,7 @@ const assert = require('node:assert/strict');
        await staffPage.getByText('assigned@staff.local.org',{exact:true}).waitFor();
        await staffPage.getByRole('button',{name:'Deactivate'}).waitFor();
 
-       await navTo(staffPage,'Intelligence');await staffPage.getByRole('button',{name:'Load advisory intelligence',exact:true}).click();await staffPage.getByText('Recorded workflow execution',{exact:true}).waitFor();await staffPage.getByRole('heading',{name:'Six capability evidence',exact:true}).waitFor();await staffPage.getByText('Synthetic complaint',{exact:true}).waitFor();await staffPage.getByText('External AI · Synthetic data only',{exact:true}).click();await staffPage.getByLabel('Synthetic example',{exact:true}).selectOption('SYN-1');assert.equal(await staffPage.getByRole('button',{name:'Run Gemini assessment'}).isDisabled(),true);await staffPage.getByLabel('I agree to send the selected synthetic example to Gemini.').check();await staffPage.getByRole('button',{name:'Run Gemini assessment'}).click();await staffPage.getByRole('heading',{name:'Gemini assessment returned'}).waitFor();await staffPage.getByRole('button',{name:'Open case lifecycle',exact:true}).click();
-       await staffPage.getByRole('button',{name:'Approve and assign',exact:true}).waitFor()
+       assert.equal(await staffPage.locator('.service-navigation').getByText('Intelligence',{exact:true}).count(),0);
      }else{
        await staffPage.getByRole('button',{name:'Accept complaint',exact:true}).waitFor();
        assert.equal(await staffPage.getByRole('button',{name:'Approve and assign'}).count(),0)

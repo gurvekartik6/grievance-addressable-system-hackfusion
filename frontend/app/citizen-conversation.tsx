@@ -101,6 +101,19 @@ export default function CitizenConversation({token,lang,categories,profileName,l
 
  useEffect(()=>{Speech('speechSynthesis' in window);return()=>{if('speechSynthesis' in window)window.speechSynthesis.cancel()}},[]);
  function speak(text:string){if(!speech)return;window.speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t(text));u.lang=({en:'en-IN',hi:'hi-IN',mr:'mr-IN',gu:'gu-IN',te:'te-IN'} as Record<string,string>)[lang]||'en-IN';window.speechSynthesis.speak(u)}
+ const [topic,setTopic]=useState('');
+ useEffect(()=>{
+   try {
+     const key=new URLSearchParams(location.search).get('topic')||sessionStorage.getItem('jansahayak.topic');
+     sessionStorage.removeItem('jansahayak.topic');
+     const topics=new Map([['road','Roads and public infrastructure'],['water','Water supply'],['waste','Sanitation and waste'],['light','Street lighting'],['service','Public service delivery'],['other','Other civic issues']]);
+     if(key && topics.has(key)){
+       const label=topics.get(key)!;
+       setTopic(label);
+       if(key!=='other')Answer(previous=>previous||tr(lang,label)+' — ');
+     }
+   } catch {}
+ },[]);
  const questions={issue:'What problem are you facing?',place:'Where did this happen? Enter your village, ward or locality.',name:'What name should we use for this complaint?'};
  const stages:Stage[]=['issue','place','name','category','review','done'];
  const index=stages.indexOf(stage);
@@ -134,7 +147,7 @@ export default function CitizenConversation({token,lang,categories,profileName,l
   else{Answer('');Stage(next.category_candidate?'review':'category');if(!categories.length&&navigator.onLine)onReloadCategories()}
  }
  async function advance(e:FormEvent){
-  e.preventDefault();if(pending.current||submissionUnknown)return;const value=answer.trim();if(!value)return;
+  e.preventDefault();if(pending.current||submissionUnknown)return;const value=answer.trim();if(!value||(stage==='issue'&&topic&&value===t(topic)+' —'))return;
   if(stage==='issue'){
    await run(async()=>{
     ConversationLanguage(detectLanguage(value));
@@ -297,7 +310,8 @@ export default function CitizenConversation({token,lang,categories,profileName,l
   {stage!=='done'&&!submissionUnknown&&<details className="civic-draft-recovery"><summary>{t('Save or resume conversation')}</summary><button type="button" disabled={busy||!online||!fields.description.trim()} onClick={()=>void syncOnline()}>{t('Save conversation')}</button>{saved&&!localOnly&&sameFields(saved.draft_fields,fields)&&<p role="status">{t('Your draft is saved. You can also recover it from the registration form.')}</p>}<button type="button" disabled={busy||!online} onClick={()=>void run(async()=>Recovery(await server<Draft[]>('/citizen/drafts?limit=30')))}>{t('Load saved complaints')}</button>{recovery?.map(d=><article key={d.draft_id}><p>{d.draft_fields.description||'—'} · {t(d.status.replaceAll('_',' '))}</p><button type="button" disabled={busy||processing} onClick={()=>{if(window.confirm(t('Open saved complaint and replace the current form?')))void run(()=>recover(d.draft_id))}}>{t(d.status==='submitted'?'Recover receipt':'Resume draft')}</button></article>)}{recovery?.length===0&&<p>{t('No saved complaints found.')}</p>}</details>}
   {index<3&&!submissionUnknown&&<form onSubmit={advance} className="conversation-compose">
    <label htmlFor="conversation-answer">{t('Your answer')}</label>
-   {stage==='issue'?<textarea ref={el=>{answerRef.current=el}} id="conversation-answer" rows={3} required maxLength={10000} value={answer} disabled={busy} onChange={e=>Answer(e.target.value)}/>:<input ref={el=>{answerRef.current=el}} id="conversation-answer" required maxLength={stage==='place'?100:180} value={answer} disabled={busy} onChange={e=>Answer(e.target.value)}/>}
+   {stage==='issue'&&topic&&<p><strong>{t(topic)}</strong> <button type="button" onClick={()=>{setTopic('');Answer(v=>v.startsWith(t(topic)+' — ')?v.slice(t(topic).length+3):v)}}>{t('Change category')}</button></p>}
+   {stage==='issue'?<textarea placeholder={topic?t(topic):undefined} ref={el=>{answerRef.current=el}} id="conversation-answer" rows={3} required maxLength={10000} value={answer} disabled={busy} onChange={e=>Answer(e.target.value)}/>:<input ref={el=>{answerRef.current=el}} id="conversation-answer" required maxLength={stage==='place'?100:180} value={answer} disabled={busy} onChange={e=>Answer(e.target.value)}/>}
    {online&&!lowData&&<VoiceInput key={stage} disabled={busy} lang={lang} onTranscript={value=>{Answer(value.slice(0,stage==='issue'?10000:stage==='place'?100:180));Voice(true)}}/>}
    <button type="submit" disabled={busy||!answer.trim()}>{t('Next')}</button>
   </form>}

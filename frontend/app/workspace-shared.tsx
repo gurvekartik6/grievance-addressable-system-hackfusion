@@ -12,7 +12,6 @@ import WorkspaceHeading from './workspace-heading';
 import UserGuide from './user-guide';
 
 import {useToast} from './toast';
-import CommunicationSimulator from './communication-simulator';
 import type {Observation} from './evidence-comparison';
 
 export type Lang='en'|'hi'|'mr'|'gu'|'te';
@@ -68,10 +67,8 @@ export function WorkspaceFrame({controller:c,props,route,menus,role,summary,chil
      Notes(old=>old.map(n=>n.id===id?{...n,status:'read'}:n));
      try{await c.api('/workspace/notifications/'+encodeURIComponent(id)+'/read','POST')}
      catch(error){if(before)Notes(old=>old.map(n=>n.id===id?before:n));throw error}})}/>
-   {process.env.NEXT_PUBLIC_ISOLATED_DEMO!=='true'?<>
      <ChannelConsent token={props.token} lang={lang} logout={props.logout}/>
      {route===0&&<ExternalIntake token={props.token} lang={lang} logout={props.logout}/>}
-   </>:route===0&&<CommunicationSimulator token={props.token} lang={lang}/>}
  </>}
  {children}</fieldset></div></div>
 }

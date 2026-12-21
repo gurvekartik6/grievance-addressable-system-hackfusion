@@ -12,8 +12,7 @@ import StaffQueue, { emptyFilter, type Filter, type CaseRow } from './staff-queu
 import Team, { type Officer } from './team';
 import CaseActions, { type Detail } from './case-actions';
 import SupportRequests from './support-requests';
-import AgentIntelligence from './agent-intelligence';
-import { SiteEvidence, JurisdictionTransfers, CommunityPublication } from './civic-access';
+import { SiteEvidence, JurisdictionTransfers } from './civic-access';
 
 export default function StaffDesk({ department, ...props }: WorkspaceProps & { department: boolean }) {
   const { lang, token, logout } = props;
@@ -108,9 +107,7 @@ export default function StaffDesk({ department, ...props }: WorkspaceProps & { d
           'queue',
           'team',
           'coordination',
-          'intelligence',
           'jurisdiction',
-          'communityPublication',
           'siteEvidence',
           'notifications',
           'guide',
@@ -147,28 +144,15 @@ export default function StaffDesk({ department, ...props }: WorkspaceProps & { d
             {selected && <div className="m45-case-detail case-reader" role="region" aria-label={selected.reference} tabIndex={-1} ref={detailPanel}><CaseActions
               key={selected.id + selected.version} {...props} item={selected} department={department}
               back={back} refresh={() => open(selected.id)} act={act}
-              intelligence={() => change('intelligence')} /></div>}
+              /></div>}
           </div>
         ))}
       {department && show('team') && <Team {...props} />}
       {department && show('coordination') && (
         <SupportRequests {...props} cases={cases} onChange={refresh} />
       )}
-      {department && show('intelligence') && (
-        <AgentIntelligence
-          token={token}
-          lang={lang}
-          cases={cases}
-          initialId={focus}
-          onReview={open}
-          logout={logout}
-        />
-      )}
       {department && show('jurisdiction') && (
         <JurisdictionTransfers {...props} cases={cases} onRefresh={refresh} />
-      )}
-      {department && show('communityPublication') && (
-        <CommunityPublication {...props} cases={cases} onRefresh={refresh} />
       )}
       {show('siteEvidence') && <SiteEvidence {...props} cases={cases} onRefresh={refresh} />}
     </WorkspaceFrame>

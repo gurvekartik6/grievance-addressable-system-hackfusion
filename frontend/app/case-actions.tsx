@@ -41,7 +41,6 @@ type Props = WorkspaceProps & {
   department: boolean;
   back: () => void;
   refresh: () => void;
-  intelligence: () => void;
   act: (path: string, body: object, method?: string, done?: boolean) => Promise<void>;
 };
 export default function CaseActions({
@@ -53,7 +52,6 @@ export default function CaseActions({
   department,
   back,
   refresh,
-  intelligence,
 }: Props) {
   const t = (s: string) => tr(lang, s);
   const [officer, setOfficer] = useState(''),
@@ -364,11 +362,6 @@ export default function CaseActions({
             </>
           )}
         </div>
-      )}
-      {department && (
-        <button className="secondary" onClick={intelligence}>
-          {t('Intelligence')}
-        </button>
       )}
       <details onToggle={(e) => setMore(e.currentTarget.open)}>
         <summary>{t('Incident relationship map')}</summary>

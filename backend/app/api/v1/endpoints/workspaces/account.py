@@ -41,8 +41,8 @@ async def notifications(actor=Depends(principal), db=Depends(get_db_session), of
     owned = Notification.recipient_user_id == actor.user_id
     if actor.allows('citizen:self'):
         owned = or_(owned, and_(Notification.recipient_user_id.is_(None), Notification.citizen_id.in_(citizen_ids)))
-    rows = (await db.scalars(select(Notification).where(owned, Notification.channel.in_(['in_app','email','whatsapp','sms','mock_webhook'])).order_by(Notification.created_at.desc(), Notification.id).offset(offset).limit(limit))).all()
-    return [{'id': str(n.id), 'event': n.template_key, 'channel':n.channel, 'status': n.status, 'attempts':n.attempt_count, 'at': n.created_at,'reference':(n.payload or {}).get('reference'),'message':(n.payload or {}).get('message') if (n.payload or {}).get('simulated') else None,'simulated':bool((n.payload or {}).get('simulated')),'workflow_result':(n.payload or {}).get('workflow_result') if n.channel=='mock_webhook' and (n.payload or {}).get('simulated') else None} for n in rows]
+    rows = (await db.scalars(select(Notification).where(owned, Notification.channel.in_(['in_app','email','whatsapp','sms']), Notification.payload['simulated'].astext.is_distinct_from('true'), ~Notification.status.like('simulated%')).order_by(Notification.created_at.desc(), Notification.id).offset(offset).limit(limit))).all()
+    return [{'id': str(n.id), 'event': n.template_key, 'channel':n.channel, 'status': n.status, 'attempts':n.attempt_count, 'at': n.created_at,'reference':(n.payload or {}).get('reference')} for n in rows]
 
 @router.post('/workspace/notifications/{notification_id}/read')
 async def read_notification(notification_id: str,actor=Depends(principal),db=Depends(get_db_session)):

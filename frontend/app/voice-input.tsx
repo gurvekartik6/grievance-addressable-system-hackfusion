@@ -12,7 +12,7 @@ export default function VoiceInput({lang,onTranscript,disabled=false}:{lang:stri
   if(disabled)return;
   if(listening){try{active.current?.stop()}catch{const r=active.current;active.current=null;try{r?.abort()}catch{}Listening(false);Message('Voice recognition unavailable. Type your complaint instead.')}return}
   const RecognitionClass=constructor();if(!RecognitionClass)return;
-  if(!window.confirm(tr(lang,'Voice recognition may send audio to your browser speech service. Use fictional demonstration information only. Continue?')))return;
+  if(!window.confirm(tr(lang,'Your browser may send audio to its speech service. Avoid private details. Continue?')))return;
   try{
    const r=new RecognitionClass();active.current=r;r.lang=({en:'en-IN',hi:'hi-IN',mr:'mr-IN',gu:'gu-IN',te:'te-IN'} as Record<string,string>)[lang]||'en-IN';r.continuous=false;r.interimResults=false;
    r.onresult=e=>{if(active.current!==r)return;const transcript=Array.from(e.results).map(x=>x[0]?.transcript||'').join(' ').trim();if(transcript){onTranscript(transcript.slice(0,10000));Message('Review the transcript before saving.')}};

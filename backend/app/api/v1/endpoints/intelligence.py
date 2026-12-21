@@ -95,11 +95,10 @@ async def preview(case_id:UUID, actor=Depends(principal), db=Depends(get_db_sess
     result=await preview_case(db,actor,case_id,datasets)
     g=await db.get(Grievance,case_id)
     c=await db.get(GrievanceCategory,g.category_id)
-    result['gemini_demo_eligible']=matching_source(g,c,datasets) is not None
+    result['gemini_demo_eligible']=False
     return result
 
 
-@router.get('/intelligence/synthetic-examples')
 async def examples(actor=Depends(principal)):
     require_demo_access(actor)
     datasets=load_all_datasets()
@@ -108,7 +107,6 @@ async def examples(actor=Depends(principal)):
             for r in eligible_rows(datasets)[:30]]
 
 
-@router.post('/intelligence/synthetic-demo')
 async def synthetic_demo(data:DemoRequest,response:Response,actor=Depends(principal),db=Depends(get_db_session)):
     require_demo_access(actor)
     from backend.app.core.rate_limits import take_quota
@@ -121,7 +119,6 @@ async def synthetic_demo(data:DemoRequest,response:Response,actor=Depends(princi
     return result
 
 
-@router.post('/officer/grievances/{case_id}/gemini-advisory')
 async def case_demo(case_id:UUID,data:CaseDemoRequest,response:Response,actor=Depends(principal),db=Depends(get_db_session)):
     datasets=load_all_datasets()
     preview_result=await preview_case(db,actor,case_id,datasets)
