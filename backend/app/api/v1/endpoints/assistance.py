@@ -110,6 +110,22 @@ async def citizen_progress(gid:UUID,response:Response,actor=Depends(principal),d
     saved=await db.scalar(current_intake_query(g).order_by(WorkflowExecution.created_at.desc(),WorkflowExecution.id.desc()).limit(1))
     steps=[] if not saved or protected else (await db.scalars(select(WorkflowStep).where(WorkflowStep.workflow_execution_id==saved.id).order_by(WorkflowStep.started_at,WorkflowStep.id).limit(50))).all()
     return {'reference':g.public_reference,'status':g.status,'version':g.version,'protected':protected,'sla':risk(g.due_at,datetime.now(timezone.utc)),'decision_receipt':decision_receipt(saved,protected),'workflow_execution':None if protected else workflow_metadata(saved,steps)}
+@router.get('/admin/grievances/{reference}/decision-passport')
+async def admin_decision_passport(reference:str,response:Response,actor=Depends(principal),db=Depends(get_db_session)):
+    if not actor.user_id or not actor.allows('intelligence:admin'):
+        raise HTTPException(404,'Case unavailable')
+    row=(await db.execute(select(Grievance,GrievanceCategory).join(GrievanceCategory,GrievanceCategory.id==Grievance.category_id).where(Grievance.public_reference==reference))).first()
+    if not row:
+        raise HTTPException(404,'Case unavailable')
+    g,c=row
+    if g.is_sensitive or g.identity_hidden or c.sensitive or c.identity_hiding or protected_description(g.description):
+        raise HTTPException(404,'Case unavailable')
+    from backend.app.agents.orchestration import current_intake_query
+    saved=await db.scalar(current_intake_query(g).order_by(WorkflowExecution.created_at.desc(),WorkflowExecution.id.desc()).limit(1))
+    steps=[] if not saved else (await db.scalars(select(WorkflowStep).where(WorkflowStep.workflow_execution_id==saved.id).order_by(WorkflowStep.started_at,WorkflowStep.id).limit(50))).all()
+    response.headers['Cache-Control']='no-store'
+    return {'reference':g.public_reference,'status':g.status,'version':g.version,'category':c.name,'sla':risk(g.due_at,datetime.now(timezone.utc)),'decision_receipt':decision_receipt(saved,False),'workflow_execution':workflow_metadata(saved,steps)}
+
 @router.get('/officer/grievances/{gid}/action-plan')
 async def action_plan(gid:UUID,response:Response,actor=Depends(principal),db=Depends(get_db_session)):
     async with db.begin():
