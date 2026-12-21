@@ -5,10 +5,9 @@ from backend.app.services.exotel_start import caller_number, rejection
 import base64
 import hmac
 import httpx
-import re
 import secrets
 import struct
-import unicodedata
+from backend.app.services.call_prompts import PROMPTS, digits
 from backend.app.agents.tracing import trace_step
 from datetime import datetime, timedelta, timezone
 from uuid import UUID, uuid4
@@ -30,16 +29,16 @@ logger=logging.getLogger(__name__)
 
 QUESTIONS = {
     'en': ['Say your one-time call code.', 'What happened?', 'Where? Include a landmark.',
-           'Since when?', 'How many people are affected?', 'Is anyone in immediate danger?',
+           'Since when?', 'How many people are affected?', 'Is anyone in immediate danger? Say yes or no.',
            'Say confirm to submit, or hang up to keep a draft.', 'confirm', 'Tracking number'],
     'hi': ['कॉल कोड बोलें।','समस्या बताएं।','स्थान और पहचान बताएं।','कब से?','कितने लोग प्रभावित हैं?',
-           'क्या तुरंत खतरा है?','दर्ज करने के लिए पुष्टि बोलें।','पुष्टि','शिकायत क्रमांक'],
+           'क्या तुरंत खतरा है? हाँ या नहीं बोलें।','दर्ज करने के लिए पुष्टि बोलें।','पुष्टि','शिकायत क्रमांक'],
     'mr': ['कॉल कोड सांगा.','समस्या सांगा.','ठिकाण आणि खूण सांगा.','कधीपासून?','किती लोक प्रभावित आहेत?',
-           'तातडीचा धोका आहे का?','नोंदणीसाठी पुष्टी म्हणा.','पुष्टी','तक्रार क्रमांक'],
+           'तातडीचा धोका आहे का? हो किंवा नाही सांगा.','नोंदणीसाठी पुष्टी म्हणा.','पुष्टी','तक्रार क्रमांक'],
     'gu': ['કૉલ કોડ કહો.','સમસ્યા જણાવો.','સ્થળ અને નિશાની જણાવો.','ક્યારથી?','કેટલા લોકો અસરગ્રસ્ત છે?',
-           'તાત્કાલિક જોખમ છે?','નોંધણી માટે પુષ્ટિ કહો.','પુષ્ટિ','ફરિયાદ નંબર'],
+           'તાત્કાલિક જોખમ છે? હા કે ના કહો.','નોંધણી માટે પુષ્ટિ કહો.','પુષ્ટિ','ફરિયાદ નંબર'],
     'te': ['కాల్ కోడ్ చెప్పండి.','సమస్య ఏమిటి?','స్థలం గుర్తు చెప్పండి.','ఎప్పటి నుంచి?','ఎంత మందికి ఇబ్బంది?',
-           'తక్షణ ప్రమాదం ఉందా?','నమోదుకు నిర్ధారించు అనండి.','నిర్ధారించు','ఫిర్యాదు సంఖ్య']
+           'తక్షణ ప్రమాదం ఉందా? ఉంది లేదా లేదు అని చెప్పండి.','నమోదుకు నిర్ధారించు అనండి.','నిర్ధారించు','ఫిర్యాదు సంఖ్య']
 }
 
 
@@ -76,7 +75,7 @@ async def authorize(db, actor, language=None, purpose="register"):
         key='call:'+str(uid)
         now=datetime.now(timezone.utc)
         grant=await record(db,key)
-        if grant and grant.expires_at>now:
+        if grant and grant.status=='pending' and grant.expires_at>now:
             raise HTTPException(429,'Call code already issued')
         if not grant:
             grant=IdempotencyRecord(scope=SCOPE,idempotency_key=key)
@@ -92,7 +91,10 @@ async def authorize(db, actor, language=None, purpose="register"):
 async def receive(ws, frames):
     while True:
         msg=await ws.receive_json()
-        if msg['event']=='mark' and msg.get('mark',{}).get('name')==ws.state.playback_id:
+        if msg['event']=='mark' and ws.state.playback_id and msg.get('stream_sid')==ws.state.stream_id and msg.get('mark',{}).get('name')==ws.state.playback_id:
+            while not frames.empty():
+                frames.get_nowait()
+            ws.state.playback_id=None
             ws.state.played.set()
         if msg['event']=='stop':
             raise WebSocketDisconnect()
@@ -107,84 +109,167 @@ async def receive(ws, frames):
             frames.put_nowait(frame)
 
 
+def tone():
+    import math
+    return b''.join(struct.pack('<h', int(5000*math.sin(i*math.pi/5))) for i in range(1200))
+
+
+BEEP = tone()
+
+
+async def play(ws, pcm):
+    # 8 kHz mono PCM. Keep two chunks queued to absorb scheduling jitter.
+    if len(pcm)%2 or not any(pcm):
+        raise call_speech.SpeechUnavailable('Empty prompt')
+    loop=asyncio.get_running_loop()
+    begin=loop.time()
+    for offset in range(0,len(pcm),1600):
+        chunk=pcm[offset:offset+1600].ljust(1600,b'\0')
+        await ws.send_json({'event':'media','stream_sid':ws.state.stream_id,
+                            'media':{'payload':base64.b64encode(chunk).decode('ascii')}})
+        await asyncio.sleep(max(0,begin+offset/16000-loop.time()))
+    ws.state.playback_id=secrets.token_hex(8)
+    ws.state.played.clear()
+    await ws.send_json({'event':'mark','stream_sid':ws.state.stream_id,
+                        'mark':{'name':ws.state.playback_id}})
+    try:
+        await asyncio.wait_for(ws.state.played.wait(),5)
+    except TimeoutError:
+        logger.warning('exotel stage=playback_timeout')
+        raise
+    logger.info('exotel stage=playback_ack audio_ms=%d elapsed_ms=%d',
+                len(pcm)//16, int((loop.time()-begin)*1000))
+
+
+async def verify_code(uid,phone,expected,deadline,pin):
+    # Serialize against issuance and concurrent calls. Reconnects share the limit.
+    async with AsyncSessionFactory() as db, db.begin():
+        await lock(db,uid,'call')
+        grant=await record(db,'call:'+str(uid))
+        if (not grant or grant.status!='pending' or grant.expires_at!=deadline
+                or grant.request_hash!=expected or not await bound(db,uid,phone)
+                or deadline<=datetime.now(timezone.utc)):
+            return 'inactive'
+        if pin and hmac.compare_digest(expected,fingerprint('call',phone+':'+pin)):
+            grant.status='used'
+            return 'verified'
+        meta=grant.response_snapshot or {}
+        failures=meta.get('failures',0)+1
+        grant.response_snapshot={**meta,'failures':failures}
+        if failures>=3:
+            grant.status='locked'
+            return 'locked'
+        return 'retry'
+
+
+class NoCode(Exception):
+    pass
+
+
 async def conversation(ws, start, frames, client):
+    try:
+        await dialog(ws,start,frames,client)
+    except NoCode as exc:
+        lang=exc.args[0]
+        await play(ws,await call_speech.speak(PROMPTS[lang][2],lang,fixed=True))
+    except call_speech.SpeechUnavailable:
+        lang=getattr(ws.state,'lang','en')
+        message=RECOVER[lang] if getattr(ws.state,'has_draft',False) else PROMPTS[lang][3]
+        await play(ws,await call_speech.speak(message,lang,fixed=True))
+        raise
+
+
+async def dialog(ws, start, frames, client):
     phone=caller_number(start.get('from'))
     if not phone:
         return
+    await play(ws,bytes(3200)+await call_speech.speak('Jan Sahayak.', 'en', fixed=True))
     async with AsyncSessionFactory() as db, db.begin():
         users=(await db.scalars(select(User).where(User.phone_number==phone,User.is_active.is_(True),
                                                User.is_service_account.is_(False)).limit(2))).all()
         if len(users)!=1:
             logger.warning('exotel stage=caller_unmatched')
-            return
+            raise NoCode('en')
         user=users[0]
         if not user or not await bound(db,user.id,phone):
             logger.warning("exotel stage=phone_unverified")
-            return
+            raise NoCode("en")
         uid=user.id
         await lock(db,uid,'call')
         grant=await record(db,'call:'+str(uid))
         if not grant or grant.status!='pending' or grant.expires_at<=datetime.now(timezone.utc):
             logger.warning('exotel stage=no_active_code')
-            return
+            raise NoCode((grant.response_snapshot or {}).get('language','en') if grant else 'en')
         lang=(grant.response_snapshot or {}).get('language','en')
         purpose=(grant.response_snapshot or {}).get('purpose','register')
         deadline=grant.expires_at
         expected=grant.request_hash
-        grant.status='used'
         execution=uuid4()
         db.add(call_event(execution,'started'))
     ws.state.execution=execution
     q=QUESTIONS[lang]
 
-    async def say(text):
+    ws.state.lang=lang
+    prompts=PROMPTS[lang]
+
+    async def say(text, beep=False):
         with trace_step('call_tts'):
-            pcm=await call_speech.speak(text,lang,fixed=text in q or text==RECOVER[lang])
-        for offset in range(0,len(pcm),1600):
-            await ws.send_json({'event':'media','stream_sid':start['stream_sid'],
-                                'media':{'payload':base64.b64encode(pcm[offset:offset+1600].ljust(1600,b'\0')).decode()}})
-            await asyncio.sleep(.1)
-        # Wait for the actual playback boundary before capturing speech.
-        ws.state.playback_id=secrets.token_hex(8)
-        ws.state.played.clear()
-        await ws.send_json({'event':'mark','stream_sid':start['stream_sid'],
-                            'mark':{'name':ws.state.playback_id}})
-        await asyncio.wait_for(ws.state.played.wait(),5)
+            pcm=await call_speech.speak(text,lang,fixed=text in q or text in prompts or text==RECOVER[lang])
+        await play(ws,pcm+(BEEP if beep else b''))
 
     async def ask(text):
-        await say(text)
-        while not frames.empty():
-            frames.get_nowait()
+        await say(text,beep=True)
         buf=bytearray()
         quiet=0
+        from collections import deque
+        lead=deque(maxlen=10)
         for _ in range(750):
-            frame=await asyncio.wait_for(frames.get(),3)
+            try:
+                frame=await asyncio.wait_for(frames.get(),4)
+            except TimeoutError:
+                logger.info('exotel stage=media_gap')
+                break
             loud=max(map(abs,struct.unpack('<160h',frame)))>800
-            if loud or buf:
-                buf.extend(frame)
-                quiet=0 if loud else quiet+1
-            if quiet>=60:
+            if not buf:
+                lead.append(frame)
+                if not loud:
+                    continue
+                buf.extend(b''.join(lead))
+                continue
+            buf.extend(frame)
+            quiet=0 if loud else quiet+1
+            if quiet>=75:
                 break
         if not buf:
             return ''
         # Never accept a cut-off response (especially a partial confirmation).
-        if quiet < 60:
+        if quiet < 75:
             return ''
         try:
             with trace_step('call_stt'):
-                return await call_speech.recognize(client,bytes(buf),lang,cfg.groq_api_key,cfg.groq_stt_model)
+                transcript=await call_speech.recognize(client,bytes(buf),lang,cfg.groq_api_key,cfg.groq_stt_model)
+            logger.info('exotel stage=recognition audio_ms=%d has_text=%s',len(buf)//16,bool(transcript))
+            return transcript
         except call_speech.SpeechUnavailable:
             if draft is not None:
-                await say(RECOVER[lang])
+                ws.state.has_draft=True
             raise
 
     draft=None
-    logger.info('exotel stage=prompt_code')
-    spoken=await ask(q[0])
-    pin=''.join(str(unicodedata.decimal(c)) if c.isdecimal() else c
-                for c in spoken if not c.isspace() and c not in '-.,।')
-    if datetime.now(timezone.utc)>=deadline or not re.fullmatch('[0-9]{6}',pin) or not hmac.compare_digest(expected,fingerprint('call',phone+':'+pin)):
-        logger.warning('exotel stage=code_rejected')
+    for attempt in range(3):
+        if datetime.now(timezone.utc)>=deadline:
+            await say(prompts[2])
+            return
+        logger.info('exotel stage=prompt_code attempt=%d',attempt+1)
+        spoken=await ask(prompts[0 if attempt==0 else 1])
+        result=await verify_code(uid,phone,expected,deadline,digits(spoken))
+        logger.info('exotel stage=code_check result=%s',result)
+        if result=='verified':
+            break
+        if result!='retry':
+            await say(prompts[2])
+            return
+    else:
         return
     if purpose=='status':
         from backend.app.services.call_status import latest
@@ -193,6 +278,8 @@ async def conversation(ws, start, frames, client):
         if response:
             await say(response)
             ws.state.outcome='status_played'
+        else:
+            await say(prompts[2])
         return
     if purpose!='register':
         return
@@ -204,11 +291,17 @@ async def conversation(ws, start, frames, client):
         if not answer or (i==2 and len(answer)>100):
             answer=await ask(q[i])
         if not answer or (i==2 and len(answer)>100):
+            await say(RECOVER[lang] if draft else prompts[4])
             return
         answers.append(answer)
         # Keep the routing input free of question keywords such as danger.
-        description='\n'.join([answers[0]]+[f'{q[j+1]} {a}' for j,a in enumerate(answers) if j])
+        description='\n'.join(answers)
         if protected_description(answer):
+            await say(RECOVER[lang] if draft else prompts[3])
+            return
+        # Never automatically submit an affirmative or ambiguous safety response.
+        if i==5 and answer.casefold().strip(' .।!') not in {'no','नहीं','नही','नाही','ના','లేదు'}:
+            await say(RECOVER[lang])
             return
         place=answers[1] if i>=2 else None
         async with AsyncSessionFactory() as db, db.begin():
@@ -233,9 +326,8 @@ async def conversation(ws, start, frames, client):
         await say(RECOVER[lang])
         return
     # Read back in bounded segments, including any longer Indic-language replies.
-    for line in description.splitlines():
-        if line.strip():
-            await say(line)
+    for question,answer in zip(q[1:6],answers,strict=True):
+        await say(question+' '+answer)
     confirmation=await ask(category['name']+'. '+category['department']+'. '+q[6])
     if confirmation.casefold().strip(' .।!')!=q[7]:
         await say(RECOVER[lang])
