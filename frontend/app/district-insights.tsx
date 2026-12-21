@@ -16,7 +16,9 @@ type Historical = {
 type Recent = {
   start:string; end:string; confirmed:number|null; disputed:number|null; reopened:number|null;
   eligible_reports?:number|null; matched_reports?:number|null;
-  category_trends?:{category:string;count:number;recent_count:number|null;weekly_average:number|null}[];
+  operational_total?:number; unmapped_department_total?:number;
+  department_totals?:{id:string;department:string;count:number}[];
+  category_trends?:{id?:string;category:string;department?:string|null;count:number;recent_count:number|null}[];
   warnings:{area:string; category:string; count:number; weekly_average:number|null}[];
 };
 
@@ -63,13 +65,18 @@ export function EarlyWarning(props:Props) {
     {data&&<>
       <p>{tr(lang,'Last 7 days compared with the previous 4 weeks. Only matched areas are counted.')}</p>
       {data.eligible_reports!==undefined&&<Metrics lang={lang} items={{'Eligible operational reports':data.eligible_reports,'Geographically matched reports':data.matched_reports??null}}/>}
-      <h3>{tr(lang,'Recurring complaint categories')}</h3>
-      <p>{tr(lang,'35-day operational trends, including reports without matched locations. These are not confirmed incidents.')}</p>
-      {data.category_trends===undefined?<p>{tr(lang,'Trend data unavailable.')}</p>:data.category_trends.length===0?<p>{tr(lang,'No category meets the minimum reporting threshold.')}</p>:data.category_trends.map(item=><article className="decision-note" key={item.category}>
+      {data.operational_total!==undefined&&<Metrics lang={lang} items={{'Total registered complaints (all time)':data.operational_total,'Without category-master department':data.unmapped_department_total??null}}/>}
+      <h3>{tr(lang,'All complaint categories')}</h3>
+      <p>{tr(lang,'All-time category totals and last seven days. These are not confirmed incidents.')}</p>
+      {data.category_trends===undefined?<p>{tr(lang,'Trend data unavailable.')}</p>:data.category_trends.length===0?<p>{tr(lang,'No category records available.')}</p>:data.category_trends.map(item=><article className="decision-note" key={item.id??item.category}>
         <strong>{tr(lang,item.category)}</strong>
+        {item.department&&<p>{tr(lang,item.department)}</p>}
         <p>{tr(lang,'Reports')} · {item.count} · {tr(lang,'Last 7 days')} · {item.recent_count??'—'}</p>
         <progress value={item.count} max={Math.max(1,...(data.category_trends||[]).map(row=>row.count))} aria-label={tr(lang,item.category)}/>
       </article>)}
+      <h3>{tr(lang,'All department complaint totals')}</h3>
+      <p>{tr(lang,'All-time totals by current category-master department.')}</p>
+      {data.department_totals?<Metrics lang={lang} items={Object.fromEntries(data.department_totals.map(item=>[item.department,item.count]))}/>:<p>{tr(lang,'Department totals unavailable.')}</p>}
       <h3>{tr(lang,'High-confidence incident warnings')}</h3>
       {data.warnings.length===0?<p className="decision-note">{tr(lang,'No qualifying spikes. Review recurring categories and geographic coverage above.')}</p>:
         data.warnings.map(w=><article key={w.area+'-'+w.category} className="decision-note">
@@ -78,9 +85,9 @@ export function EarlyWarning(props:Props) {
           <p>{tr(lang,'Compare maintenance records with repeat reports')}</p>
         </article>)}
       <h3>{tr(lang,'Resolution follow-up')}</h3>
-      <p>{tr(lang,'Cases submitted')} · {new Date(data.start).toLocaleDateString(lang)} – {new Date(data.end).toLocaleDateString(lang)}</p>
+      <p>{tr(lang,data.operational_total!==undefined?'All-time operational complaints':'35-day eligible complaints')}</p>
       <Metrics lang={lang} items={{'Citizen-confirmed closures':data.confirmed,'Cases with disputes':data.disputed,'Currently reopened':data.reopened}}/>
-      <small>{tr(lang,'— means fewer than five observations.')}</small>
+      <small>{tr(lang,'Zero means no matching records. A dash means unavailable.')}</small>
     </>}
   </section>;
 }
