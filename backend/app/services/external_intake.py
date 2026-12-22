@@ -22,6 +22,7 @@ from backend.app.services import channel_consent as consent
 SCOPE='communication:external_session'
 CHANNELS=('email','sms','whatsapp')
 PROMPTS={
+ 'draft_evidence_saved':('Evidence saved for this draft. Review the draft and confirm submission before sharing.','मसौदे के लिए प्रमाण सहेजा गया। भेजने से पहले समीक्षा और पुष्टि करें।','मसुद्यासाठी पुरावा जतन झाला. पाठवण्यापूर्वी तपासा आणि पुष्टी करा.','ડ્રાફ્ટ માટે પુરાવો સાચવાયો. મોકલતા પહેલાં સમીક્ષા અને પુષ્ટિ કરો.','డ్రాఫ్ట్ కోసం ఆధారం సేవ్ అయింది. పంపే ముందు సమీక్షించి నిర్ధారించండి.'),
  'evidence_ready':('Send one public-site photo or location to share with the department.','विभाग से साझा करने के लिए एक सार्वजनिक स्थल का फोटो या स्थान भेजें।','विभागाशी शेअर करण्यासाठी सार्वजनिक ठिकाणाचा फोटो किंवा स्थान पाठवा.','વિભાગ સાથે શેર કરવા જાહેર સ્થળનો ફોટો અથવા સ્થાન મોકલો.','విభాగంతో పంచుకోవడానికి ప్రజా స్థల ఫోటో లేదా స్థానాన్ని పంపండి.'),
  'evidence_saved':('Evidence saved.','प्रमाण सहेजा गया।','पुरावा जतन झाला.','પુરાવો સાચવાયો.','ఆధారం సేవ్ అయింది.'),
  'start':('Describe the issue with DESC followed by your description.','DESC के बाद समस्या लिखें।','DESC नंतर समस्या लिहा.','DESC પછી સમસ્યા લખો.','DESC తరువాత సమస్యను రాయండి.'),
@@ -166,15 +167,23 @@ async def step(db,actor,user,row,command,value,event_key):
     data=dict(row.response_snapshot or {})
     draft_id=UUID(data['draft_id']) if data.get('draft_id') else None
     if command=='EVIDENCE':
+        if value.upper()=='DRAFT':
+            if not draft_id:raise HTTPException(422,'Start a draft first')
+            draft=await service.owned_draft(draft_id,True)
+            if draft.draft_status=='submitted':raise HTTPException(409,'Draft submitted')
+            data.pop('evidence_gid',None)
+            row.response_snapshot={**data,'evidence_draft':str(draft_id)}
+            return 'evidence_ready'
         if not value or len(value)>100:raise HTTPException(422,'Reference required')
         result=await service.grievances(reference=value)
         from backend.app.services.civic_access import evidence_case
         gid=UUID(result['grievance_id'])
         await evidence_case(db,gid,actor,True)
+        data.pop('evidence_draft',None)
         row.response_snapshot={**data,'evidence_gid':str(gid)}
         return 'evidence_ready'
     if command=='RESET':
-        row.response_snapshot={**data,'draft_id':None};return 'start'
+        row.response_snapshot={'binding':data.get('binding'),'whatsapp_authenticated':data.get('whatsapp_authenticated',False),'draft_id':None};return 'start'
     if command=='START':
         if draft_id:
             draft=await service.owned_draft(draft_id)
@@ -216,8 +225,16 @@ async def step(db,actor,user,row,command,value,event_key):
         c=await db.get(GrievanceCategory,UUID(fields['category_candidate']))
         if not c or c.sensitive or c.identity_hiding or protected_description(fields['description']):
             return 'portal'
-        await service.confirm(draft_id,Confirm(expected_draft_version=view['version'],citizen_confirmed=True,
+        receipt=await service.confirm(draft_id,Confirm(expected_draft_version=view['version'],citizen_confirmed=True,
             confirmed_fields=DraftFields()),'external:'+str(event_key),transaction=False,external=True)
+        pending=data.get('pending_evidence')
+        if pending and pending.get('draft_id')==str(draft_id):
+            from backend.app.services.civic_access import add_evidence
+            from backend.app.api.v1.endpoints.civic_access import Evidence
+            await add_evidence(db,UUID(receipt['grievance_id']),actor,Evidence(**pending['data'],consent=True),transaction=False)
+            data.pop('pending_evidence',None)
+            data.pop('evidence_draft',None)
+            row.response_snapshot=data
         return 'submitted'
     fields={}
     if command=='DESC' and 0<len(value)<=5000:
@@ -269,16 +286,27 @@ async def receive(db,channel,sender,body,event_key,attachment=None):
                 command='EVIDENCE'
                 snapshot=dict(row.response_snapshot or {})
                 gid=snapshot.get('evidence_gid')
-                if not gid:raise HTTPException(422,'Evidence consent required')
+                draft_target=snapshot.get('evidence_draft')
+                if not gid and not draft_target:raise HTTPException(422,'Evidence consent required')
                 from backend.app.services.civic_access import evidence_case,add_evidence
                 from backend.app.api.v1.endpoints.civic_access import Evidence
-                await evidence_case(db,UUID(gid),actor,True)
+                if gid:await evidence_case(db,UUID(gid),actor,True)
+                else:
+                    draft=await CitizenService(db,uid).owned_draft(UUID(draft_target),True)
+                    if draft.draft_status=='submitted' or snapshot.get('draft_id')!=draft_target:raise HTTPException(409,'Draft unavailable')
                 from backend.app.services.whatsapp_evidence import evidence_data
                 data=Evidence(**await evidence_data(attachment),consent=True)
-                await add_evidence(db,UUID(gid),actor,data,transaction=False)
+                if gid:await add_evidence(db,UUID(gid),actor,data,transaction=False)
+                else:
+                    previous=snapshot.get('pending_evidence') or {}
+                    merged=dict(previous.get('data',{})) if previous.get('draft_id')==draft_target else {}
+                    merged.update(data.model_dump(exclude_none=True,exclude={'consent'}))
+                    snapshot['pending_evidence']={'draft_id':draft_target,'data':merged}
+                    snapshot.pop('evidence_draft',None)
+                    draft.version+=1
                 snapshot.pop('evidence_gid',None)
                 row.response_snapshot=snapshot
-                code='evidence_saved'
+                code='evidence_saved' if gid else 'draft_evidence_saved'
             elif natural:
                 draft_id=(row.response_snapshot or {}).get('draft_id')
                 if not draft_id:
