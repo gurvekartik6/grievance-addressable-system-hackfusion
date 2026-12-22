@@ -141,10 +141,10 @@ def post_body(url,headers,body,content_type):
         if not isinstance(result,dict):raise ValueError('Invalid provider response')
         return result
 
-def send(channel,target,event,nid,event_id,reply=None,*,language='en',citizen=False,details=None):
+def send(channel,target,event,nid,event_id,reply=None,*,language='en',citizen=False,details=None,staff_role=None):
     if channel=='email':
         from backend.app.services.email_agent import compose
-        message=compose(event,language,citizen=citizen,reply=reply,details=details)
+        message=compose(event,language,citizen=citizen,reply=reply,details=details,staff_role=staff_role)
         from backend.app.services.resend_client import send_email
         return send_email(target,message,nid)
     if channel=='whatsapp' and not settings.twilio_whatsapp_from:
@@ -260,6 +260,7 @@ async def process_live_one(factory):
             language='en'
             citizen_email=False
             email_details=None
+            staff_role=None
             if payload.get('external_reply') is True:
                 from backend.app.services.external_intake import reply_allowed,prompt
                 target=await reply_allowed(db,n)
@@ -310,7 +311,12 @@ async def process_live_one(factory):
                 n.status='failed';n.last_error='Delivery not authorized or configured';event.status='dead_letter';event.last_error=n.last_error
                 record_dispatch(db,n,'blocked','authorization_or_configuration');return True
             if n.channel=='email' and not payload.get('external_reply'):
-                from backend.app.models.registry import Department
+                from backend.app.models.registry import Department, Role
+                if n.recipient_user_id:
+                    roles=(await db.scalars(select(Role.code).join(UserRole,UserRole.role_id==Role.id).where(UserRole.user_id==uid))).all()
+                    recognized=set(roles) & {'demo_admin','staff_department','staff_officer','staff_restricted_officer'}
+                    if len(recognized)==1:
+                        staff_role=next(iter(recognized))
                 department=await db.get(Department,c.responsible_department_id) if c.responsible_department_id else None
                 email_details={'Tracking ID':g.public_reference,'Department':department.name if department else None,
                     'Category':c.name,'Status':g.status,'Priority':g.priority,
@@ -329,7 +335,7 @@ async def process_live_one(factory):
                'n8n':'n8n_dispatch'}.get(channel,'provider_dispatch')
         with trace_step(stage,UUID(str(nid)).hex):
             if channel=='email':
-                receipt=await asyncio.to_thread(send,channel,target,kind,nid,event_id,reply,language=language,citizen=citizen_email,details=email_details)
+                receipt=await asyncio.to_thread(send,channel,target,kind,nid,event_id,reply,language=language,citizen=citizen_email,details=email_details,staff_role=staff_role)
             elif channel in ('sms','whatsapp'):
                 receipt=await asyncio.to_thread(send,channel,target,kind,nid,event_id,reply,language=language,citizen=citizen_email)
             else:
