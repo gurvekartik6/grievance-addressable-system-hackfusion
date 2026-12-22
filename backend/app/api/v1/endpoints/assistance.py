@@ -213,12 +213,17 @@ async def admin_ai_audit(response:Response,actor=Depends(principal),db=Depends(g
     eligible=select(Grievance.id).join(GrievanceCategory,GrievanceCategory.id==Grievance.category_id).where(
         case_filter(),Grievance.is_sensitive.is_(False),Grievance.identity_hidden.is_(False),
         GrievanceCategory.sensitive.is_(False),GrievanceCategory.identity_hiding.is_(False))
-    query=query.where(AIActionLog.subject_type=='grievance',AIActionLog.subject_id.in_(eligible))
+    from sqlalchemy import and_,or_
+    from backend.app.core.config import settings
+    case_scope=and_(AIActionLog.subject_type=='grievance',AIActionLog.subject_id.in_(eligible))
+    voice_scope=and_(AIActionLog.subject_type=='voice_call',AgentRun.agent_name=='calling_agent',AIActionLog.action_name.in_(('voice.started','voice.registered','voice.status_played','voice.incomplete')))
+    # Isolated demo must not expose unrelated production calls.
+    query=query.where(case_scope if settings.isolated_demo_mode else or_(case_scope,voice_scope))
     rows=(await db.execute(query.order_by(AIActionLog.created_at.desc(),AIActionLog.id.desc()).limit(201))).all()
     response.headers['Cache-Control']='no-store'
     return {'audit_truncated':len(rows)>200,'recorded_actions':[
         {'actor':a.actor_type,'model':run.model_name if run else None,
          'provider':run.model_provider if run else None,'confidence':a.confidence,
          'timestamp':a.created_at.isoformat(),'reasoning':a.sanitized_summary,
-         'action':a.action_name,'outcome':a.outcome,'agent':run.agent_name if run else None}
+         'action':a.action_name,'outcome':a.outcome,'agent':run.agent_name if run else None,'trace_reference':run.trace_id if run else None}
         for a,run in rows[:200]]}
