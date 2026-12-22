@@ -12,6 +12,7 @@ import wave
 from functools import lru_cache
 import httpx
 from backend.app.core.config import settings
+from backend.app.agents.tracing import trace_step
 
 logger = logging.getLogger(__name__)
 
@@ -87,11 +88,13 @@ async def speak(text, lang, *, fixed=False):
             cache_key = (settings.sarvam_tts_model, settings.sarvam_tts_speaker, lang, text)
             async with sarvam_lock:
                 if cache_key in sarvam_cache:
-                    return sarvam_cache[cache_key]
+                    with trace_step('call_tts',model=settings.sarvam_tts_model,provider='sarvam',rationale='Reused cached fixed prompt audio; no provider request.'):
+                        return sarvam_cache[cache_key]
                 if time.monotonic() >= sarvam_retry_after:
                     try:
-                        pcm = await sarvam_render(text, lang, settings.sarvam_api_key,
-                                                  settings.sarvam_tts_model, settings.sarvam_tts_speaker)
+                        with trace_step('call_tts',model=settings.sarvam_tts_model,provider='sarvam',rationale='Requested neural synthesis for a fixed public prompt.'):
+                            pcm = await sarvam_render(text, lang, settings.sarvam_api_key,
+                                                      settings.sarvam_tts_model, settings.sarvam_tts_speaker)
                         if len(sarvam_cache) >= 64:
                             sarvam_cache.pop(next(iter(sarvam_cache)))
                         sarvam_cache[cache_key] = pcm
@@ -100,7 +103,8 @@ async def speak(text, lang, *, fixed=False):
                     except SpeechUnavailable:
                         sarvam_retry_after = time.monotonic() + 60
                         logger.warning('exotel stage=tts_fallback provider=sarvam')
-        return await asyncio.to_thread(prompt_audio if fixed else render, text, lang)
+        with trace_step('call_tts',model='local_voice',provider='local',rationale='Local synthesis path; dynamic citizen content stays local.'):
+            return await asyncio.to_thread(prompt_audio if fixed else render, text, lang)
 
 
 def audio_file(pcm):
