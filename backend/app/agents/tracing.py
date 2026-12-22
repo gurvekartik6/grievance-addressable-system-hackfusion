@@ -3,6 +3,7 @@ import logging
 import json
 import os
 from time import monotonic, sleep
+from datetime import datetime, timezone
 from contextlib import contextmanager, ExitStack
 from threading import Lock, Thread
 
@@ -75,6 +76,7 @@ def trace_step(step, trace_id=None, *, decision=None):
     if step not in STAGES:
         raise ValueError('Unknown step')
     started_at = monotonic()
+    audit_timestamp = datetime.now(timezone.utc).isoformat()
     stack = ExitStack()
     traced = False
     observation = None
@@ -106,7 +108,10 @@ def trace_step(step, trace_id=None, *, decision=None):
             try:
                 # Fixed metadata only. Never attach complaint text, identity or exception messages.
                 details = decision_metadata(decision) if isinstance(decision, dict) and outcome=='completed' else {}
-                observation.update(output={**details,'outcome':outcome,'duration_ms':round((monotonic()-started_at)*1000)},
+                observation.update(output={**details,'actor':'AI_SYSTEM','timestamp':audit_timestamp,
+                    'model':None,'confidence':details.get('routing_heuristic'),
+                    'reasoning':'Recorded stage execution; model attribution is unavailable at this tracing boundary.',
+                    'outcome':outcome,'duration_ms':round((monotonic()-started_at)*1000)},
                     level='ERROR' if outcome=='failed' else 'DEFAULT')
             except Exception:
                 logger.warning(json.dumps({'event':'agent_trace_update_failed','stage':step}))
