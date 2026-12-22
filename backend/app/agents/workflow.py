@@ -154,7 +154,7 @@ def build_intake_graph(datasets,checkpointer=None,local_context=None, *, active_
             evidence=[asdict(e) for e in retrieval_tools[tool](query,rows,s['category_id'])]
         except (TimeoutError, ConnectionError):
             return {'evidence':[],'retrieval_attempt':attempt,'retrieval_tool':tool,'retrieval_reason':'transient_failure'}
-        return {'evidence':evidence,'retrieval_attempt':attempt,'retrieval_tool':tool,'retrieval_reason':reason if evidence else 'no_evidence'}
+        return {'evidence':evidence,'retrieval_attempt':attempt,'retrieval_tool':tool,'retrieval_reason':reason if attempt==2 or evidence else 'no_evidence'}
 
     def verification(s):
         from hashlib import sha256
