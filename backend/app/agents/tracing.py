@@ -108,6 +108,14 @@ def trace_step(step, trace_id=None, *, decision=None, model=None, provider=None,
             try:
                 # Fixed metadata only. Never attach complaint text, identity or exception messages.
                 details = decision_metadata(decision) if isinstance(decision, dict) and outcome=='completed' else {}
+                if step == 'retrieval' and isinstance(decision, dict):
+                    tool = decision.get('retrieval_tool')
+                    attempt = decision.get('retrieval_attempt')
+                    reason = decision.get('retrieval_reason')
+                    if (tool in ('lexical_description', 'lexical_character_similarity')
+                            and type(attempt) is int and attempt in (1, 2)
+                            and reason in ('initial_selection', 'no_evidence', 'transient_failure', 'integrity_rejected')):
+                        details.update(tool=tool, attempt=attempt, replanning_reason=reason)
                 observation.update(output={**details,'actor':'AI_SYSTEM','timestamp':audit_timestamp,
                     'model':model,'provider':provider,'confidence':details.get('routing_heuristic'),
                     'reasoning':rationale or 'Recorded stage execution; detailed decision rationale unavailable.',
