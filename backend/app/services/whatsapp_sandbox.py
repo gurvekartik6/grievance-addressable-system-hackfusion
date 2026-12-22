@@ -37,14 +37,24 @@ def active():
     return settings.twilio_whatsapp_from == SENDER
 
 
-def message(event, language, reference):
+def message(event, language, reference, *, details=None, citizen=True, staff_role=None):
+    from backend.app.services.email_agent import compose
     from backend.app.services.phone_agents import sms_agent
-    body = sms_agent(event, language)
-    if language == 'en' and event in UPDATES:
-        body = 'JanSahayak AI: ' + UPDATES[event]
+    from backend.app.services.email_agent import EVENT_MESSAGES
+    fields = dict(details or {})
     if reference and re.fullmatch(r'[A-Za-z0-9_-]{1,40}', reference):
-        body += ' · ' + reference
-    return body
+        fields['Tracking ID'] = reference
+    # Only trusted structured metadata; never raw complaint text or identity.
+    fields = {k: re.sub(r'[\r\n\t*_`~]', ' ', str(v))[:100]
+              for k, v in fields.items()
+              if k in ('Tracking ID','Department','Category','Status','Priority','SLA deadline (UTC)') and v is not None}
+    result = compose(event, language, citizen=citizen, details=fields, staff_role=staff_role)
+    body = result['text']
+    if event in EXTRA_EVENTS:
+        generic = sms_agent(event, language)
+        body = body.replace(body.split('\n', 1)[0], UPDATES[event] if language == 'en' else generic, 1)
+    heading = result['subject'].split(' — ', 1)[-1] if event in EVENT_MESSAGES else (UPDATES.get(event) if language == 'en' else sms_agent(event, language))
+    return '*JanSahayak AI*\n*' + heading + '*\n\n' + body
 
 
 def lookup(sid):
