@@ -42,11 +42,15 @@ function AuditRecords({value}:{value:unknown}){
  const data=value as {recorded_actions?:Record<string,unknown>[];audit_truncated?:boolean};
  const [outcome,Outcome]=useState('');
  const [agent,Agent]=useState('');
+ const [trace,Trace]=useState('');
  const all=data.recorded_actions||[];
- const records=all.filter(r=>(!outcome||r.outcome===outcome)&&(!agent||r.agent===agent));
+ const records=all.filter(r=>(!outcome||r.outcome===outcome)&&(!agent||r.agent===agent)&&(!trace||r.trace_reference===trace));
  return <section className="district-insights"><h3>AI Agent Audit Centre</h3><p>Recorded eligible case and voice actions. Unscored confidence and missing attribution are not invented.</p>
  {data.audit_truncated&&<p>Showing the latest 200 records.</p>}
  <label>Outcome<select value={outcome} onChange={e=>Outcome(e.target.value)}><option value="">All outcomes</option>{Array.from(new Set(all.map(r=>String(r.outcome??'')))).filter(Boolean).map(v=><option key={v}>{v}</option>)}</select></label><label>Agent<select value={agent} onChange={e=>Agent(e.target.value)}><option value="">All agents</option>{Array.from(new Set(all.map(r=>String(r.agent??'')))).filter(Boolean).map(v=><option key={v}>{v}</option>)}</select></label>
+ <label>Trace reference<select value={trace} onChange={e=>Trace(e.target.value)}><option value="">All traces</option>{Array.from(new Set(all.map(r=>String(r.trace_reference??'')))).filter(Boolean).map(v=><option key={v}>{v}</option>)}</select></label>
+ <div className="metric-grid"><article><strong>{records.length}</strong><span>Recorded actions</span></article><article><strong>{records.filter(r=>r.action==='intake.retrieval').length}</strong><span>Retrieval actions</span></article></div>
+ <details className="workspace-detail"><summary>Recorded execution timeline</summary><p>Chronological recorded actions, not inferred or skipped stages.</p><ol>{[...records].sort((a,b)=>String(a.timestamp??'').localeCompare(String(b.timestamp??''))).map((r,i)=><li key={i}><strong>{String(r.action??'Action')}</strong> · {String(r.outcome??'Not recorded')}<p>{String(r.reasoning??'Not recorded')}</p><small>{String(r.timestamp??'Not recorded')} · Trace: {String(r.trace_reference??'Not recorded')}</small></li>)}</ol></details>
  <button type="button" disabled={!records.length} onClick={()=>{const url=URL.createObjectURL(new Blob([JSON.stringify({audit_truncated:!!data.audit_truncated,records},null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='ai-action-audit.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}}>Download AI audit JSON</button>
  {!records.length?<p>No recorded AI actions.</p>:<div className="table-scroll" tabIndex={0}><table><thead><tr>{['agent','actor','model','provider','confidence','timestamp','reasoning','action','outcome','trace_reference'].map(k=><th key={k} scope="col">{k}</th>)}</tr></thead><tbody>{records.map((record,i)=><tr key={i}>{['agent','actor','model','provider','confidence','timestamp','reasoning','action','outcome','trace_reference'].map(k=><td key={k}>{String(record[k]??'Not recorded')}</td>)}</tr>)}</tbody></table></div>}</section>
 }
