@@ -25,6 +25,62 @@ EVENT_MESSAGES = {
     "lifecycle.closed": ("Grievance closed", "Your grievance has been closed. You can review its history in your account."),
 }
 
+LOCALIZED_EVENTS = {
+    "hi": {
+        "grievance.submitted": "नई शिकायत",
+        "execution.officer_designated": "अधिकारी नियुक्त",
+        "execution.officer_reassigned": "अधिकारी पुनर्नियुक्त",
+        "execution.assignment_unavailable": "अधिकारी नियुक्ति लंबित",
+        "execution.assignment_acknowledged": "नियुक्ति स्वीकार हुई",
+        "execution.sla_alert": "सेवा समयसीमा सूचना",
+        "lifecycle.resolution_proposed": "समाधान समीक्षा हेतु",
+        "lifecycle.resolved": "समाधान उपलब्ध",
+        "lifecycle.reopened": "शिकायत फिर खोली गई",
+        "lifecycle.clarification_requested": "अतिरिक्त जानकारी आवश्यक",
+        "lifecycle.closed": "शिकायत बंद"
+    },
+    "mr": {
+        "grievance.submitted": "नवीन तक्रार",
+        "execution.officer_designated": "अधिकारी नियुक्त",
+        "execution.officer_reassigned": "अधिकारी पुनर्नियुक्त",
+        "execution.assignment_unavailable": "अधिकारी नियुक्ती प्रलंबित",
+        "execution.assignment_acknowledged": "नियुक्ती स्वीकारली",
+        "execution.sla_alert": "सेवा मुदतीची सूचना",
+        "lifecycle.resolution_proposed": "निराकरण पुनरावलोकनासाठी",
+        "lifecycle.resolved": "निराकरण उपलब्ध",
+        "lifecycle.reopened": "तक्रार पुन्हा उघडली",
+        "lifecycle.clarification_requested": "अधिक माहिती आवश्यक",
+        "lifecycle.closed": "तक्रार बंद"
+    },
+    "gu": {
+        "grievance.submitted": "નવી ફરિયાદ",
+        "execution.officer_designated": "અધિકારી નિયુક્ત",
+        "execution.officer_reassigned": "અધિકારી ફરી નિયુક્ત",
+        "execution.assignment_unavailable": "અધિકારીની નિમણૂક બાકી",
+        "execution.assignment_acknowledged": "નિમણૂક સ્વીકારાઈ",
+        "execution.sla_alert": "સેવા સમયમર્યાદા સૂચના",
+        "lifecycle.resolution_proposed": "ઉકેલ સમીક્ષા માટે",
+        "lifecycle.resolved": "ઉકેલ ઉપલબ્ધ",
+        "lifecycle.reopened": "ફરિયાદ ફરી ખોલાઈ",
+        "lifecycle.clarification_requested": "વધુ માહિતી જરૂરી",
+        "lifecycle.closed": "ફરિયાદ બંધ"
+    },
+    "te": {
+        "grievance.submitted": "కొత్త ఫిర్యాదు",
+        "execution.officer_designated": "అధికారి నియామకం",
+        "execution.officer_reassigned": "అధికారి పునర్నియామకం",
+        "execution.assignment_unavailable": "అధికారి నియామకం పెండింగ్",
+        "execution.assignment_acknowledged": "నియామకం ఆమోదించబడింది",
+        "execution.sla_alert": "సేవ గడువు హెచ్చరిక",
+        "lifecycle.resolution_proposed": "సమీక్షకు పరిష్కారం",
+        "lifecycle.resolved": "పరిష్కారం అందుబాటులో ఉంది",
+        "lifecycle.reopened": "ఫిర్యాదు తిరిగి తెరవబడింది",
+        "lifecycle.clarification_requested": "అదనపు సమాచారం అవసరం",
+        "lifecycle.closed": "ఫిర్యాదు ముగిసింది"
+    }
+}
+
+
 def compose(event, language="en", *, citizen=False, reply=None, details=None):
     """Never include complaint text, personal details or untrusted HTML."""
     lang = str(language or "en").lower().replace("_", "-").split("-")[0]
@@ -36,12 +92,15 @@ def compose(event, language="en", *, citizen=False, reply=None, details=None):
             subject, message = "Grievance assignment pending", "Your grievance is awaiting officer assignment."
         elif citizen and event in ("execution.officer_designated", "execution.officer_reassigned"):
             subject, message = "Officer assigned to your grievance", "An officer has been assigned to your grievance."
+    if lang in LOCALIZED_EVENTS and event in LOCALIZED_EVENTS[lang] and not (citizen and event == "grievance.submitted"):
+        subject = LOCALIZED_EVENTS[lang][event]
+        message = subject + ". " + notice
     if reply:
         message = reply
     details = details or {}
     fields = [(str(k), str(v)) for k, v in details.items() if v is not None]
     summary = "\n".join(f"{k}: {v}" for k, v in fields)
-    dashboard = "https://grievance-addressable-system-hackfu.vercel.app/"
+    dashboard = "https://grievance-addressable-system-hackfu.vercel.app/" + ("citizen" if citizen else "")
     rows = "".join(f'<tr><th style="text-align:left;padding:8px">{escape(k)}</th><td style="padding:8px;overflow-wrap:anywhere">{escape(v)}</td></tr>' for k, v in fields)
     text = f"{message}\n\n{summary}\n\n{action}\n{dashboard}\n\nJanSahayak AI"
     html = (
