@@ -66,6 +66,21 @@ async def get_session(db,uid,channel):
     return await db.scalar(select(IdempotencyRecord).where(IdempotencyRecord.scope==SCOPE,
         IdempotencyRecord.idempotency_key==f'{uid}:{channel}').execution_options(populate_existing=True))
 
+async def session_target(db,uid,channel):
+    if channel=='email':
+        return await consent.outbound_target(db,uid,channel)
+    return consent.approved_target(uid,channel)
+
+async def sender_owner(db,channel,sender):
+    target=consent.normalized(channel,sender)
+    if not target:return None
+    if channel!='email' or settings.isolated_demo_mode:
+        return consent.unique_owner(channel,target)
+    rows=(await db.scalars(select(User.id).where(func.lower(User.email)==target.lower()).limit(2))).all()
+    if len(rows)!=1:return None
+    uid=rows[0]
+    return uid if await consent.outbound_target(db,uid,channel)==target else None
+
 async def issue(db,actor,channel):
     if not actor.user_id or not actor.allows('citizen:self') or not available(channel):
         raise HTTPException(403,'External intake unavailable')
@@ -77,7 +92,7 @@ async def issue(db,actor,channel):
         token=secrets.token_urlsafe(32)
         expires=datetime.now(timezone.utc)+timedelta(hours=1)
         snapshot={'draft_id':(row.response_snapshot or {}).get('draft_id') if row else None,
-            'binding':consent.fingerprint(channel,consent.approved_target(uid,channel))}
+            'binding':consent.fingerprint(channel,await session_target(db,uid,channel))}
         if row:
             row.request_hash=digest(token);row.status='active';row.expires_at=expires;row.response_snapshot=snapshot
         else:
@@ -124,8 +139,8 @@ async def reply_allowed(db,n):
     if not actor or not await consent.allowed(db,uid,n.channel,claim=True):return None
     current=await get_session(db,uid,n.channel)
     if not current or current.status!='active' or not current.expires_at or current.expires_at<=datetime.now(timezone.utc):return None
-    if current.request_hash!=p.get('session_hash') or (current.response_snapshot or {}).get('binding')!=consent.fingerprint(n.channel,consent.approved_target(uid,n.channel)):return None
-    return destination(uid,n.channel)
+    if current.request_hash!=p.get('session_hash') or (current.response_snapshot or {}).get('binding')!=consent.fingerprint(n.channel,await session_target(db,uid,n.channel)):return None
+    return await consent.outbound_target(db,uid,n.channel) if n.channel=='email' else destination(uid,n.channel)
 
 async def pick_category(db,value):
     rows=(await db.scalars(select(GrievanceCategory).join(Department,Department.id==GrievanceCategory.responsible_department_id)
@@ -213,12 +228,12 @@ async def receive(db,channel,sender,body,event_key):
     parsed=parse(body)
     if not parsed:return
     token,command,value=parsed
-    uid=consent.unique_owner(channel,consent.normalized(channel,sender))
+    uid=await sender_owner(db,channel,sender)
     if not uid or not await consent.allowed(db,uid,channel,claim=True):return
     await session_lock(db,uid,channel)
     row=await get_session(db,uid,channel)
     if not row or row.status!='active' or not row.expires_at or row.expires_at<=datetime.now(timezone.utc):return
-    if not hmac.compare_digest(row.request_hash,digest(token)) or (row.response_snapshot or {}).get('binding')!=consent.fingerprint(channel,consent.approved_target(uid,channel)):return
+    if not hmac.compare_digest(row.request_hash,digest(token)) or (row.response_snapshot or {}).get('binding')!=consent.fingerprint(channel,await session_target(db,uid,channel)):return
     actor,user=await citizen_actor(db,uid)
     if not actor:return
     now=datetime.now(timezone.utc)
