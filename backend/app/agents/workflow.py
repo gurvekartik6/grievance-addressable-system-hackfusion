@@ -70,7 +70,7 @@ def build_reference_graph(checkpointer):
 
 
 def build_intake_graph(datasets,checkpointer=None,local_context=None, *, active_snapshot=False):
-    """Deterministic multi-stage local advisory. Atomic outbox replay is the durable recovery boundary."""
+    """Policy-gated conditional advisory. Atomic outbox replay is the durable recovery boundary."""
     from datetime import datetime, timezone
     from backend.app.agents.tracing import trace_step
     from langgraph.graph import StateGraph, START, END
@@ -113,8 +113,8 @@ def build_intake_graph(datasets,checkpointer=None,local_context=None, *, active_
 
     def policy(s):
         if not supported(s['policy_rules']):
-            return {'outcome':'policy_blocked'}
-        return {'outcome':'clarification_required' if s['missing_fields'] else 'human_review_required'}
+            return {'outcome':'policy_blocked','evidence':[],'verified_count':0}
+        return {'outcome':'clarification_required' if s['missing_fields'] else 'human_review_required','evidence':[],'verified_count':0}
 
     def retrieval(s):
         if s['protected'] or s['outcome']!='human_review_required':
@@ -137,10 +137,26 @@ def build_intake_graph(datasets,checkpointer=None,local_context=None, *, active_
 
     graph=StateGraph(IntakeState)
     stages=[('classification',classify),('policy',policy),('retrieval',retrieval),('verification',verification),('risk',sla),('recommendation',recommend)]
-    previous=START
     for name,action in stages:
         graph.add_node(name,stage(name,action))
-        graph.add_edge(previous,name)
-        previous=name
-    graph.add_edge(previous,END)
+    graph.add_edge(START,'classification')
+    graph.add_edge('classification','policy')
+
+    def after_policy(s):
+        if s['outcome'] != 'human_review_required':
+            return 'recommendation'
+        if s['protected']:
+            return 'risk'
+        return 'retrieval'
+
+    def after_retrieval(s):
+        return 'verification' if s.get('evidence') else 'risk'
+
+    graph.add_conditional_edges('policy',after_policy,{
+        'recommendation':'recommendation','risk':'risk','retrieval':'retrieval'})
+    graph.add_conditional_edges('retrieval',after_retrieval,{
+        'verification':'verification','risk':'risk'})
+    graph.add_edge('verification','risk')
+    graph.add_edge('risk','recommendation')
+    graph.add_edge('recommendation',END)
     return graph.compile(checkpointer=checkpointer)
