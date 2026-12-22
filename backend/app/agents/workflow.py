@@ -136,6 +136,11 @@ def build_intake_graph(datasets,checkpointer=None,local_context=None, *, active_
                 results.append(Evidence(row['grievance_id'],score,sha256(json.dumps(row,sort_keys=True).encode()).hexdigest()))
         return sorted(results,key=lambda e:(-e.score,e.source_id))[:5]
 
+    retrieval_tools = {
+        'lexical_description': retrieve,
+        'lexical_character_similarity': fallback_retrieve,
+    }
+
     def retrieval(s):
         if s['protected'] or s['outcome']!='human_review_required':
             return {'evidence':[]}
@@ -146,7 +151,7 @@ def build_intake_graph(datasets,checkpointer=None,local_context=None, *, active_
         query=s['description'] if attempt==1 else s['description']+' '+s['locality']
         reason='initial_selection' if attempt==1 else s.get('retrieval_reason','no_evidence')
         try:
-            evidence=[asdict(e) for e in (retrieve(query,rows,s['category_id']) if attempt==1 else fallback_retrieve(query,rows,s['category_id']))]
+            evidence=[asdict(e) for e in retrieval_tools[tool](query,rows,s['category_id'])]
         except (TimeoutError, ConnectionError):
             return {'evidence':[],'retrieval_attempt':attempt,'retrieval_tool':tool,'retrieval_reason':'transient_failure'}
         return {'evidence':evidence,'retrieval_attempt':attempt,'retrieval_tool':tool,'retrieval_reason':reason if evidence else 'no_evidence'}
