@@ -5,7 +5,7 @@ from email.utils import parseaddr
 from urllib.request import Request,build_opener
 from uuid import UUID
 from backend.app.core.config import settings
-from backend.app.services.channel_consent import normalized,unique_owner
+from backend.app.services.channel_consent import normalized
 from backend.app.services.live_communication import NoRedirect
 from backend.app.services.external_intake import available
 
@@ -24,7 +24,7 @@ async def prepare(event):
     if not isinstance(data,dict):return
     sender=normalized('email',parseaddr(str(data.get('from','')))[1])
     recipients=data.get('to')
-    if not unique_owner('email',sender) or not isinstance(recipients,list) or settings.resend_receiving_address.lower() not in [str(x).lower() for x in recipients]:return
+    if not sender or not isinstance(recipients,list) or settings.resend_receiving_address.lower() not in [str(x).lower() for x in recipients]:return
     try:
         result=await asyncio.to_thread(fetch,str(data.get('email_id','')))
     except (ValueError,TypeError):return
