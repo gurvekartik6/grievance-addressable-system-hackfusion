@@ -90,14 +90,14 @@ async def get_session(db,uid,channel):
         IdempotencyRecord.idempotency_key==f'{uid}:{channel}').execution_options(populate_existing=True))
 
 async def session_target(db,uid,channel):
-    if channel in ('email','whatsapp'):
+    if channel in ('email','sms','whatsapp'):
         return await consent.outbound_target(db,uid,channel)
     return consent.approved_target(uid,channel)
 
 async def sender_owner(db,channel,sender):
     target=consent.normalized(channel,sender)
     if not target:return None
-    if channel not in ('email','whatsapp') or settings.isolated_demo_mode:
+    if channel not in ('email','sms','whatsapp') or settings.isolated_demo_mode:
         return consent.unique_owner(channel,target)
     predicate=func.lower(User.email)==target.lower() if channel=='email' else User.phone_number==target
     rows=(await db.scalars(select(User.id).where(predicate).limit(2))).all()
@@ -164,7 +164,7 @@ async def reply_allowed(db,n):
     current=await get_session(db,uid,n.channel)
     if not current or current.status!='active' or not current.expires_at or current.expires_at<=datetime.now(timezone.utc):return None
     if current.request_hash!=p.get('session_hash') or (current.response_snapshot or {}).get('binding')!=consent.fingerprint(n.channel,await session_target(db,uid,n.channel)):return None
-    return await consent.outbound_target(db,uid,n.channel) if n.channel in ('email','whatsapp') else destination(uid,n.channel)
+    return await consent.outbound_target(db,uid,n.channel) if n.channel in ('email','sms','whatsapp') else destination(uid,n.channel)
 
 async def pick_category(db,value):
     rows=(await db.scalars(select(GrievanceCategory).join(Department,Department.id==GrievanceCategory.responsible_department_id)
