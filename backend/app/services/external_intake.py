@@ -67,16 +67,17 @@ async def get_session(db,uid,channel):
         IdempotencyRecord.idempotency_key==f'{uid}:{channel}').execution_options(populate_existing=True))
 
 async def session_target(db,uid,channel):
-    if channel=='email':
+    if channel in ('email','whatsapp'):
         return await consent.outbound_target(db,uid,channel)
     return consent.approved_target(uid,channel)
 
 async def sender_owner(db,channel,sender):
     target=consent.normalized(channel,sender)
     if not target:return None
-    if channel!='email' or settings.isolated_demo_mode:
+    if channel not in ('email','whatsapp') or settings.isolated_demo_mode:
         return consent.unique_owner(channel,target)
-    rows=(await db.scalars(select(User.id).where(func.lower(User.email)==target.lower()).limit(2))).all()
+    predicate=func.lower(User.email)==target.lower() if channel=='email' else User.phone_number==target
+    rows=(await db.scalars(select(User.id).where(predicate).limit(2))).all()
     if len(rows)!=1:return None
     uid=rows[0]
     return uid if await consent.outbound_target(db,uid,channel)==target else None
@@ -140,7 +141,7 @@ async def reply_allowed(db,n):
     current=await get_session(db,uid,n.channel)
     if not current or current.status!='active' or not current.expires_at or current.expires_at<=datetime.now(timezone.utc):return None
     if current.request_hash!=p.get('session_hash') or (current.response_snapshot or {}).get('binding')!=consent.fingerprint(n.channel,await session_target(db,uid,n.channel)):return None
-    return await consent.outbound_target(db,uid,n.channel) if n.channel=='email' else destination(uid,n.channel)
+    return await consent.outbound_target(db,uid,n.channel) if n.channel in ('email','whatsapp') else destination(uid,n.channel)
 
 async def pick_category(db,value):
     rows=(await db.scalars(select(GrievanceCategory).join(Department,Department.id==GrievanceCategory.responsible_department_id)
@@ -226,14 +227,19 @@ async def step(db,actor,user,row,command,value,event_key):
 async def receive(db,channel,sender,body,event_key):
     if not available(channel):return
     parsed=parse(body)
-    if not parsed:return
-    token,command,value=parsed
+    natural = channel=='whatsapp' and isinstance(body,str) and 0<len(body.strip())<=5000 and not body.strip().startswith('JS ')
+    if not parsed and not natural:return
+    token,command,value=parsed if parsed else (None,'ANSWER',body.strip())
     uid=await sender_owner(db,channel,sender)
     if not uid or not await consent.allowed(db,uid,channel,claim=True):return
     await session_lock(db,uid,channel)
     row=await get_session(db,uid,channel)
     if not row or row.status!='active' or not row.expires_at or row.expires_at<=datetime.now(timezone.utc):return
-    if not hmac.compare_digest(row.request_hash,digest(token)) or (row.response_snapshot or {}).get('binding')!=consent.fingerprint(channel,await session_target(db,uid,channel)):return
+    if (row.response_snapshot or {}).get('binding')!=consent.fingerprint(channel,await session_target(db,uid,channel)):return
+    if natural:
+        if not (row.response_snapshot or {}).get('whatsapp_authenticated'):return
+    elif not hmac.compare_digest(row.request_hash,digest(token)):return
+    session_hash=row.request_hash
     actor,user=await citizen_actor(db,uid)
     if not actor:return
     now=datetime.now(timezone.utc)
@@ -247,7 +253,18 @@ async def receive(db,channel,sender,body,event_key):
     if not claimed:return
     try:
         async with db.begin_nested():
+            if natural:
+                draft_id=(row.response_snapshot or {}).get('draft_id')
+                if not draft_id:
+                    await step(db,actor,user,row,'START','',event_key)
+                    command='DESC'
+                else:
+                    view=await CitizenService(db,uid).recover_draft(UUID(draft_id))
+                    command={'start':'DESC','location':'LOC','category':'CAT'}.get(next_prompt(view),'START')
+                if command=='START':value=''
             code=await step(db,actor,user,row,command,value,event_key)
+            if channel=='whatsapp' and not natural:
+                row.response_snapshot={**(row.response_snapshot or {}),'whatsapp_authenticated':True}
             await db.flush()
     except HTTPException as exc:
         if exc.status_code>=500:raise
@@ -258,7 +275,7 @@ async def receive(db,channel,sender,body,event_key):
     user=await db.get(User,uid)
     profile=await CitizenService(db,uid).profile()
     lang=profile.preferred_language if profile else user.preferred_language
-    await queue_reply(db,uid,channel,code,lang,event_key,digest(token))
+    await queue_reply(db,uid,channel,code,lang,event_key,session_hash)
     rid=uuid5(NAMESPACE_URL,f'jansahayak:external-turn:{event_key}')
     db.add(AgentRun(id=rid,agent_name='external_intake',agent_version='1',model_provider='local',
         model_name='typed-conversation',status='failed' if code=='invalid' else 'completed',input_summary={'channel':channel,'command':command},
