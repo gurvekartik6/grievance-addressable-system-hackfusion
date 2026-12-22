@@ -25,7 +25,7 @@ EVENT_MESSAGES = {
     "lifecycle.closed": ("Grievance closed", "Your grievance has been closed. You can review its history in your account."),
 }
 
-def compose(event, language="en", *, citizen=False, reply=None):
+def compose(event, language="en", *, citizen=False, reply=None, details=None):
     """Never include complaint text, personal details or untrusted HTML."""
     lang = str(language or "en").lower().replace("_", "-").split("-")[0]
     registered, confirmation, update, notice, action = MESSAGES.get(lang, MESSAGES["en"])
@@ -38,11 +38,16 @@ def compose(event, language="en", *, citizen=False, reply=None):
             subject, message = "Officer assigned to your grievance", "An officer has been assigned to your grievance."
     if reply:
         message = reply
-    text = f"{message}\n\n{action}\n\nJanSahayak AI"
+    details = details or {}
+    fields = [(str(k), str(v)) for k, v in details.items() if v is not None]
+    summary = "\n".join(f"{k}: {v}" for k, v in fields)
+    dashboard = "https://grievance-addressable-system-hackfu.vercel.app/"
+    rows = "".join(f'<tr><th style="text-align:left;padding:8px">{escape(k)}</th><td style="padding:8px;overflow-wrap:anywhere">{escape(v)}</td></tr>' for k, v in fields)
+    text = f"{message}\n\n{summary}\n\n{action}\n{dashboard}\n\nJanSahayak AI"
     html = (
         '<div style="font-family:Arial,sans-serif;max-width:600px;margin:auto;padding:24px;color:#172033">'
         '<h2 style="color:#174a7e">JanSahayak AI</h2>'
-        f'<h3>{escape(subject)}</h3><p>{escape(message)}</p><p>{escape(action)}</p>'
+        f'<h3>{escape(subject)}</h3><p>{escape(message)}</p><table style="width:100%;border-collapse:collapse;background:#f1f5f9">{rows}</table><p>{escape(action)}</p><p><a href="{dashboard}" style="display:inline-block;background:#174a7e;color:white;padding:12px 20px;border-radius:6px;text-decoration:none">JanSahayak AI</a></p>'
         '<hr><p>JanSahayak AI</p></div>'
     )
     return {"subject": f"JanSahayak AI — {subject}", "text": text, "html": html}
