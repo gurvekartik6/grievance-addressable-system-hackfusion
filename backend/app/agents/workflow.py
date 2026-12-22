@@ -86,6 +86,8 @@ def build_intake_graph(datasets,checkpointer=None,local_context=None, *, active_
         sla: str
         stages: list[dict]
         verified_count: int
+        retrieval_attempt: int
+        retrieval_tool: str
 
     def stage(name, action):
         def execute(s):
@@ -113,13 +115,22 @@ def build_intake_graph(datasets,checkpointer=None,local_context=None, *, active_
 
     def policy(s):
         if not supported(s['policy_rules']):
-            return {'outcome':'policy_blocked','evidence':[],'verified_count':0}
+            return {'outcome':'policy_blocked','evidence':[],'verified_count':0,'retrieval_attempt':0}
         return {'outcome':'clarification_required' if s['missing_fields'] else 'human_review_required','evidence':[],'verified_count':0}
 
     def retrieval(s):
         if s['protected'] or s['outcome']!='human_review_required':
             return {'evidence':[]}
-        return {'evidence':[asdict(e) for e in retrieve(s['description'],rows,s['category_id'])]}
+        attempt=s.get('retrieval_attempt',0)+1
+        if attempt>2:
+            return {'evidence':[], 'retrieval_attempt':attempt}
+        tool='lexical_description' if attempt==1 else 'lexical_locality_context'
+        query=s['description'] if attempt==1 else s['description']+' '+s['locality']
+        try:
+            evidence=[asdict(e) for e in retrieve(query,rows,s['category_id'])]
+        except (TimeoutError, ConnectionError):
+            evidence=[]
+        return {'evidence':evidence,'retrieval_attempt':attempt,'retrieval_tool':tool}
 
     def verification(s):
         from hashlib import sha256
@@ -150,13 +161,15 @@ def build_intake_graph(datasets,checkpointer=None,local_context=None, *, active_
         return 'retrieval'
 
     def after_retrieval(s):
-        return 'verification' if s.get('evidence') else 'risk'
+        if s.get('evidence'):
+            return 'verification'
+        return 'retrieval' if s.get('retrieval_attempt',0)==1 else 'risk'
 
     graph.add_conditional_edges('policy',after_policy,{
         'recommendation':'recommendation','risk':'risk','retrieval':'retrieval'})
     graph.add_conditional_edges('retrieval',after_retrieval,{
-        'verification':'verification','risk':'risk'})
-    graph.add_edge('verification','risk')
+        'verification':'verification','risk':'risk','retrieval':'retrieval'})
+    graph.add_conditional_edges('verification',lambda s: 'retrieval' if not s.get('evidence') and s.get('retrieval_attempt')==1 else 'risk',{'retrieval':'retrieval','risk':'risk'})
     graph.add_edge('risk','recommendation')
     graph.add_edge('recommendation',END)
     return graph.compile(checkpointer=checkpointer)
