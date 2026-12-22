@@ -87,7 +87,7 @@ async def enqueue_live(db,event,g,c,*,citizen_id=None,user_id=None):
         return
     for channel in ('email','whatsapp','sms'):
         if extra and channel!='whatsapp':continue
-        if channel=='whatsapp' and sandbox.active() and not citizen_id:continue
+        if channel in ('sms','whatsapp') and (not citizen_id or user_id):continue
         if citizen_id and channel=='email' and event.event_type=='grievance.submitted':
             continue  # dedicated receipt owns this delivery
         from backend.app.services.channel_consent import allowed, outbound_target
@@ -293,7 +293,7 @@ async def process_live_one(factory):
                     elif payload.get('binding') and payload['binding']!=fingerprint(n.channel,target):target=None
                     elif target!=await outbound_target(db,uid,n.channel):target=None
                 if n.citizen_id and (not g or g.citizen_id!=n.citizen_id or n.recipient_user_id is not None):target=None
-                if n.recipient_user_id and (not g or not c or not await staff_delivery_allowed(db,uid,g,c,n.template_key)):target=None
+                if n.recipient_user_id and (n.channel!='email' or not g or not c or not await staff_delivery_allowed(db,uid,g,c,n.template_key)):target=None
                 allowed=eligible(g,c) and (n.template_key in EVENTS or (sandbox_send and n.template_key in sandbox.EXTRA_EVENTS)) and payload.get('simulated') is False and ((n.channel=='n8n' and n.template_key in WORKFLOW_EVENTS and n.citizen_id is None and n.recipient_user_id is None and n8n_ready()) or bool(target))
             if sandbox_send and allowed:
                 from backend.app.services.channel_consent import verification_ready
