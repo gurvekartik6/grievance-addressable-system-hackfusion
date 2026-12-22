@@ -12,7 +12,7 @@ from fastapi import HTTPException
 from twilio.request_validator import RequestValidator
 from backend.app.services import channel_consent as consent, live_communication as live
 from backend.app.services import provider_callbacks as callbacks, whatsapp_sandbox as wa
-from backend.app.models.registry import Citizen, Grievance, GrievanceCategory, Notification, OutboxEvent, User
+from backend.app.models.registry import Citizen, Department, Grievance, GrievanceCategory, Notification, OutboxEvent, User
 
 PHONE = '+12025550111'
 
@@ -62,7 +62,7 @@ async def test_window_boundary(minutes,expected):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize('mode',['registration','closed','revoked','expired','duplicate','rate','timeout','changed'])
+@pytest.mark.parametrize('mode',['registration','closed','revoked','expired','duplicate','rate','timeout','changed','unassigned'])
 async def test_worker(monkeypatch,mode):
     uid,gid,cid,nid,sid=[uuid4() for _ in range(5)]
     kind='lifecycle.closed' if mode=='closed' else 'grievance.submitted'
@@ -74,8 +74,11 @@ async def test_worker(monkeypatch,mode):
     source=NS(aggregate_type='grievance',aggregate_id=gid,event_type=kind)
     dispatch=NS(id=uuid4(),aggregate_id=nid,aggregate_type='notification',status='pending',attempt_count=0)
     objects={Notification:n,OutboxEvent:source,Grievance:NS(citizen_id=cid,category_id=uuid4(),
-        public_reference='JS-123',description='private complaint',identity_hidden=False,is_sensitive=False),
-        GrievanceCategory:NS(sensitive=False,identity_hiding=False),Citizen:NS(user_id=uid),
+        public_reference='JS-123',status='closed' if mode=='closed' else 'submitted',
+        priority='routine',due_at=None,description='private complaint',identity_hidden=False,is_sensitive=False),
+        GrievanceCategory:NS(sensitive=False,identity_hiding=False,name='Pipeline leakage',
+        responsible_department_id=None if mode=='unassigned' else uuid4()),
+        Department:NS(name='Water Supply'),Citizen:NS(user_id=uid),
         User:NS(is_active=True,is_service_account=False,preferred_language='en')}
     db=Mock()
     db.begin=lambda:nullcontext()
