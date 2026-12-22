@@ -87,7 +87,9 @@ async def enqueue_live(db,event,g,c,*,citizen_id=None,user_id=None):
         return
     for channel in ('email','whatsapp','sms'):
         if extra and channel!='whatsapp':continue
-        if channel in ('sms','whatsapp') and (not citizen_id or user_id):continue
+        if channel=='sms' and (not citizen_id or user_id):continue
+        if channel=='whatsapp' and (not citizen_id or user_id) and not (sandbox.active() and user_id and not citizen_id):continue
+        if channel=='whatsapp' and user_id and not await staff_delivery_allowed(db,uid,g,c,event.event_type):continue
         if citizen_id and channel=='email' and event.event_type=='grievance.submitted':
             continue  # dedicated receipt owns this delivery
         from backend.app.services.channel_consent import allowed, outbound_target
@@ -295,22 +297,20 @@ async def process_live_one(factory):
                     elif payload.get('binding') and payload['binding']!=fingerprint(n.channel,target):target=None
                     elif target!=await outbound_target(db,uid,n.channel):target=None
                 if n.citizen_id and (not g or g.citizen_id!=n.citizen_id or n.recipient_user_id is not None):target=None
-                if n.recipient_user_id and (n.channel!='email' or not g or not c or not await staff_delivery_allowed(db,uid,g,c,n.template_key)):target=None
+                if n.recipient_user_id and (n.channel not in ('email','whatsapp') or (n.channel=='whatsapp' and not sandbox_send) or not g or not c or not await staff_delivery_allowed(db,uid,g,c,n.template_key)):target=None
                 allowed=eligible(g,c) and (n.template_key in EVENTS or (sandbox_send and n.template_key in sandbox.EXTRA_EVENTS)) and payload.get('simulated') is False and ((n.channel=='n8n' and n.template_key in WORKFLOW_EVENTS and n.citizen_id is None and n.recipient_user_id is None and n8n_ready()) or bool(target))
             if sandbox_send and allowed:
                 from backend.app.services.channel_consent import verification_ready
-                allowed = bool(verification_ready('whatsapp') and citizen_email and payload.get('binding'))
+                allowed = bool(verification_ready('whatsapp') and (payload.get('external_reply') is True or payload.get('binding')))
                 if allowed and not await sandbox.window_open(db,target):
                     n.status='failed';n.last_error='WhatsApp conversation window closed'
                     event.status='dead_letter';event.last_error=n.last_error
                     record_dispatch(db,n,'blocked','whatsapp_window_closed')
                     return True
-                if allowed:
-                    reply=sandbox.message(n.template_key,language,g.public_reference)
             if not allowed:
                 n.status='failed';n.last_error='Delivery not authorized or configured';event.status='dead_letter';event.last_error=n.last_error
                 record_dispatch(db,n,'blocked','authorization_or_configuration');return True
-            if n.channel=='email' and not payload.get('external_reply'):
+            if (n.channel=='email' or sandbox_send) and not payload.get('external_reply'):
                 from backend.app.models.registry import Department, Role
                 if n.recipient_user_id:
                     roles=(await db.scalars(select(Role.code).join(UserRole,UserRole.role_id==Role.id).where(UserRole.user_id==uid))).all()
@@ -321,6 +321,8 @@ async def process_live_one(factory):
                 email_details={'Tracking ID':g.public_reference,'Department':department.name if department else None,
                     'Category':c.name,'Status':g.status,'Priority':g.priority,
                     'SLA deadline (UTC)':g.due_at.isoformat() if g.due_at else None}
+                if sandbox_send:
+                    reply=sandbox.message(n.template_key,language,g.public_reference,details=email_details,citizen=citizen_email,staff_role=staff_role)
             # Commit uncertain state BEFORE network I/O. A crash cannot cause automatic duplicate sends.
             n.status='delivery_unknown';n.attempt_count+=1;event.attempt_count+=1
             record_dispatch(db,n,'claimed','pending_provider_evidence')
