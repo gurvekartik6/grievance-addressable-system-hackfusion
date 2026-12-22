@@ -9,11 +9,33 @@ MESSAGES = {
     "te": ("ఫిర్యాదు నమోదైంది", "మీ ఫిర్యాదు విజయవంతంగా నమోదైంది.", "ఖాతా సమాచారం", "మీ ఖాతాలో కొత్త సమాచారం అందుబాటులో ఉంది.", "వివరాల కోసం JanSahayak AI లో సైన్ ఇన్ చేయండి."),
 }
 
+
+# Fixed event labels: never interpolate complaint descriptions or citizen identities.
+EVENT_MESSAGES = {
+    "grievance.submitted": ("New grievance received", "A new grievance is available in your department queue. Review it and arrange the appropriate assignment."),
+    "execution.officer_designated": ("New grievance assigned to you", "A grievance has been assigned to you. Review and acknowledge the assignment in your officer workspace."),
+    "execution.officer_reassigned": ("Grievance reassigned to you", "A grievance has been reassigned to you. Review the assignment in your officer workspace."),
+    "execution.assignment_unavailable": ("Officer assignment required", "A grievance requires attention because an eligible officer was not available. Review the department queue."),
+    "execution.assignment_acknowledged": ("Assignment acknowledged", "An officer has acknowledged a grievance assignment."),
+    "execution.sla_alert": ("Grievance SLA alert", "A grievance requires review of its service deadline. Check the current SLA status in your workspace."),
+    "lifecycle.resolution_proposed": ("Resolution submitted for review", "A proposed grievance resolution is available for review."),
+    "lifecycle.resolved": ("Grievance resolution available", "A grievance resolution is available in your account."),
+    "lifecycle.reopened": ("Grievance reopened", "A grievance has been reopened and requires further attention."),
+    "lifecycle.clarification_requested": ("Additional information required", "Additional information has been requested for your grievance."),
+    "lifecycle.closed": ("Grievance closed", "Your grievance has been closed. You can review its history in your account."),
+}
+
 def compose(event, language="en", *, citizen=False, reply=None):
     """Never include complaint text, personal details or untrusted HTML."""
     lang = str(language or "en").lower().replace("_", "-").split("-")[0]
     registered, confirmation, update, notice, action = MESSAGES.get(lang, MESSAGES["en"])
     subject, message = (registered, confirmation) if citizen and event == "grievance.submitted" else (update, notice)
+    if not (citizen and event == "grievance.submitted") and event in EVENT_MESSAGES:
+        subject, message = EVENT_MESSAGES[event]
+        if citizen and event == "execution.assignment_unavailable":
+            subject, message = "Grievance assignment pending", "Your grievance is awaiting officer assignment."
+        elif citizen and event in ("execution.officer_designated", "execution.officer_reassigned"):
+            subject, message = "Officer assigned to your grievance", "An officer has been assigned to your grievance."
     if reply:
         message = reply
     text = f"{message}\n\n{action}\n\nJanSahayak AI"
