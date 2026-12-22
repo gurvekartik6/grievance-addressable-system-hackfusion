@@ -1,5 +1,6 @@
 """Bounded citizen assistance, public-infrastructure evidence and governed jurisdiction transfer."""
 import asyncio
+from contextlib import nullcontext
 import base64
 import hmac
 import secrets
@@ -107,15 +108,15 @@ async def evidence_case(db,gid,actor,write=False):
     if not ordinary(g,c):fail(403,'Photos unavailable for protected cases')
     return g,c,own
 
-async def add_evidence(db,gid,actor,data):
+async def add_evidence(db,gid,actor,data,*,transaction=True):
     citizen(actor);await take_quota(str(actor.user_id),'citizen_evidence',10)
     # Validate and authorize before expensive decoding; recheck under case lock.
-    async with db.begin():await evidence_case(db,gid,actor,True)
+    async with (db.begin() if transaction else nullcontext()):await evidence_case(db,gid,actor,True)
     photo=None
     if data.photo:
         try:photo=await asyncio.wait_for(asyncio.to_thread(sanitize_photo,data.photo),timeout=8)
         except (ValueError,TimeoutError):fail(422,'Invalid photo evidence')
-    async with db.begin():
+    async with (db.begin() if transaction else nullcontext()):
         g,c,_=await evidence_case(db,gid,actor,True)
         if g.status in ('closed','resolved','disputed','resolution_proposed'):fail()
         changed=False
