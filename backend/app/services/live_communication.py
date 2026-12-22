@@ -232,9 +232,12 @@ def record_dispatch(db,n,stage,reason):
     if n.channel=='n8n':logger.info('n8n stage=%s dispatch_id=%s reason=%s',stage,n.id,reason)
     if n.channel=='whatsapp':logger.info('whatsapp_agent stage=%s notification_id=%s reason=%s',stage,n.id,reason)
     if n.channel=='email':logger.info('email_agent stage=%s notification_id=%s reason=%s',stage,n.id,reason)
-    db.add(automated_event(actor_type='AI_SYSTEM',action_name='communication.'+stage,subject_type='notification',
+    audit=automated_event(actor_type='AI_SYSTEM',action_name='communication.'+stage,subject_type='notification',
         subject_id=n.id,policy_outcome=reason,sanitized_summary=summaries[stage],
-        outcome={'claimed':'pending','blocked':'blocked','rate_limited':'failed','provider_accepted':'success'}[stage]))
+        outcome={'claimed':'pending','blocked':'blocked','rate_limited':'failed','provider_accepted':'success'}[stage])
+    audit.run.agent_name=n.channel+'_agent'
+    audit.run.trace_id=n.id.hex
+    db.add(audit)
 
 async def _workflow_failure(factory,eid,nid,attempt,reason):
     from backend.app.services.n8n_diagnostics import remember_failure
@@ -336,7 +339,7 @@ async def process_live_one(factory):
         stage={'whatsapp':'whatsapp_dispatch','sms':'sms_dispatch','email':'email_dispatch',
                'n8n':'n8n_dispatch'}.get(channel,'provider_dispatch')
         with trace_step(stage,UUID(str(nid)).hex,model='notification-adapter',
-                        provider={'email':'resend','sms':'twilio','n8n':'n8n'}.get(channel),
+                        provider={'email':'resend','sms':'twilio','n8n':'n8n','whatsapp':'twilio' if sandbox_send else 'meta'}.get(channel),
                         rationale='Dispatch authorized notification; provider acceptance does not establish delivery.'):
             if channel=='email':
                 receipt=await asyncio.to_thread(send,channel,target,kind,nid,event_id,reply,language=language,citizen=citizen_email,details=email_details,staff_role=staff_role)
