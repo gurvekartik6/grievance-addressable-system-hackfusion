@@ -4,7 +4,7 @@ import re
 import httpx
 from backend.app.core.config import settings
 
-MAX_BYTES = 150000
+MAX_BYTES = 5 * 1024 * 1024
 
 async def evidence_data(fields):
     if fields.get('Latitude') or fields.get('Longitude'):
@@ -35,4 +35,7 @@ async def evidence_data(fields):
                         raise ValueError('Photo too large')
     except httpx.HTTPError as exc:
         raise ValueError('Media unavailable') from exc
-    return {'photo':base64.b64encode(raw).decode('ascii')}
+    import asyncio
+    from backend.app.services.photo_evidence import sanitize_photo
+    encoded, _ = await asyncio.wait_for(asyncio.to_thread(sanitize_photo, base64.b64encode(raw).decode('ascii'), max_input=((MAX_BYTES+2)//3)*4), timeout=8)
+    return {'photo':encoded}
