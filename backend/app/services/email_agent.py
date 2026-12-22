@@ -81,7 +81,7 @@ LOCALIZED_EVENTS = {
 }
 
 
-def compose(event, language="en", *, citizen=False, reply=None, details=None):
+def compose(event, language="en", *, citizen=False, reply=None, details=None, staff_role=None):
     """Never include complaint text, personal details or untrusted HTML."""
     lang = str(language or "en").lower().replace("_", "-").split("-")[0]
     registered, confirmation, update, notice, action = MESSAGES.get(lang, MESSAGES["en"])
@@ -100,7 +100,7 @@ def compose(event, language="en", *, citizen=False, reply=None, details=None):
     details = details or {}
     fields = [(str(k), str(v)) for k, v in details.items() if v is not None]
     summary = "\n".join(f"{k}: {v}" for k, v in fields)
-    dashboard = "https://grievance-addressable-system-hackfu.vercel.app/" + ("citizen" if citizen else "")
+    dashboard = "https://grievance-addressable-system-hackfu.vercel.app/" + ("citizen" if citizen else {"demo_admin": "admin", "staff_department": "department", "staff_officer": "officer", "staff_restricted_officer": "officer"}.get(staff_role, ""))
     rows = "".join(f'<tr><th style="text-align:left;padding:8px">{escape(k)}</th><td style="padding:8px;overflow-wrap:anywhere">{escape(v)}</td></tr>' for k, v in fields)
     text = f"{message}\n\n{summary}\n\n{action}\n{dashboard}\n\nJanSahayak AI"
     html = (
