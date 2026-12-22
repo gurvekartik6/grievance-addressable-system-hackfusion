@@ -88,6 +88,7 @@ def build_intake_graph(datasets,checkpointer=None,local_context=None, *, active_
         verified_count: int
         retrieval_attempt: int
         retrieval_tool: str
+        retrieval_reason: str
 
     def stage(name, action):
         def execute(s):
@@ -104,7 +105,7 @@ def build_intake_graph(datasets,checkpointer=None,local_context=None, *, active_
             with trace_step(name,decision=decision,model='langgraph-rule-based',provider='local',rationale=explanations[name]):
                 result=action({**(local_context or {}),**s})
                 decision.update(result)
-            return {**result,'stages':[*s.get('stages',[]),{'key':name,'started_at':started,'completed_at':datetime.now(timezone.utc).isoformat(),'status':'completed'}]}
+            return {**result,'stages':[*s.get('stages',[]),{'key':name,'started_at':started,'completed_at':datetime.now(timezone.utc).isoformat(),'status':'completed',**({'tool':result['retrieval_tool'],'attempt':result['retrieval_attempt'],'reason':result['retrieval_reason']} if name=='retrieval' and 'retrieval_tool' in result else {})}]}
         return execute
 
     def classify(s):
@@ -116,7 +117,24 @@ def build_intake_graph(datasets,checkpointer=None,local_context=None, *, active_
     def policy(s):
         if not supported(s['policy_rules']):
             return {'outcome':'policy_blocked','evidence':[],'verified_count':0,'retrieval_attempt':0}
-        return {'outcome':'clarification_required' if s['missing_fields'] else 'human_review_required','evidence':[],'verified_count':0}
+        return {'outcome':'clarification_required' if s['missing_fields'] else 'human_review_required','evidence':[],'verified_count':0,'retrieval_attempt':0}
+
+    def fallback_retrieve(query, rows, category):
+        from backend.app.agents.retrieval import Evidence, tokens
+        from hashlib import sha256
+        import json
+        def grams(value):
+            return {word[i:i+3] for word in tokens(value) for i in range(max(1,len(word)-2))}
+        q=grams(query)
+        results=[]
+        for row in rows:
+            if row.get('category_id')!=category or row.get('data_origin')!='SYNTHETIC_DEMO' or row.get('sensitive')!='FALSE' or row.get('identity_hiding')!='FALSE':
+                continue
+            t=grams(row.get('complaint_text',''))
+            score=len(q & t)/len(q | t) if q | t else 0
+            if score>=0.15:
+                results.append(Evidence(row['grievance_id'],score,sha256(json.dumps(row,sort_keys=True).encode()).hexdigest()))
+        return sorted(results,key=lambda e:(-e.score,e.source_id))[:5]
 
     def retrieval(s):
         if s['protected'] or s['outcome']!='human_review_required':
@@ -124,20 +142,21 @@ def build_intake_graph(datasets,checkpointer=None,local_context=None, *, active_
         attempt=s.get('retrieval_attempt',0)+1
         if attempt>2:
             return {'evidence':[], 'retrieval_attempt':attempt}
-        tool='lexical_description' if attempt==1 else 'lexical_locality_context'
+        tool='lexical_description' if attempt==1 else 'lexical_character_similarity'
         query=s['description'] if attempt==1 else s['description']+' '+s['locality']
+        reason='initial_selection' if attempt==1 else s.get('retrieval_reason','no_evidence')
         try:
-            evidence=[asdict(e) for e in retrieve(query,rows,s['category_id'])]
+            evidence=[asdict(e) for e in (retrieve(query,rows,s['category_id']) if attempt==1 else fallback_retrieve(query,rows,s['category_id']))]
         except (TimeoutError, ConnectionError):
-            evidence=[]
-        return {'evidence':evidence,'retrieval_attempt':attempt,'retrieval_tool':tool}
+            return {'evidence':[],'retrieval_attempt':attempt,'retrieval_tool':tool,'retrieval_reason':'transient_failure'}
+        return {'evidence':evidence,'retrieval_attempt':attempt,'retrieval_tool':tool,'retrieval_reason':reason if evidence else 'no_evidence'}
 
     def verification(s):
         from hashlib import sha256
         import json
         allowed={r['grievance_id']:sha256(json.dumps(r,sort_keys=True).encode()).hexdigest() for r in rows if r['category_id']==s['category_id'] and r['data_origin']=='SYNTHETIC_DEMO' and r['sensitive']==r['identity_hiding']=='FALSE'}
         verified=[e for e in s.get('evidence',[]) if e['source_id'] in allowed and allowed[e['source_id']]==e['content_hash']]
-        return {'evidence':verified,'verified_count':len(verified)}
+        return {'evidence':verified,'verified_count':len(verified), 'retrieval_reason':s.get('retrieval_reason','initial_selection') if verified else 'integrity_rejected'}
 
     def sla(s):
         due=datetime.fromisoformat(s['due_at']) if s.get('due_at') else None
