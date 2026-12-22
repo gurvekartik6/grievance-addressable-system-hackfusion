@@ -90,8 +90,18 @@ def build_intake_graph(datasets,checkpointer=None,local_context=None, *, active_
     def stage(name, action):
         def execute(s):
             started=datetime.now(timezone.utc).isoformat()
-            with trace_step(name):
+            explanations={
+                'classification':'Check category master and required intake fields.',
+                'policy':'Evaluate supported policy and whether clarification is required.',
+                'retrieval':'Retrieve synthetic history only when policy and privacy permit.',
+                'verification':'Verify evidence category, origin and content hashes.',
+                'risk':'Assess SLA against recorded due date.',
+                'recommendation':'Produce advisory warning without authorizing execution.',
+            }
+            decision={}
+            with trace_step(name,decision=decision,model='langgraph-rule-based',provider='local',rationale=explanations[name]):
                 result=action({**(local_context or {}),**s})
+                decision.update(result)
             return {**result,'stages':[*s.get('stages',[]),{'key':name,'started_at':started,'completed_at':datetime.now(timezone.utc).isoformat(),'status':'completed'}]}
         return execute
 
