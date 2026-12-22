@@ -48,6 +48,23 @@ def natural_command(value,stage):
     if match:return match.group(1).upper(),(match.group(2) or '').strip()
     return {'start':'DESC','location':'LOC','category':'CAT'}.get(stage,'START'),value if stage!='review' else ''
 
+def detect_language(value,fallback='en'):
+    counts={'gu':0,'te':0,'dev':0,'en':0}
+    for ch in value:
+        n=ord(ch)
+        if 0x0A80<=n<=0x0AFF:counts['gu']+=1
+        elif 0x0C00<=n<=0x0C7F:counts['te']+=1
+        elif 0x0900<=n<=0x097F:counts['dev']+=1
+        elif ch.isascii() and ch.isalpha():counts['en']+=1
+    script=max(counts,key=counts.get)
+    if counts[script]<3:return fallback
+    if script=='dev':
+        words=set(re.findall(r'[\u0900-\u097f]+',value))
+        mr=len(words & {'आहे','आहेत','पासून','येथे','करावी','झाले','नाही','आमच्या','पाणी'})
+        hi=len(words & {'है','हैं','से','यहाँ','करें','नहीं','हमारे','पानी'})
+        return 'mr' if mr>hi else 'hi' if hi>mr else fallback if fallback in ('hi','mr') else 'hi'
+    return script
+
 def category_key(value):
     return ' '.join(unicodedata.normalize('NFKC',value).casefold().split())
 
@@ -289,9 +306,15 @@ async def step(db,actor,user,row,command,value,event_key):
     return outcome
 
 async def receive(db,channel,sender,body,event_key,attachment=None):
+    if channel not in CHANNELS:return
+    from backend.app.agents.tracing import trace_step
+    with trace_step(channel+'_intake',uuid5(NAMESPACE_URL,f'jansahayak:external-turn:{channel}:{event_key}').hex):
+        return await _receive(db,channel,sender,body,event_key,attachment)
+
+async def _receive(db,channel,sender,body,event_key,attachment=None):
     if not available(channel):return
     parsed=parse(body)
-    natural = channel=='whatsapp' and isinstance(body,str) and 0<len(body.strip())<=5000 and not body.strip().startswith('JS ')
+    natural = channel in ('sms','whatsapp') and isinstance(body,str) and 0<len(body.strip())<=5000 and not body.strip().startswith('JS ')
     if attachment is not None and channel=='whatsapp':
         natural=True;parsed=None;body=''
     if not parsed and not natural:return
@@ -358,7 +381,7 @@ async def receive(db,channel,sender,body,event_key,attachment=None):
                 if command=='START':value=''
             if attachment is None:
                 code=await step(db,actor,user,row,command,value,event_key)
-            if channel=='whatsapp' and not natural:
+            if channel in ('sms','whatsapp') and not natural:
                 row.response_snapshot={**(row.response_snapshot or {}),'whatsapp_authenticated':True}
             await db.flush()
     except HTTPException as exc:
@@ -369,7 +392,10 @@ async def receive(db,channel,sender,body,event_key,attachment=None):
     # Re-read after a savepoint rollback, avoiding expired ORM attributes.
     user=await db.get(User,uid)
     profile=await CitizenService(db,uid).profile()
-    lang=profile.preferred_language if profile else user.preferred_language
+    row=await get_session(db,uid,channel)
+    fallback=(row.response_snapshot or {}).get('language') or (profile.preferred_language if profile else user.preferred_language)
+    lang=detect_language(value,fallback) if command in ('DESC','LOC','CAT') and code!='invalid' else fallback
+    row.response_snapshot={**(row.response_snapshot or {}),'language':lang}
     suggestions=(row.response_snapshot or {}).get('category_suggestions',[]) if code=='category_retry' else []
     await queue_reply(db,uid,channel,code,lang,event_key,session_hash,suggestions)
     rid=uuid5(NAMESPACE_URL,f'jansahayak:external-turn:{event_key}')
