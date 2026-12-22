@@ -44,13 +44,13 @@ def unique_owner(channel,target):
     except (TypeError,ValueError):return None
 
 async def outbound_target(db,uid,channel):
-    """Resolve citizen email from the issuer-bound account, not an environment map."""
+    """Resolve email from the issuer-bound account, not an environment map."""
     if channel=='email' and not settings.isolated_demo_mode:
         from backend.app.models.registry import ExternalIdentity, UserRole, Role
         email=await db.scalar(select(User.email).join(ExternalIdentity,ExternalIdentity.user_id==User.id)
             .join(UserRole,UserRole.user_id==User.id).join(Role,Role.id==UserRole.role_id)
             .where(User.id==uid,User.is_active.is_(True),User.is_service_account.is_(False),
-                   ExternalIdentity.provider==settings.oidc_provider,Role.code=='self_registered_citizen').limit(1))
+                   ExternalIdentity.provider==settings.oidc_provider,Role.code.in_(('self_registered_citizen','staff_department','staff_officer','staff_restricted_officer','demo_admin'))).limit(1))
         target=normalized(channel,email)
         if target:
             other=await db.scalar(select(User.id).where(User.id!=uid,func.lower(User.email)==target.lower()).limit(1))
@@ -63,9 +63,7 @@ async def outbound_target(db,uid,channel):
             from backend.app.services.whatsapp_sandbox import active
             if active():return None
     if channel=='email' and not settings.isolated_demo_mode:
-        citizen=await db.scalar(select(UserRole.user_id).join(Role,Role.id==UserRole.role_id)
-            .where(UserRole.user_id==uid,Role.code=='self_registered_citizen').limit(1))
-        if citizen:return None
+        return None  # Never fall back to an operator map for production email.
     target=approved_target(uid,channel)
     return target if str(unique_owner(channel,target))==str(uid) else None
 
