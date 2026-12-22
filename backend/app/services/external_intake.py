@@ -22,6 +22,8 @@ from backend.app.services import channel_consent as consent
 SCOPE='communication:external_session'
 CHANNELS=('email','sms','whatsapp')
 PROMPTS={
+ 'evidence_ready':('Send one public-site photo or location to share with the department.','विभाग से साझा करने के लिए एक सार्वजनिक स्थल का फोटो या स्थान भेजें।','विभागाशी शेअर करण्यासाठी सार्वजनिक ठिकाणाचा फोटो किंवा स्थान पाठवा.','વિભાગ સાથે શેર કરવા જાહેર સ્થળનો ફોટો અથવા સ્થાન મોકલો.','విభాగంతో పంచుకోవడానికి ప్రజా స్థల ఫోటో లేదా స్థానాన్ని పంపండి.'),
+ 'evidence_saved':('Evidence saved.','प्रमाण सहेजा गया।','पुरावा जतन झाला.','પુરાવો સાચવાયો.','ఆధారం సేవ్ అయింది.'),
  'start':('Describe the issue with DESC followed by your description.','DESC के बाद समस्या लिखें।','DESC नंतर समस्या लिहा.','DESC પછી સમસ્યા લખો.','DESC తరువాత సమస్యను రాయండి.'),
  'location':('Send LOC followed by the locality or ward.','LOC के बाद स्थान लिखें।','LOC नंतर ठिकाण लिहा.','LOC પછી વિસ્તાર લખો.','LOC తరువాత ప్రాంతం రాయండి.'),
  'category':('Send CAT followed by the exact category name or code from the portal.','CAT के बाद पोर्टल की श्रेणी का नाम या कोड लिखें।','CAT नंतर पोर्टलवरील श्रेणीचे नाव किंवा कोड लिहा.','CAT પછી પોર્ટલની શ્રેણીનું નામ અથવા કોડ લખો.','CAT తరువాత పోర్టల్‌లోని వర్గం పేరు లేదా కోడ్ రాయండి.'),
@@ -37,7 +39,7 @@ def prompt(code,lang):
 def digest(token):return sha256(token.encode()).hexdigest()
 def parse(body):
     if not isinstance(body,str) or len(body)>6000:return None
-    m=re.fullmatch(r'JS ([A-Za-z0-9_-]{32,64})\s+(START|DESC|LOC|CAT|CONFIRM|STATUS|CLARIFY|RESET)(?:[ \t]+([\s\S]*))?',body.strip())
+    m=re.fullmatch(r'JS ([A-Za-z0-9_-]{32,64})\s+(START|DESC|LOC|CAT|CONFIRM|STATUS|CLARIFY|RESET|EVIDENCE)(?:[ \t]+([\s\S]*))?',body.strip())
     if not m:return None
     return m.group(1),m.group(2),(m.group(3) or '').strip()
 
@@ -163,6 +165,14 @@ async def step(db,actor,user,row,command,value,event_key):
     service=CitizenService(db,actor.user_id)
     data=dict(row.response_snapshot or {})
     draft_id=UUID(data['draft_id']) if data.get('draft_id') else None
+    if command=='EVIDENCE':
+        if not value or len(value)>100:raise HTTPException(422,'Reference required')
+        result=await service.grievances(reference=value)
+        from backend.app.services.civic_access import evidence_case
+        gid=UUID(result['grievance_id'])
+        await evidence_case(db,gid,actor,True)
+        row.response_snapshot={**data,'evidence_gid':str(gid)}
+        return 'evidence_ready'
     if command=='RESET':
         row.response_snapshot={**data,'draft_id':None};return 'start'
     if command=='START':
@@ -224,10 +234,12 @@ async def step(db,actor,user,row,command,value,event_key):
         draft_fields=DraftFields(**fields)),transaction=False)
     return next_prompt(updated)
 
-async def receive(db,channel,sender,body,event_key):
+async def receive(db,channel,sender,body,event_key,attachment=None):
     if not available(channel):return
     parsed=parse(body)
     natural = channel=='whatsapp' and isinstance(body,str) and 0<len(body.strip())<=5000 and not body.strip().startswith('JS ')
+    if attachment is not None and channel=='whatsapp':
+        natural=True;parsed=None;body=''
     if not parsed and not natural:return
     token,command,value=parsed if parsed else (None,'ANSWER',body.strip())
     uid=await sender_owner(db,channel,sender)
@@ -253,7 +265,21 @@ async def receive(db,channel,sender,body,event_key):
     if not claimed:return
     try:
         async with db.begin_nested():
-            if natural:
+            if attachment is not None:
+                command='EVIDENCE'
+                snapshot=dict(row.response_snapshot or {})
+                gid=snapshot.get('evidence_gid')
+                if not gid:raise HTTPException(422,'Evidence consent required')
+                from backend.app.services.civic_access import evidence_case,add_evidence
+                from backend.app.api.v1.endpoints.civic_access import Evidence
+                await evidence_case(db,UUID(gid),actor,True)
+                from backend.app.services.whatsapp_evidence import evidence_data
+                data=Evidence(**await evidence_data(attachment),consent=True)
+                await add_evidence(db,UUID(gid),actor,data,transaction=False)
+                snapshot.pop('evidence_gid',None)
+                row.response_snapshot=snapshot
+                code='evidence_saved'
+            elif natural:
                 draft_id=(row.response_snapshot or {}).get('draft_id')
                 if not draft_id:
                     await step(db,actor,user,row,'START','',event_key)
@@ -262,7 +288,8 @@ async def receive(db,channel,sender,body,event_key):
                     view=await CitizenService(db,uid).recover_draft(UUID(draft_id))
                     command={'start':'DESC','location':'LOC','category':'CAT'}.get(next_prompt(view),'START')
                 if command=='START':value=''
-            code=await step(db,actor,user,row,command,value,event_key)
+            if attachment is None:
+                code=await step(db,actor,user,row,command,value,event_key)
             if channel=='whatsapp' and not natural:
                 row.response_snapshot={**(row.response_snapshot or {}),'whatsapp_authenticated':True}
             await db.flush()
