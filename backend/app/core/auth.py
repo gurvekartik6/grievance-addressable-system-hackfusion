@@ -120,6 +120,21 @@ async def principal(subject=Depends(verify_token)):
             User.is_active.is_(True), User.is_service_account.is_(False),
             ExternalIdentity.provider == provider, ExternalIdentity.subject == subject)
         email = getattr(subject, 'email', None)
+        from backend.app.services.demo_identity import PROVIDER, credential_current
+        from backend.app.services.staff_roles import LEGACY
+        from backend.app.models.registry import Department
+        # Common path: resolve identity and scoped grants in one round trip.
+        if provider != PROVIDER:
+            fast = identity.add_columns(Permission.code, UserRole.scope_department_id, Role.code).outerjoin(UserRole, UserRole.user_id == User.id).outerjoin(Role, Role.id == UserRole.role_id).outerjoin(RolePermission, RolePermission.role_id == Role.id).outerjoin(Permission, Permission.id == RolePermission.permission_id)
+            if email:
+                pending = select(IdempotencyRecord.id).where(IdempotencyRecord.scope == APPROVAL_SCOPE, IdempotencyRecord.idempotency_key == key(email), IdempotencyRecord.status == 'pending').exists()
+                fast = fast.where(User.email == email, ~pending)
+            fast = fast.add_columns((UserRole.scope_department_id.is_(None) | UserRole.scope_department_id.in_(select(Department.id).where(Department.is_active.is_(True)))).label('scope_active'))
+            resolved = (await session.execute(fast)).all()
+            if resolved:
+                uid = resolved[0][0]
+                grants = frozenset((code, scope) for _, code, scope, role, active in resolved if code is not None and active and role not in LEGACY)
+                return Principal(grants, uid, email)
         if email:
             # Resolve the usual unchanged identity and pending enrollment check together.
             # The locked enrollment path remains authoritative for any change.
