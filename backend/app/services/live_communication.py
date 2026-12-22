@@ -269,7 +269,7 @@ async def process_live_one(factory):
                 allowed=bool(target and payload.get('simulated') is False)
                 if allowed:
                     language=payload.get('language','en')
-                    reply=prompt(payload['prompt'],language)
+                    reply=prompt(payload['prompt'],language,payload.get('suggestions'))
             else:
                 try:
                     grievance_id=UUID(str(payload['grievance_id']))
