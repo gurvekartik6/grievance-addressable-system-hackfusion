@@ -124,7 +124,7 @@ async def apply_early_observation(db,n,channel,receipt):
     row=await receipt_row(db,key)
     if row:record_terminal(db,n,row.status)
 
-async def inbound_once(db,channel,message_id,sender=None,body=None):
+async def inbound_once(db,channel,message_id,sender=None,body=None,attachment=None):
     if not isinstance(message_id,str) or not message_id or len(message_id)>180:return
     from sqlalchemy.dialects.postgresql import insert
     key=receipt_key(channel,message_id)
@@ -135,7 +135,7 @@ async def inbound_once(db,channel,message_id,sender=None,body=None):
     if claimed:
         if channel in ('sms','whatsapp'):await inbound_phone(db,channel,sender,body)
         from backend.app.services.external_intake import receive
-        await receive(db,channel,sender,body,key)
+        await receive(db,channel,sender,body,key,attachment=attachment)
 
 async def resend_event(db,event):
     if not isinstance(event,dict):return
@@ -199,7 +199,8 @@ async def twilio_event(db,fields):
                 if active():
                     await confirm_inbound(db,fields)
                 await inbound_once(db,'whatsapp',fields.get('MessageSid'),
-                                   str(fields.get('From','')).removeprefix('whatsapp:'),fields.get('Body'))
+                                   str(fields.get('From','')).removeprefix('whatsapp:'),fields.get('Body'),
+                                   attachment=fields if fields.get('NumMedia','0')!='0' or fields.get('Latitude') or fields.get('Longitude') else None)
             return True
         if normalized('sms',fields.get('To'))!=service_number('sms'):return True
         await inbound_once(db,'sms',fields.get('MessageSid'),fields.get('From'),fields.get('Body'))
