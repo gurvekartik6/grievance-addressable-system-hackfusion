@@ -66,7 +66,7 @@ async def enrich(db,event):
     state={'category_id':c.source_category_id or '', 'description':g.description,
            'locality':g.locality_code or '', 'sensitive':bool(g.is_sensitive or c.sensitive or independently_protected),
            'identity_hidden':bool(g.identity_hidden or c.identity_hiding or independently_protected),'policy_rules':p.rules,'due_at':g.due_at.isoformat() if g.due_at else ''}
-    state['_checkpoint_thread']='intake-v2-'+hashlib.sha256(json.dumps([str(event.id),str(g.id),g.version,str(p.id),p.version,p.rules],sort_keys=True).encode()).hexdigest()
+    state['_checkpoint_thread']='intake-v3-'+hashlib.sha256(json.dumps([str(event.id),str(g.id),g.version,str(p.id),p.version,p.rules],sort_keys=True).encode()).hexdigest()
     category={'sensitive':'TRUE','identity_hiding':'TRUE'}
     rows=[]
     try:
@@ -94,7 +94,7 @@ async def enrich(db,event):
         workflow.status='completed'
         move(db,g,'triage',p)
     protected_case=bool(state['sensitive'] or state['identity_hidden'] or category['sensitive']=='TRUE' or category['identity_hiding']=='TRUE')
-    if not protected_case and workflow.status=='completed':
+    if not protected_case and workflow.status=='completed' and result['outcome']=='human_review_required':
         from backend.app.agents.local_intelligence import policy_signal
         master=category
         result['policy_signal']=policy_signal(g.description,c,master)
@@ -161,7 +161,7 @@ async def enrich(db,event):
     record_stages(db, stages, result, workflow.id, agent_id, g.id, p.id, protected_case, confidence)
     from backend.app.services.routine_resolution import try_resolve
     resolution=None
-    if not protected_case and workflow.status=='completed' and not (g.extra_data or {}).get('jurisdiction_transferred'):
+    if not protected_case and workflow.status=='completed' and result['outcome']=='human_review_required' and not (g.extra_data or {}).get('jurisdiction_transferred'):
         try:
             async with db.begin_nested():
                 resolution=await try_resolve(db,g,c,d,p,result,workflow.id,agent_id)
