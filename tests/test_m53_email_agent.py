@@ -38,3 +38,25 @@ def test_dashboard_rejects_untrusted_role_and_preserves_citizen_route():
     assert "example.org" not in result["html"]
     result = compose("grievance.submitted", citizen=True, staff_role="demo_admin")
     assert 'href="https://grievance-addressable-system-hackfu.vercel.app/citizen"' in result["html"]
+
+
+def test_localized_lifecycle_messages_and_fields():
+    from backend.app.services.email_agent import EVENT_MESSAGES, LOCALIZED_EVENTS, LOCALIZED_BODIES, FIELD_LABELS
+    for lang in MESSAGES:
+        for index, event in enumerate(EVENT_MESSAGES):
+            result = compose(event, lang, details={"Tracking ID": "REF-123"})
+            assert FIELD_LABELS[lang][0] in result["text"]
+            assert FIELD_LABELS[lang][6] in result["html"]
+            assert "REF-123" in result["text"]
+            if lang != "en":
+                assert LOCALIZED_EVENTS[lang][event] in result["subject"]
+                assert LOCALIZED_BODIES[lang][index] in result["text"]
+
+
+def test_localized_citizen_assignment():
+    from backend.app.services.email_agent import CITIZEN_ASSIGNMENT
+    for lang, variants in CITIZEN_ASSIGNMENT.items():
+        for event, offset in (("execution.assignment_unavailable", 0), ("execution.officer_designated", 2), ("execution.officer_reassigned", 2)):
+            result = compose(event, lang, citizen=True)
+            assert variants[offset] in result["subject"]
+            assert variants[offset + 1] in result["text"]
