@@ -3,6 +3,7 @@ import logging
 from collections import deque
 from time import monotonic,time_ns
 from backend.app.core import devops_metrics,devops_tracing
+from backend.app.middleware.request_context import request_id_context
 
 logger=logging.getLogger(__name__)
 
@@ -37,9 +38,14 @@ class MetricsMiddleware:
                 duration=(monotonic()-start)*1000
                 self.timings.append((route,status,first,duration))
                 # Avoid a synchronous log write on every successful fast request.
-                logger.log(logging.INFO if first or duration>=500 or status>=400 else logging.DEBUG,
+                correlation=scope.get('state',{}).get('request_id')
+                context_token=request_id_context.set(correlation)
+                try:
+                    logger.log(logging.INFO if first or duration>=500 or status>=400 else logging.DEBUG,
                            'request_timing route=%s status=%d first_request=%s duration_ms=%.1f',
                            route,status,first,duration)
+                finally:
+                    request_id_context.reset(context_token)
             except Exception:
                 pass
             # Monitoring failure must never override an application response or exception.
