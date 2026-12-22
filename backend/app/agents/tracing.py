@@ -72,7 +72,7 @@ def decision_metadata(result):
 
 
 @contextmanager
-def trace_step(step, trace_id=None, *, decision=None):
+def trace_step(step, trace_id=None, *, decision=None, model=None, provider=None, rationale=None):
     if step not in STAGES:
         raise ValueError('Unknown step')
     started_at = monotonic()
@@ -109,8 +109,8 @@ def trace_step(step, trace_id=None, *, decision=None):
                 # Fixed metadata only. Never attach complaint text, identity or exception messages.
                 details = decision_metadata(decision) if isinstance(decision, dict) and outcome=='completed' else {}
                 observation.update(output={**details,'actor':'AI_SYSTEM','timestamp':audit_timestamp,
-                    'model':None,'confidence':details.get('routing_heuristic'),
-                    'reasoning':'Recorded stage execution; model attribution is unavailable at this tracing boundary.',
+                    'model':model,'provider':provider,'confidence':details.get('routing_heuristic'),
+                    'reasoning':rationale or 'Recorded stage execution; detailed decision rationale unavailable.',
                     'outcome':outcome,'duration_ms':round((monotonic()-started_at)*1000)},
                     level='ERROR' if outcome=='failed' else 'DEFAULT')
             except Exception:
