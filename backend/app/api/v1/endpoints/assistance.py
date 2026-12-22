@@ -199,3 +199,26 @@ async def action_plan(gid:UUID,response:Response,actor=Depends(principal),db=Dep
         steps=plan_steps(g.status,bool(a and a.assignee_user_id),bool(a and a.accepted_at),len(orders),completed,support)
         response.headers['Cache-Control']='no-store'
         return {'reference':g.public_reference,'version':g.version,'status':g.status,'sla':risk(g.due_at,datetime.now(timezone.utc)),'steps':steps,'completed':completed,'total':len(orders),'support_blocked':support,'proposal':{'department_id':str(d),'title':'Inspect and verify reported issue','instructions':'Review the approved grievance, verify the reported conditions using authorized procedures, record findings and provide evidence for independent resolution review.'} if g.status in ('assigned','in_progress') and not orders and not support and a and a.assignee_user_id and a.accepted_at else None,'execution_authorized':False,'mode':'policy_and_state_based'}
+
+
+@router.get('/admin/ai-audit')
+async def admin_ai_audit(response:Response,actor=Depends(principal),db=Depends(get_db_session)):
+    """Bounded district-only audit metadata; no case text or recipient identifiers."""
+    if not actor.user_id or not actor.allows('intelligence:admin'):
+        raise HTTPException(403,'Administrator permission required')
+    from backend.app.models.registry import AIActionLog,AgentRun
+    from backend.app.services.worker_isolation import case_filter
+    query=select(AIActionLog,AgentRun).outerjoin(AgentRun,AgentRun.id==AIActionLog.agent_run_id).where(AIActionLog.actor_type=='AI_SYSTEM')
+    # Only non-protected case-linked records; do not expose arbitrary communication summaries.
+    eligible=select(Grievance.id).join(GrievanceCategory,GrievanceCategory.id==Grievance.category_id).where(
+        case_filter(),Grievance.is_sensitive.is_(False),Grievance.identity_hidden.is_(False),
+        GrievanceCategory.sensitive.is_(False),GrievanceCategory.identity_hiding.is_(False))
+    query=query.where(AIActionLog.subject_type=='grievance',AIActionLog.subject_id.in_(eligible))
+    rows=(await db.execute(query.order_by(AIActionLog.created_at.desc(),AIActionLog.id.desc()).limit(201))).all()
+    response.headers['Cache-Control']='no-store'
+    return {'audit_truncated':len(rows)>200,'recorded_actions':[
+        {'actor':a.actor_type,'model':run.model_name if run else None,
+         'provider':run.model_provider if run else None,'confidence':a.confidence,
+         'timestamp':a.created_at.isoformat(),'reasoning':a.sanitized_summary,
+         'action':a.action_name,'outcome':a.outcome,'agent':run.agent_name if run else None}
+        for a,run in rows[:200]]}
