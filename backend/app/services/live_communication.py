@@ -141,10 +141,10 @@ def post_body(url,headers,body,content_type):
         if not isinstance(result,dict):raise ValueError('Invalid provider response')
         return result
 
-def send(channel,target,event,nid,event_id,reply=None,*,language='en',citizen=False):
+def send(channel,target,event,nid,event_id,reply=None,*,language='en',citizen=False,details=None):
     if channel=='email':
         from backend.app.services.email_agent import compose
-        message=compose(event,language,citizen=citizen,reply=reply)
+        message=compose(event,language,citizen=citizen,reply=reply,details=details)
         from backend.app.services.resend_client import send_email
         return send_email(target,message,nid)
     if channel=='whatsapp' and not settings.twilio_whatsapp_from:
@@ -259,6 +259,7 @@ async def process_live_one(factory):
             reply=None
             language='en'
             citizen_email=False
+            email_details=None
             if payload.get('external_reply') is True:
                 from backend.app.services.external_intake import reply_allowed,prompt
                 target=await reply_allowed(db,n)
@@ -308,6 +309,12 @@ async def process_live_one(factory):
             if not allowed:
                 n.status='failed';n.last_error='Delivery not authorized or configured';event.status='dead_letter';event.last_error=n.last_error
                 record_dispatch(db,n,'blocked','authorization_or_configuration');return True
+            if n.channel=='email' and not payload.get('external_reply'):
+                from backend.app.models.registry import Department
+                department=await db.get(Department,c.responsible_department_id) if c.responsible_department_id else None
+                email_details={'Tracking ID':g.public_reference,'Department':department.name if department else None,
+                    'Category':c.name,'Status':g.status,'Priority':g.priority,
+                    'SLA deadline (UTC)':g.due_at.isoformat() if g.due_at else None}
             # Commit uncertain state BEFORE network I/O. A crash cannot cause automatic duplicate sends.
             n.status='delivery_unknown';n.attempt_count+=1;event.attempt_count+=1
             record_dispatch(db,n,'claimed','pending_provider_evidence')
@@ -321,7 +328,9 @@ async def process_live_one(factory):
         stage={'whatsapp':'whatsapp_dispatch','sms':'sms_dispatch','email':'email_dispatch',
                'n8n':'n8n_dispatch'}.get(channel,'provider_dispatch')
         with trace_step(stage,UUID(str(nid)).hex):
-            if channel in ('email','sms','whatsapp'):
+            if channel=='email':
+                receipt=await asyncio.to_thread(send,channel,target,kind,nid,event_id,reply,language=language,citizen=citizen_email,details=email_details)
+            elif channel in ('sms','whatsapp'):
                 receipt=await asyncio.to_thread(send,channel,target,kind,nid,event_id,reply,language=language,citizen=citizen_email)
             else:
                 receipt=await asyncio.to_thread(send,channel,target,kind,nid,event_id,reply) if reply else await asyncio.to_thread(send,channel,target,kind,nid,event_id)
