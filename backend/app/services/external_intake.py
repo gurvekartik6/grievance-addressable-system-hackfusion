@@ -5,6 +5,8 @@ Messages are data, never executable instructions; only existing citizen services
 from datetime import datetime,timedelta,timezone
 from hashlib import sha256
 import hmac
+from difflib import SequenceMatcher
+import unicodedata
 import re
 import secrets
 from uuid import UUID,uuid5,NAMESPACE_URL
@@ -28,14 +30,32 @@ PROMPTS={
  'start':('Describe the issue with DESC followed by your description.','DESC के बाद समस्या लिखें।','DESC नंतर समस्या लिहा.','DESC પછી સમસ્યા લખો.','DESC తరువాత సమస్యను రాయండి.'),
  'location':('Send LOC followed by the locality or ward.','LOC के बाद स्थान लिखें।','LOC नंतर ठिकाण लिहा.','LOC પછી વિસ્તાર લખો.','LOC తరువాత ప్రాంతం రాయండి.'),
  'category':('Send CAT followed by the exact category name or code from the portal.','CAT के बाद पोर्टल की श्रेणी का नाम या कोड लिखें।','CAT नंतर पोर्टलवरील श्रेणीचे नाव किंवा कोड लिहा.','CAT પછી પોર્ટલની શ્રેણીનું નામ અથવા કોડ લખો.','CAT తరువాత పోర్టల్‌లోని వర్గం పేరు లేదా కోడ్ రాయండి.'),
- 'review':('Review your saved draft in the portal. Confirm there or send CONFIRM followed by the reviewed draft version.','पोर्टल पर ड्राफ्ट देखें। वहीं पुष्टि करें या CONFIRM और ड्राफ्ट संस्करण भेजें।','पोर्टलवर मसुदा तपासा. तिथे पुष्टी करा किंवा CONFIRM व आवृत्ती पाठवा.','પોર્ટલમાં ડ્રાફ્ટ તપાસો. ત્યાં પુષ્ટિ કરો અથવા CONFIRM અને આવૃત્તિ મોકલો.','పోర్టల్‌లో డ్రాఫ్ట్ చూడండి. అక్కడ నిర్ధారించండి లేదా CONFIRM మరియు వెర్షన్ పంపండి.'),
+ 'review':('Review your saved draft in the portal. Confirm there or, on WhatsApp, reply CONFIRM after reviewing. Other channels require CONFIRM and the draft version.','पोर्टल पर ड्राफ्ट देखें। वहीं पुष्टि करें या CONFIRM और ड्राफ्ट संस्करण भेजें।','पोर्टलवर मसुदा तपासा. तिथे पुष्टी करा किंवा CONFIRM व आवृत्ती पाठवा.','પોર્ટલમાં ડ્રાફ્ટ તપાસો. ત્યાં પુષ્ટિ કરો અથવા CONFIRM અને આવૃત્તિ મોકલો.','పోర్టల్‌లో డ్రాఫ్ట్ చూడండి. అక్కడ నిర్ధారించండి లేదా CONFIRM మరియు వెర్షన్ పంపండి.'),
  'submitted':('Complaint submitted. Sign in to view the receipt and tracking reference.','शिकायत दर्ज हुई। रसीद और ट्रैकिंग के लिए साइन इन करें।','तक्रार नोंदवली. पावती व क्रमांकासाठी साइन इन करा.','ફરિયાદ નોંધાઈ. રસીદ અને ટ્રેકિંગ માટે સાઇન ઇન કરો.','ఫిర్యాదు నమోదైంది. రసీదు, ట్రాకింగ్ కోసం సైన్ ఇన్ చేయండి.'),
  'portal':('Continue securely in the portal. No external case details are sent.','सुरक्षित पोर्टल में जारी रखें।','सुरक्षित पोर्टलवर पुढे जा.','સુરક્ષિત પોર્ટલમાં આગળ વધો.','సురక్షిత పోర్టల్‌లో కొనసాగించండి.'),
+ 'category_retry':('Category not found. Choose an exact name or code from the portal.','श्रेणी नहीं मिली। पोर्टल से सही नाम या कोड चुनें।','श्रेणी सापडली नाही. पोर्टलवरील नाव किंवा कोड निवडा.','શ્રેણી મળી નથી. પોર્ટલ પરથી નામ અથવા કોડ પસંદ કરો.','వర్గం కనబడలేదు. పోర్టల్ నుండి పేరు లేదా కోడ్ ఎంచుకోండి.'),
  'invalid':('Command not accepted. Check the portal for the current draft and instructions.','कमांड स्वीकार नहीं हुआ। पोर्टल पर निर्देश देखें।','आदेश स्वीकारला नाही. पोर्टलवरील सूचना पहा.','આદેશ સ્વીકારાયો નથી. પોર્ટલની સૂચનાઓ જુઓ.','కమాండ్ అంగీకరించబడలేదు. పోర్టల్ సూచనలు చూడండి.'),
  'clarified':('Clarification saved. Sign in to review progress.','स्पष्टीकरण सहेजा गया।','स्पष्टीकरण जतन झाले.','સ્પષ્ટતા સાચવાઈ.','వివరణ సేవ్ అయింది.'),
 }
-def prompt(code,lang):
-    return PROMPTS[code][{'en':0,'hi':1,'mr':2,'gu':3,'te':4}.get(lang,0)]
+def prompt(code,lang,suggestions=None):
+    base=PROMPTS[code][{'en':0,'hi':1,'mr':2,'gu':3,'te':4}.get(lang,0)]
+    if code=='category_retry' and suggestions:
+        base+='\n'+'\n'.join(suggestions[:3])
+    return base
+
+def natural_command(value,stage):
+    match=re.fullmatch(r'(DESC|LOC|CAT|CONFIRM|START|EVIDENCE)(?:\s+([\s\S]*))?',value.strip(),re.IGNORECASE)
+    if match:return match.group(1).upper(),(match.group(2) or '').strip()
+    return {'start':'DESC','location':'LOC','category':'CAT'}.get(stage,'START'),value if stage!='review' else ''
+
+def category_key(value):
+    return ' '.join(unicodedata.normalize('NFKC',value).casefold().split())
+
+def rank_categories(value,rows):
+    key=category_key(value)
+    ranked=sorted(((SequenceMatcher(None,key,category_key(c.name)).ratio(),c) for c in rows),
+        key=lambda item:(-item[0],item[1].code))
+    return [c for score,c in ranked[:3] if score>=0.45]
 
 def digest(token):return sha256(token.encode()).hexdigest()
 def parse(body):
@@ -121,13 +141,13 @@ async def status(db,actor):
             'draft':view,'expires_at':row.expires_at if row else None})
     return rows
 
-async def queue_reply(db,uid,channel,code,lang,event_key,session_hash):
+async def queue_reply(db,uid,channel,code,lang,event_key,session_hash,suggestions=None):
     # Fixed prompts only. No raw message, token, tracking reference or complaint content.
     from backend.app.services.live_communication import EVENT
     nid=uuid5(NAMESPACE_URL,f'jansahayak:external-reply:{channel}:{event_key}')
     created=await db.scalar(insert(Notification).values(id=nid,recipient_user_id=uid,channel=channel,
         template_key='communication.intake_reply',status='pending',payload={'simulated':False,'external_reply':True,
-            'prompt':code,'language':lang,'event_id':str(event_key),'session_hash':session_hash,'expires_at':(datetime.now(timezone.utc)+timedelta(minutes=30)).isoformat()})
+            'prompt':code,'suggestions':suggestions or [],'language':lang,'event_id':str(event_key),'session_hash':session_hash,'expires_at':(datetime.now(timezone.utc)+timedelta(minutes=30)).isoformat()})
         .on_conflict_do_nothing(index_elements=['id']).returning(Notification.id))
     if created:db.add(OutboxEvent(aggregate_type='notification',aggregate_id=nid,event_type=EVENT,payload={'notification_id':str(nid)}))
 
@@ -152,8 +172,14 @@ async def pick_category(db,value):
     if not rows:
         rows=(await db.scalars(select(GrievanceCategory).join(Department,Department.id==GrievanceCategory.responsible_department_id)
             .where(Department.is_active.is_(True),func.lower(GrievanceCategory.name)==value.lower()).limit(2))).all()
-    if len(rows)!=1:raise HTTPException(422,'Choose an exact category')
-    return rows[0]
+    if len(rows)==1:return rows[0]
+    return None
+
+async def category_suggestions(db,value):
+    rows=(await db.scalars(select(GrievanceCategory).join(Department,Department.id==GrievanceCategory.responsible_department_id)
+        .where(Department.is_active.is_(True),GrievanceCategory.sensitive.is_(False),GrievanceCategory.identity_hiding.is_(False))
+        .order_by(GrievanceCategory.code).limit(1000))).all()
+    return [f'CAT {c.code} — {c.name}'[:200] for c in rank_categories(value,rows)]
 
 def next_prompt(view):
     fields=view.get('draft_fields',{})
@@ -245,11 +271,22 @@ async def step(db,actor,user,row,command,value,event_key):
         proposal=locality_proposal(value)
         if proposal and not view['draft_fields'].get('locality_reference'):fields['locality_reference']=proposal
     elif command=='LOC' and 0<len(value)<=100:fields['locality_reference']=value
-    elif command=='CAT' and 0<len(value)<=180:fields['category_candidate']=(await pick_category(db,value)).id
+    elif command=='CAT' and 0<len(value)<=180:
+        category=await pick_category(db,category_key(value))
+        if category is None:
+            row.response_snapshot={**data,'category_suggestions':await category_suggestions(db,value)}
+            return 'category_retry'
+        fields['category_candidate']=category.id
     else:raise HTTPException(422,'Invalid command')
     updated=await service.update_draft(draft_id,DraftUpdate(expected_draft_version=view['version'],
         draft_fields=DraftFields(**fields)),transaction=False)
-    return next_prompt(updated)
+    outcome=next_prompt(updated)
+    snapshot=dict(row.response_snapshot or {})
+    snapshot.pop('category_suggestions',None)
+    snapshot.pop('review_version',None)
+    if outcome=='review':snapshot['review_version']=updated['version']
+    row.response_snapshot=snapshot
+    return outcome
 
 async def receive(db,channel,sender,body,event_key,attachment=None):
     if not available(channel):return
@@ -311,10 +348,13 @@ async def receive(db,channel,sender,body,event_key,attachment=None):
                 draft_id=(row.response_snapshot or {}).get('draft_id')
                 if not draft_id:
                     await step(db,actor,user,row,'START','',event_key)
-                    command='DESC'
+                    command,value=natural_command(value,'start')
                 else:
                     view=await CitizenService(db,uid).recover_draft(UUID(draft_id))
-                    command={'start':'DESC','location':'LOC','category':'CAT'}.get(next_prompt(view),'START')
+                    command,value=natural_command(value,next_prompt(view))
+                    if command=='CONFIRM' and not value:
+                        reviewed=(row.response_snapshot or {}).get('review_version')
+                        if reviewed==view['version']:value=str(reviewed)
                 if command=='START':value=''
             if attachment is None:
                 code=await step(db,actor,user,row,command,value,event_key)
@@ -330,7 +370,8 @@ async def receive(db,channel,sender,body,event_key,attachment=None):
     user=await db.get(User,uid)
     profile=await CitizenService(db,uid).profile()
     lang=profile.preferred_language if profile else user.preferred_language
-    await queue_reply(db,uid,channel,code,lang,event_key,session_hash)
+    suggestions=(row.response_snapshot or {}).get('category_suggestions',[]) if code=='category_retry' else []
+    await queue_reply(db,uid,channel,code,lang,event_key,session_hash,suggestions)
     rid=uuid5(NAMESPACE_URL,f'jansahayak:external-turn:{event_key}')
     db.add(AgentRun(id=rid,agent_name='external_intake',agent_version='1',model_provider='local',
         model_name='typed-conversation',status='failed' if code=='invalid' else 'completed',input_summary={'channel':channel,'command':command},
