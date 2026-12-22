@@ -89,7 +89,12 @@ async def run(factory=None, once=False):
                     async with factory() as db: monitored=await predictive_monitor(db)
                 if not monitored:
                     async with factory() as db: monitored=await retry_unavailable_assignment(db)
-                live=await process_live_one(factory)
+                live=False
+                # Bound each batch; each delivery retains its own durable claim.
+                for _ in range(4):
+                    delivered=await process_live_one(factory)
+                    if not delivered:break
+                    live=True
                 async with factory() as db: processed=await process_one(db,HANDLERS,quarantine_unknown=True)
                 processed=processed or live or receipt
             except Exception:
