@@ -196,7 +196,22 @@ async def category_suggestions(db,value):
     rows=(await db.scalars(select(GrievanceCategory).join(Department,Department.id==GrievanceCategory.responsible_department_id)
         .where(Department.is_active.is_(True),GrievanceCategory.sensitive.is_(False),GrievanceCategory.identity_hiding.is_(False))
         .order_by(GrievanceCategory.code).limit(1000))).all()
-    return [f'CAT {c.code} — {c.name}'[:200] for c in rank_categories(value,rows)]
+    ranked=rank_categories(value,rows)
+    if rows and settings.local_embedding_model_path:
+        import asyncio
+        from backend.app.agents.incident_matching import semantic_scores
+        from backend.app.services.live_communication import protected_description
+        if not protected_description(value):
+            try:
+                scores=await asyncio.wait_for(asyncio.to_thread(semantic_scores,settings.local_embedding_model_path,value,[c.name for c in rows]),timeout=5)
+                if len(scores)==len(rows):
+                    semantic=[rows[i] for i in sorted(range(len(rows)),key=lambda i:-scores[i])[:3] if scores[i]>=0.55]
+                    ranked=list(dict.fromkeys([c.code for c in ranked+semantic]))
+                    by_code={c.code:c for c in rows}
+                    ranked=[by_code[k] for k in ranked[:3]]
+            except Exception:
+                pass
+    return [f'CAT {c.code} — {c.name}'[:200] for c in ranked]
 
 def next_prompt(view):
     fields=view.get('draft_fields',{})
