@@ -218,7 +218,10 @@ async def admin_ai_audit(response:Response,actor=Depends(principal),db=Depends(g
     case_scope=and_(AIActionLog.subject_type=='grievance',AIActionLog.subject_id.in_(eligible))
     voice_scope=and_(AIActionLog.subject_type=='voice_call',AgentRun.agent_name=='calling_agent',AIActionLog.action_name.in_(('voice.started','voice.registered','voice.status_played','voice.incomplete')))
     # Isolated demo must not expose unrelated production calls.
-    query=query.where(case_scope if settings.isolated_demo_mode else or_(case_scope,voice_scope))
+    notification_scope=and_(AIActionLog.subject_type=='notification',
+        AgentRun.agent_name.in_(('email_agent','sms_agent','whatsapp_agent')),
+        AIActionLog.action_name.in_(('communication.claimed','communication.blocked','communication.rate_limited','communication.provider_accepted')))
+    query=query.where(case_scope if settings.isolated_demo_mode else or_(case_scope,voice_scope,notification_scope))
     rows=(await db.execute(query.order_by(AIActionLog.created_at.desc(),AIActionLog.id.desc()).limit(201))).all()
     response.headers['Cache-Control']='no-store'
     return {'audit_truncated':len(rows)>200,'recorded_actions':[
