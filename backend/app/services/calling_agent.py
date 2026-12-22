@@ -17,7 +17,7 @@ from sqlalchemy import select
 
 from backend.app.core.config import settings as cfg
 from backend.app.infrastructure.database.session import AsyncSessionFactory
-from backend.app.models.registry import IdempotencyRecord, User, AuditLog
+from backend.app.models.registry import IdempotencyRecord, User, AuditLog, AIActionLog, AgentRun
 from backend.app.schemas.citizen import DraftCreate, DraftFields, Confirm
 from backend.app.services.citizen_service import CitizenService
 from backend.app.services.contact_identity import bound, identity, record, SCOPE
@@ -206,6 +206,7 @@ async def dialog(ws, start, frames, client):
         expected=grant.request_hash
         execution=uuid4()
         db.add(call_event(execution,'started'))
+        db.add(voice_audit(execution,'started'))
     ws.state.execution=execution
     q=QUESTIONS[lang]
 
@@ -343,6 +344,23 @@ async def dialog(ws, start, frames, client):
     await say(q[8]+' '+' '.join(receipt['tracking_reference']))
 
 
+def voice_audit(execution, outcome):
+    explanations={
+        'started':'Verified caller binding and active call grant; code authentication still required.',
+        'registered':'Voice workflow registered a grievance.',
+        'status_played':'Authorized status playback completed.',
+        'incomplete':'Voice workflow ended without a recorded successful terminal action.',
+    }
+    status={'started':'pending','registered':'success','status_played':'success'}.get(outcome,'incomplete')
+    now=datetime.now(timezone.utc)
+    return AIActionLog(actor_type='AI_SYSTEM',action_name='voice.'+outcome,
+        subject_type='voice_call',subject_id=execution,outcome=status,
+        sanitized_summary=explanations.get(outcome,explanations['incomplete']),
+        run=AgentRun(agent_name='calling_agent',agent_version='1',
+            model_provider='local',model_name='voice-session-router',
+            status=status,started_at=now,completed_at=now))
+
+
 def call_event(execution, outcome):
     return AuditLog(actor_type='system', action='voice.'+outcome,
                     subject_type='voice_call', subject_id=execution)
@@ -386,6 +404,7 @@ async def stream(ws):
             try:
                 async with asyncio.timeout(3), AsyncSessionFactory() as db, db.begin():
                     db.add(call_event(ws.state.execution,ws.state.outcome))
+                    db.add(voice_audit(ws.state.execution,ws.state.outcome))
             except Exception:
                 logger.warning('exotel stage=audit_unavailable')
         try:
