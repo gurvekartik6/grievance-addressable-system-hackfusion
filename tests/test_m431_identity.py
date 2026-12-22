@@ -11,6 +11,13 @@ from backend.app.services.staff_roles import GRANTS, department_scope
 from backend.app.api.v1.endpoints.workspaces.common import capabilities
 
 
+@pytest.fixture(autouse=True)
+def isolate_userinfo_cache(monkeypatch):
+    from collections import OrderedDict
+    monkeypatch.setattr(verified_identity, '_cache', OrderedDict())
+    monkeypatch.setattr(verified_identity, '_cooldowns', OrderedDict())
+
+
 @pytest.mark.parametrize(
     "sub,verified,expected",
     [
@@ -95,3 +102,23 @@ def test_userinfo_http_failure_does_not_leak_identity(monkeypatch, caplog):
     assert verified_identity.userinfo_email("https://issuer.invalid/", "private-token", "private-subject") is None
     assert "HTTP 401" in caplog.text
     assert "private-token" not in caplog.text and "private-subject" not in caplog.text
+
+
+def test_userinfo_cache_isolation_and_expiry(monkeypatch):
+    from unittest.mock import Mock
+    clock = Mock(return_value=100.0)
+    fetch = Mock(return_value="user@staff.local.org")
+    monkeypatch.setattr(verified_identity.time, "monotonic", clock)
+    monkeypatch.setattr(verified_identity, "_fetch_email", fetch)
+    issuer = "https://issuer.invalid/"
+    assert verified_identity.userinfo_email(issuer, "token", "person")
+    assert verified_identity.userinfo_email(issuer, "token", "person")
+    assert fetch.call_count == 1
+    fetch.return_value = None
+    assert verified_identity.userinfo_email(issuer, "other-token", "person") is None
+    assert verified_identity.userinfo_email(issuer, "token", "other") is None
+    assert verified_identity.userinfo_email("https://other.invalid/", "token", "person") is None
+    assert fetch.call_count == 4
+    clock.return_value = 161.0
+    assert verified_identity.userinfo_email(issuer, "token", "person") is None
+    assert fetch.call_count == 5
