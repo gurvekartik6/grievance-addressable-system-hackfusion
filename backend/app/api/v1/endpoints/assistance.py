@@ -158,6 +158,7 @@ async def admin_decision_passport(reference:str,response:Response,actor=Depends(
                 source=sources[ref['source_reference']]
                 evidence.append({'kind':kind,'source_reference':ref['source_reference'],'historical_status':source.get('status'),'provenance':'synthetic_historical_dataset',**{key:ref[key] for key in ('similarity','semantic_score','lexical_score','score','fusion_score') if isinstance(ref.get(key),(int,float))}})
     reviews=(await db.scalars(select(HumanReview).where(HumanReview.subject_type=='grievance',HumanReview.subject_id==g.id,HumanReview.status=='completed').order_by(HumanReview.reviewed_at.desc()).limit(20))).all()
+    run_by_id={run.id:run for run in runs}
     return {'reference':g.public_reference,'status':g.status,'version':g.version,'category':c.name,
         'sla':risk(g.due_at,datetime.now(timezone.utc)),
         'decision_receipt':decision_receipt(saved,False),'workflow_execution':workflow_metadata(saved,steps),
@@ -166,7 +167,7 @@ async def admin_decision_passport(reference:str,response:Response,actor=Depends(
         'policy':{key:signal.get(key) for key in ('urgent','automatic_routing_candidate','auto_close_allowed','human_review_required')},
         'priority_assessment':{'current_priority':g.priority,'current_due_at':g.due_at,'recorded_sla':checkpoint.get('sla'),'master_default_priority':record.get('default_priority')},
         'assessment_explanation':{key:value for key,value in (checkpoint.get('decision_explanation') or {}).items() if key in ('selected_category','routing_basis','classification_basis','candidate_basis','assessment_candidates','policy_outcome','missing_fields','recommendation','priority_at_assessment','due_at_assessment')},'historical_evidence':evidence,'retrieval_mode':checkpoint.get('retrieval_mode'),
-        'recorded_actions':[{'action':a.action_name,'summary':a.sanitized_summary,'outcome':a.outcome,'policy_outcome':a.policy_outcome,'confidence':a.confidence} for a in audits],
+        'recorded_actions':[{'actor':a.actor_type,'model':run_by_id[a.agent_run_id].model_name if a.agent_run_id in run_by_id else None,'provider':run_by_id[a.agent_run_id].model_provider if a.agent_run_id in run_by_id else None,'timestamp':a.created_at.isoformat(),'reasoning':a.sanitized_summary,'action':a.action_name,'summary':a.sanitized_summary,'outcome':a.outcome,'policy_outcome':a.policy_outcome,'confidence':a.confidence,'confidence_basis':'recorded_score_not_calibrated' if a.confidence is not None else 'not_scored'} for a in audits],
         'human_reviews':[{'type':review.review_type,'status':review.status,'reviewed_at':review.reviewed_at} for review in reviews],
         'agent_runs':[{'agent':run.agent_name,'provider':run.model_provider,'model':run.model_name,'confidence':run.confidence,'trace_reference':run.trace_id if district else None,'status':run.status} for run in runs],
         'limitations':['Historical evidence does not verify current conditions.','Confidence is heuristic, not calibrated.','Unrecorded alternatives and decision reasons are unavailable.']}
