@@ -137,13 +137,22 @@ async def enrich(db,event):
             except Exception:
                 result['incident_analysis_status']='unavailable'
     from backend.app.agents.local_intelligence import advisory_sentiment
-    sentiment=advisory_sentiment(g.description,g.language,protected=protected_case)
-    # Advisory metadata only: never use sentiment for eligibility, priority or closure.
-    g.sentiment_label=sentiment['label']
-    result['sentiment']=sentiment
     from backend.app.agents.intake_hints import population_advisory, impact_priority
     from backend.app.agents.local_intelligence import master_priority
-    result['population_advisory']=population_advisory(g.description,protected=protected_case)
+    from backend.app.agents.read_only_tools import ReadTool, execute_read_plan
+    description, language = g.description, g.language
+    async def sentiment_tool(_):
+        return await asyncio.to_thread(advisory_sentiment, description, language, protected=protected_case)
+    async def population_tool(_):
+        return await asyncio.to_thread(population_advisory, description, protected=protected_case)
+    tools = {'sentiment': ReadTool(sentiment_tool), 'population': ReadTool(population_tool)}
+    outcomes = await execute_read_plan(tools, tuple(tools), permitted=frozenset(tools))
+    # Preserve existing behavior if an advisory adapter fails; no database writes in adapters.
+    sentiment = outcomes['sentiment']['value'] if outcomes['sentiment']['status']=='completed' else advisory_sentiment(description,language,protected=True)
+    g.sentiment_label=sentiment['label']
+    result['sentiment']=sentiment
+    result['population_advisory']=outcomes['population']['value'] if outcomes['population']['status']=='completed' else population_advisory(description,protected=True)
+    result['read_only_tool_status']={name: outcome['status'] for name,outcome in outcomes.items()}
     base_priority=master_priority(c,g.description)
     result['population_advisory']['priority_changed']=bool(not protected_case and impact_priority(base_priority, g.description) != base_priority and g.priority=='high')
     stages=result.pop('stages',[])
