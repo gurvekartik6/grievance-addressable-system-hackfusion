@@ -91,7 +91,20 @@ async def allowed(db,uid,channel,*,claim=False):
     target=await outbound_target(db,uid,channel)
     digest=fingerprint(channel,target)
     if not digest:return False
-    return state(await row_for(db,uid,channel),digest)=='verified'
+    row=await row_for(db,uid,channel)
+    if row is not None:
+        return state(row,digest)=='verified'
+    # Operational staff notices use the verified, invitation-bound work identity.
+    # Explicit preferences (including withdrawal or a changed binding) always win.
+    # Citizen messaging and external intake still require explicit opt-in.
+    if channel!='email' or settings.isolated_demo_mode:return False
+    from backend.app.models.registry import AuditLog, UserRole, Role
+    staff=await db.scalar(select(UserRole.id).join(Role,Role.id==UserRole.role_id)
+        .where(UserRole.user_id==uid,Role.code.in_(('staff_department','staff_officer','staff_restricted_officer'))).limit(1))
+    if not staff:return False
+    return bool(await db.scalar(select(AuditLog.id).where(
+        AuditLog.subject_type=='user',AuditLog.subject_id==uid,
+        AuditLog.action.in_(('identity.staff_enrolled','identity.staff_email_bound'))).limit(1)))
 
 def service_number(channel):
     if channel=='sms':return normalized(channel,settings.sms_service_number)
