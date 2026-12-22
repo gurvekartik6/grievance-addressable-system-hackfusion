@@ -335,7 +335,9 @@ async def process_live_one(factory):
         from backend.app.agents.tracing import trace_step
         stage={'whatsapp':'whatsapp_dispatch','sms':'sms_dispatch','email':'email_dispatch',
                'n8n':'n8n_dispatch'}.get(channel,'provider_dispatch')
-        with trace_step(stage,UUID(str(nid)).hex):
+        with trace_step(stage,UUID(str(nid)).hex,model='notification-adapter',
+                        provider={'email':'resend','sms':'twilio','n8n':'n8n'}.get(channel),
+                        rationale='Dispatch authorized notification; provider acceptance does not establish delivery.'):
             if channel=='email':
                 receipt=await asyncio.to_thread(send,channel,target,kind,nid,event_id,reply,language=language,citizen=citizen_email,details=email_details,staff_role=staff_role)
             elif channel in ('sms','whatsapp'):
