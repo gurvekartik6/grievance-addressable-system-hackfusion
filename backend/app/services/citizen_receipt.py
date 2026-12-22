@@ -147,15 +147,17 @@ async def process_citizen_receipt(factory) -> bool:
             event_id = event.id
             reference = grievance.public_reference
             recipient = target
+            language = getattr(user, 'preferred_language', 'en')
 
     from backend.app.services.resend_client import send_email, error_reason, ResendConfigurationError
     try:
+        from backend.app.services.email_agent import compose
+        message = compose("grievance.submitted", language, citizen=True, details={"Tracking ID": reference})
         from backend.app.agents.tracing import trace_step
         with trace_step('provider_dispatch'):
             receipt_id = await asyncio.to_thread(
                 send_email, recipient,
-                {"subject": "JanSahayak AI — grievance registration confirmed",
-                 "text": receipt_text(reference)}, event_id,
+                message, event_id,
             )
     except ResendConfigurationError as exc:
         await _record_failure(factory, event_id, attempt, str(exc), retryable=False)
