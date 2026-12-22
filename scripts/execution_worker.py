@@ -19,6 +19,7 @@ async def run(factory=None, once=False):
     global last_success,last_error
     factory=factory or AsyncSessionFactory
     if factory is None: raise RuntimeError('Database not configured')
+    idle_delay=2.0
     last_cleanup=0.0
     last_heartbeat=0.0
     heartbeat_state=None
@@ -96,13 +97,19 @@ async def run(factory=None, once=False):
                 last_error=datetime.now(timezone.utc)
                 logging.exception('Execution worker iteration failed')
                 await heartbeat(False)
+                idle_delay=2.0
                 await asyncio.sleep(5)
             else:
                 if healthy:
                     last_success=datetime.now(timezone.utc)
                 await heartbeat(healthy)
                 if once: return
-                await asyncio.sleep(0.1 if monitored or processed else 2)
+                if monitored or processed:
+                    idle_delay=2.0
+                    await asyncio.sleep(0.1)
+                else:
+                    await asyncio.sleep(idle_delay)
+                    idle_delay=min(10.0,idle_delay*2)
     finally:
         if index_task is not None:
             index_task.cancel()
