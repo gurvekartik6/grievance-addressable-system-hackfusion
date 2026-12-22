@@ -17,16 +17,16 @@ export default function ChannelConsent({token,lang,logout}:{token:string;lang:st
  const t=labels[lang as keyof typeof labels]||labels.en;
  const [data,D]=useState<Overview|null>(null),[change,C]=useState<Change|null>(null),[busy,B]=useState(false),[error,E]=useState('');
  const generation=useRef(0),pending=useRef(false);
- const [session,S]=useState<{prefix:string;expires_at:string}|null>(null),[issuing,I]=useState(false),[sessionError,SE]=useState('');
+ const [session,S]=useState<{prefix:string;expires_at:string;channel:'sms'|'whatsapp';destination?:string}|null>(null),[issuing,I]=useState(false),[sessionError,SE]=useState('');
  const sessionGeneration=useRef(0),issuingRef=useRef(false);
  useEffect(()=>{sessionGeneration.current++;S(null);SE('');I(false);issuingRef.current=false;return()=>{sessionGeneration.current++}},[token]);
  useEffect(()=>{if(!session)return;const timer=setTimeout(()=>S(null),Math.max(0,new Date(session.expires_at).getTime()-Date.now()));return()=>clearTimeout(timer)},[session]);
- async function issueWhatsApp(){
+ async function issueSession(channel:'sms'|'whatsapp'){
   if(issuingRef.current)return;
   issuingRef.current=true;const n=sessionGeneration.current;I(true);S(null);SE('');
   try{
-   const result=await request<{prefix:string;expires_at:string}>(token,'/citizen/external-intake/session','POST',{channel:'whatsapp'});
-   if(n===sessionGeneration.current)S(result);
+   const result=await request<{prefix:string;expires_at:string;destination?:string}>(token,'/citizen/external-intake/session','POST',{channel});
+   if(n===sessionGeneration.current)S({...result,channel});
   }catch(e){if(n===sessionGeneration.current){if(e instanceof ApiError&&e.status===401)logout();SE(errorMessage(e))}}
   finally{if(n===sessionGeneration.current){issuingRef.current=false;I(false)}}
  }
@@ -34,7 +34,7 @@ export default function ChannelConsent({token,lang,logout}:{token:string;lang:st
   if(pending.current)return;
   pending.current=true;const n=++generation.current;B(true);E('');
   try{
-   if(action){if(action.channel==='whatsapp'&&!action.enabled){sessionGeneration.current++;S(null);I(false);issuingRef.current=false;}const value=await request<Change>(token,'/workspace/channel-consent','POST',action);if(n!==generation.current)return;C(value)}
+   if(action){if(action.channel!=='email'&&!action.enabled){sessionGeneration.current++;S(null);I(false);issuingRef.current=false;}const value=await request<Change>(token,'/workspace/channel-consent','POST',action);if(n!==generation.current)return;C(value)}
    const value=await request<Overview>(token,'/workspace/channel-consent');
    if(n===generation.current){D(value);C(old=>old?.challenge&&value.channels.some(row=>row.channel===old.channel&&row.state==='pending')?old:null)}
   }catch(e){if(n===generation.current){D(null);C(null);if(e instanceof ApiError&&e.status===401)logout();E(errorMessage(e))}}
@@ -45,10 +45,10 @@ export default function ChannelConsent({token,lang,logout}:{token:string;lang:st
  const stateIndex:Record<string,number>={not_enabled:5,pending:6,verified:7,revoked:8};
  return <section className="channel-consent-panel" aria-busy={busy}><h3>{t[0]}</h3><p>{t[11]}</p><button type="button" onClick={()=>void load()} disabled={busy}>{t[1]}</button><Feedback busy={busy} message={error} error lang={lang}/>{data&&!data.live_enabled&&<p>{t[10]}</p>}{data?.channels.map(row=><article key={row.channel} className="channel-consent-row"><strong>{row.channel==='email'?'Email':row.channel==='sms'?'SMS':'WhatsApp'}</strong><span role="status">{row.available?t[stateIndex[row.state]??5]:t[4]}</span><div><button type="button" disabled={busy||!row.available||row.state==='verified'||row.state==='pending'} onClick={()=>void load({channel:row.channel,enabled:true})}>{t[2]}</button><button type="button" disabled={busy||!['verified','pending'].includes(row.state)} onClick={()=>void load({channel:row.channel,enabled:false})}>{t[3]}</button></div>
  {row.sandbox&&row.state==='verified'&&<p>{row.window_open?'WhatsApp Sandbox updates are active for this conversation.':'Join the Twilio Sandbox first. Then send Hi from your verified WhatsApp number to open a 24-hour window for new updates.'} {!row.window_open&&<a href="https://wa.me/14155238886?text=Hi" target="_blank" rel="noopener noreferrer">Open WhatsApp</a>}</p>}
- {row.channel==='whatsapp'&&row.available&&row.state==='verified'&&<div>
- <button type="button" disabled={busy||issuing} onClick={()=>void issueWhatsApp()}>{issuing?'Generating…':'Generate WhatsApp Token'}</button>
+ {(row.channel==='whatsapp'||row.channel==='sms')&&row.available&&row.state==='verified'&&<div>
+ <button type="button" disabled={busy||issuing} onClick={()=>void issueSession(row.channel as 'sms'|'whatsapp')}>{issuing?'Generating…':row.channel==='sms'?'Generate SMS Token':'Generate WhatsApp Token'}</button>
  {sessionError&&<p role="alert">{sessionError}</p>}
- {session&&<div><p>Copy this private start command into your WhatsApp chat. Generating a new token invalidates the previous one.</p><input aria-label="WhatsApp start command" readOnly value={session.prefix+' START'} onFocus={e=>e.target.select()}/><p>Expires: {new Date(session.expires_at).toLocaleString()}</p></div>}
+ {session&&session.channel===row.channel&&<div><p>Copy this private start command into your {row.channel==='sms'?'SMS conversation':'WhatsApp chat'}. Generating a new token invalidates the previous one for this channel.</p>{session.destination&&<p>Send to: {session.destination}</p>}<input aria-label="External intake start command" readOnly value={session.prefix+' START'} onFocus={e=>e.target.select()}/><p>Expires: {new Date(session.expires_at).toLocaleString()}</p></div>}
  </div>}
  </article>)}{change?.challenge&&<div role="status"><p>{t[9]} {change.service_number&&<strong dir="ltr">{change.service_number}</strong>}</p><code className="break-text">{change.challenge}</code></div>}</section>
 }
