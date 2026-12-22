@@ -20,6 +20,15 @@ def record_stages(db, stages, result, workflow_id, agent_id, gid, policy_id, pro
     }
     for stage in stages:
         key = stage["key"]
+        summary = explanations[key]
+        if key == "retrieval":
+            tool = stage.get("tool")
+            attempt = stage.get("attempt")
+            reason = stage.get("reason")
+            if (tool in ("lexical_description", "lexical_character_similarity")
+                    and type(attempt) is int and attempt in (1, 2)
+                    and reason in ("initial_selection", "no_evidence", "transient_failure", "integrity_rejected")):
+                summary = f"Retrieval attempt {attempt}: {tool}; decision: {reason}."
         db.add(
             AIActionLog(
                 workflow_execution_id=workflow_id,
@@ -33,7 +42,7 @@ def record_stages(db, stages, result, workflow_id, agent_id, gid, policy_id, pro
                 confidence=confidence
                 if key in ("classification", "policy", "recommendation")
                 else None,
-                sanitized_summary=explanations[key],
+                sanitized_summary=summary,
                 outcome=stage["status"],
             )
         )
