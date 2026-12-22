@@ -9,9 +9,9 @@ from backend.app.models.registry import EvidenceRecord
 
 MAX_ENCODED=200000
 
-def sanitize_photo(value):
+def sanitize_photo(value, *, max_input=MAX_ENCODED):
     from PIL import Image
-    if not isinstance(value,str) or not 0<len(value)<=MAX_ENCODED:
+    if not isinstance(value,str) or not 0<len(value)<=max_input:
         raise ValueError('Photo size invalid')
     try:
         raw=base64.b64decode(value,validate=True)
