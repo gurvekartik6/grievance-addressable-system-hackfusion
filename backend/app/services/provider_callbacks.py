@@ -176,10 +176,12 @@ async def meta_event(db,event):
             messages=value.get('messages',[])
             if isinstance(messages,list):
                 for msg in messages[:100]:
-                    if not isinstance(msg,dict) or msg.get('type')!='text' or not isinstance(msg.get('text'),dict):continue
+                    if not isinstance(msg,dict) or msg.get('type') not in ('text','image','location'):continue
+                    kind=msg['type']
+                    if not isinstance(msg.get(kind),dict):continue
                     message_id=msg.get('id');sender=msg.get('from')
                     if not isinstance(message_id,str) or not isinstance(sender,str):continue
-                    messages_to_process.append((sender,message_id,msg['text'].get('body')))
+                    messages_to_process.append((sender,message_id,msg['text'].get('body') if kind=='text' else '',None if kind=='text' else {'provider':'meta','type':kind,kind:msg[kind]}))
     # A batch can hold multiple transaction locks. Acquire receipt locks in
     # stable order, then account/channel locks in normalized account order.
     from backend.app.services.channel_consent import unique_owner
@@ -188,8 +190,8 @@ async def meta_event(db,event):
     def owner_key(item):
         sender=normalized('whatsapp',item[0])
         return (str(unique_owner('whatsapp',sender) or ''),sender or '')
-    for sender,message_id,body in sorted(messages_to_process,key=owner_key):
-        await inbound_once(db,'whatsapp',message_id,sender,body)
+    for sender,message_id,body,attachment in sorted(messages_to_process,key=owner_key):
+        await inbound_once(db,'whatsapp',message_id,sender,body,attachment=attachment)
 
 async def twilio_event(db,fields):
     if fields.get('Body') is not None:
