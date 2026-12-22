@@ -246,7 +246,7 @@ async def dialog(ws, start, frames, client):
         if quiet < 75:
             return ''
         try:
-            with trace_step('call_stt'):
+            with trace_step('call_stt',model=cfg.groq_stt_model,provider='groq',rationale='Recognize a bounded telephone utterance; transcript excluded from audit.'):
                 transcript=await call_speech.recognize(client,bytes(buf),lang,cfg.groq_api_key,cfg.groq_stt_model)
             logger.info('exotel stage=recognition audio_ms=%d has_text=%s',len(buf)//16,bool(transcript))
             return transcript
@@ -395,7 +395,7 @@ async def stream(ws):
 
 
 async def run_stream(ws,start,frames,reader,client):
-    with trace_step('exotel_intake'):
+    with trace_step('exotel_intake',provider='exotel',model='voice-session-router',rationale='Run authenticated bidirectional voice session with bounded lifetime.'):
         task=asyncio.create_task(conversation(ws,start,frames,client))
         try:
             done,_=await asyncio.wait([reader,task],return_when=asyncio.FIRST_COMPLETED)
