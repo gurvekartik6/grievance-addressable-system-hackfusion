@@ -185,7 +185,8 @@ async def predictive_monitor(db):
 
 async def retry_unavailable_assignment(db):
     """Bounded, durable retry of an already escalated case; never bypass approval."""
-    if not settings.isolated_demo_mode:return False
+    if not settings.isolated_demo_mode:
+        return await reassess_production_assignment(db)
     from fastapi import HTTPException
     now=datetime.now(timezone.utc)
     async with db.begin():
@@ -199,4 +200,39 @@ async def retry_unavailable_assignment(db):
         except HTTPException as exc:
             if exc.status_code not in (404,409):raise
             # A changed approval or routing requires the existing human review path.
+        return True
+
+
+async def reassess_production_assignment(db):
+    """Check one unassigned case per iteration; never assign or change clearance."""
+    from fastapi import HTTPException
+    from backend.app.services.governance import active_policy
+    from backend.app.services.staff_roles import roster
+    now=datetime.now(timezone.utc)
+    checked=func.coalesce(SLARecord.calculation_snapshot['assignment_checked_at'].astext,'')
+    async with db.begin():
+        row=(await db.execute(select(Grievance,SLARecord,GrievanceCategory)
+            .join(SLARecord,SLARecord.grievance_id==Grievance.id)
+            .join(GrievanceCategory,GrievanceCategory.id==Grievance.category_id)
+            .where(case_filter(),Grievance.status.in_(['triage','human_review','assignment_pending','reopened']),
+                GrievanceCategory.responsible_department_id.is_not(None),
+                checked<(now-timedelta(minutes=5)).isoformat(),
+                ~select(Assignment.id).where(Assignment.grievance_id==Grievance.id,
+                    Assignment.status=='assigned',Assignment.assignee_user_id.is_not(None)).exists())
+            .order_by(checked, SLARecord.target_at,Grievance.id).limit(1)
+            .with_for_update(skip_locked=True,of=Grievance))).first()
+        if row is None:return False
+        g,s,c=row
+        s.calculation_snapshot={**(s.calculation_snapshot or {}),'assignment_checked_at':now.isoformat()}
+        d=c.responsible_department_id
+        if not await db.scalar(select(GrievanceDepartment.id).where(GrievanceDepartment.grievance_id==g.id,
+                GrievanceDepartment.department_id==d,GrievanceDepartment.involvement_type=='primary').limit(1)):
+            return True
+        if not any(u['available'] for u in await roster(db,d,protected(g,c))):
+            try:
+                p=await active_policy(db,c.id)
+            except HTTPException as exc:
+                if exc.status_code!=409:raise
+                return True
+            await no_officer(db,g,p)
         return True
