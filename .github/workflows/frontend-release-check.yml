@@ -1,0 +1,67 @@
+name: Frontend release verification
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'frontend/**'
+      - '.github/workflows/frontend-release-check.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: frontend-release-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  frontend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      NEXT_PUBLIC_OIDC_CLIENT_ID: synthetic-ci-client
+      NEXT_PUBLIC_OIDC_ISSUER: https://identity.example.test/
+      NEXT_PUBLIC_OIDC_AUTHORIZATION_URL: https://identity.example.test/authorize
+      NEXT_PUBLIC_OIDC_TOKEN_URL: https://identity.example.test/oauth/token
+      NEXT_PUBLIC_OIDC_AUDIENCE: https://api.example.test
+      NEXT_PUBLIC_API_BASE: https://api.example.test/api/v1
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Syntax validation
+        run: npm run check:syntax
+      - name: Frontend unit and contract tests
+        run: node --experimental-strip-types --test tests/i18n.test.cjs tests/pkce.test.cjs tests/api.test.cjs tests/pwa.test.cjs tests/private-draft.test.cjs
+      - name: TypeScript validation
+        run: npx tsc --noEmit
+      - name: Strict translation audit
+        run: npm run audit:i18n -- --strict
+      - name: Production build
+        run: npm run build
+      - name: Install browser test tooling
+        run: |
+          npm install --no-save --package-lock=false playwright
+          npx playwright install --with-deps chromium
+      - name: Production browser smoke tests
+        run: |
+          npm run start -- --hostname 127.0.0.1 > /tmp/jansahayak-web.log 2>&1 &
+          ready=0
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:3000/ > /dev/null; then ready=1; break; fi
+            sleep 1
+          done
+          if [ "$ready" != 1 ]; then
+            echo '::error::Built frontend did not become ready'
+            tail -n 100 /tmp/jansahayak-web.log
+            exit 1
+          fi
+          node tests/pwa-browser.cjs
+          node tests/browser.cjs
+      - name: Production dependency audit
+        run: npm audit --omit=dev --audit-level=high
