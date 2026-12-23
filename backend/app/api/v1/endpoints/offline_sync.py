@@ -94,6 +94,18 @@ async def synchronize(data: OfflineBatch, response: Response,
                     request_value={"grievance_id": str(item.entity_id), "work_order_id": str(order_id),
                                    "body": body.model_dump(mode="json")},
                     operation=lambda: execution.update_order(db, item.entity_id, order_id, body, actor, transaction=False))
+            elif item.command_type in ("OFFICER_PROPOSE_RESOLUTION", "OFFICER_APPROVE_RESOLUTION"):
+                if item.entity_id is None:
+                    raise HTTPException(422, "Grievance reference required")
+                from backend.app.api.v1.endpoints.lifecycle import ResolutionAction, ResolutionProposal
+                from backend.app.services.idempotency import execute_idempotent
+                from backend.app.services.resolution import operate
+                action = "propose" if item.command_type == "OFFICER_PROPOSE_RESOLUTION" else "approve"
+                body = (ResolutionProposal if action == "propose" else ResolutionAction).model_validate(payload)
+                result = await execute_idempotent(db, actor_id=actor.user_id,
+                    scope="officer.resolution." + action, key=key,
+                    request_value={"grievance_id": str(item.entity_id), "body": body.model_dump(mode="json")},
+                    operation=lambda: operate(db, item.entity_id, body, actor, action, transaction=False))
             elif item.command_type in ("CITIZEN_ACCEPT_RESOLUTION", "CITIZEN_DISPUTE_RESOLUTION"):
                 if item.entity_id is None:
                     raise HTTPException(422, "Grievance reference required")
