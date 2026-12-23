@@ -166,6 +166,27 @@ Keep the current public-only cache allowlist and network-only API/private route 
 13. All role workspaces display the distinction between local, queued, acknowledged, conflicted, and rejected states.
 14. Existing online workflows and protected-case restrictions remain unchanged.
 
-## Current implementation status
+## Implementation progress on main
 
-This document defines the target contract only. The existing PWA remains citizen-focused: public offline guide/cache, connectivity and low-data indicators, in-tab intake preparation, and explicit passphrase-encrypted draft/status transfer. The multi-role durable queue, device key lifecycle, department/officer snapshots, and shared synchronization protocol remain to be implemented and tested.
+The following shared primitives have been added:
+
+- frontend/lib/offline-crypto.ts: PBKDF2-derived AES-256-GCM encryption, device salt and encrypted verifier in IndexedDB, explicit unlock verification, and reset of the local verifier/salt.
+- frontend/lib/offline-queue.ts: encrypted-payload-only operation metadata queue, account binding, dependencies, retry metadata, acknowledgement/conflict/rejection states.
+- frontend/lib/offline-snapshots.ts: encrypted, role-scoped snapshots with bounded expiry.
+- frontend/lib/offline-attachments.ts: account-scoped IndexedDB attachment staging metadata and encrypted Blob storage.
+- frontend/lib/offline-sync.ts: dependency-aware batch synchronizer with retry on unknown transport outcomes and explicit server result states.
+- frontend/lib/offline-api-transport.ts: initial adapter for citizen draft creation, department officer assignment, officer work-order updates/resolution proposals, and citizen resolution acceptance/dispute.
+
+## Remaining integration and release gates
+
+These primitives do not yet constitute a complete offline-first lifecycle:
+
+- The new device encryption has not been independently security-reviewed or exercised in browser tests. Passphrase-derived keys are re-derived when needed; no password or bearer token is stored.
+- Citizen automatic draft persistence is not yet wired into the citizen workspace input lifecycle.
+- Department and officer snapshots are not yet wired into their workspace screens or bounded queue download flows.
+- The sync adapter is not yet safe for general production replay of all staff commands: server-side idempotency keyed by operation_id must be implemented and tested for each mutation before enabling automatic retries. Existing optimistic version checks are not a substitute for idempotency after an ambiguous network timeout.
+- Attachment upload/resume API integration is not yet implemented; the current module only stages encrypted blobs locally.
+- The full citizen → department → officer → resolution → citizen lifecycle has not been exercised across disconnected devices.
+- Type checking, frontend production build, backend tests, browser restart tests, concurrency tests, and security review remain required.
+
+Do not enable background or automatic replay for staff mutations until the backend idempotency gate is met. Keep explicit user-triggered synchronization and server-authoritative approvals during integration.
