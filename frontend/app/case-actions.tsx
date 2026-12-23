@@ -147,6 +147,7 @@ export default function CaseActions({
                     {t('No eligible officer. Check availability and clearance in Officers.')}
                     {' '}{g.protected ? t('Restricted-case clearance is required.') : t('Check that officers have completed sign-in and are available.')}
                     {' '}<span>{g.people.length} {t('Officers')}</span>
+                    {' '}{t('Contact the District Administrator to arrange an eligible officer.')}
                   </p>
                 )}
                 <div className="officer-picks">{matchingEligible.sort((a,b)=>a.active_workload/Math.max(1,a.capacity)-b.active_workload/Math.max(1,b.capacity)).slice(0,officerQuery.trim()?matchingEligible.length:3).map(p=><button type="button" className="secondary" key={p.id} aria-pressed={officer===p.id} onClick={()=>setOfficer(p.id)}><strong>{p.name||p.email}</strong><span>{t('Available')} · {p.active_workload}/{p.capacity}</span><meter aria-label={t('Active assignments')} min={0} max={Math.max(1,p.capacity)} value={p.active_workload}/></button>)}</div>
