@@ -375,3 +375,23 @@ body .civic-workspace .civic-workspace-header .civic-header-tools{
     padding:8px 12px;
   }
 }
+
+
+/* Keep the workspace page title/breadcrumb bar visible directly beneath
+   the fixed masthead while the workspace itself scrolls. */
+body .civic-workspace .civic-pagebar{
+  position:sticky;
+  top:var(--civic-workspace-header-offset,88px);
+  z-index:1200;
+  box-sizing:border-box;
+  background:var(--service-surface);
+  border-bottom:1px solid var(--service-line);
+  box-shadow:0 4px 14px rgba(18,48,39,.045);
+  padding-block:12px;
+  isolation:isolate;
+}
+@media(max-width:600px){
+  body .civic-workspace .civic-pagebar{
+    padding:10px 16px;
+  }
+}
