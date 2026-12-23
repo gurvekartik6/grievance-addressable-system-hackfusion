@@ -8,6 +8,7 @@ export type OfflineAttachment = {
   attachmentId: string;
   accountBinding: string;
   operationId: string;
+  grievanceId: string;
   fileName: string;
   mediaType: string;
   size: number;
@@ -50,16 +51,16 @@ function openDb(): Promise<IDBDatabase> {
 }
 
 export async function stageOfflineAttachment(input: {
-  attachmentId: string; accountBinding: string; operationId: string; file: File;
+  attachmentId: string; accountBinding: string; operationId: string; grievanceId: string; file: File;
   encryptedBlob: Blob;
 }): Promise<void> {
   if (!input.accountBinding || !input.operationId || !input.attachmentId) throw new Error('Attachment ownership metadata is required.');
-  if (!input.encryptedBlob.size || input.encryptedBlob.size > 15 * 1024 * 1024) throw new Error('Encrypted attachment must be between 1 byte and 15 MB.');
+  if (!input.encryptedBlob.size || input.encryptedBlob.size > 15 * 1024 * 1024 + 64) throw new Error('Encrypted attachment must be between 1 byte and 15 MB.');
   const db = await openDb();
   await new Promise<void>((resolve, reject) => {
     const tx = db.transaction(STORE, 'readwrite');
     tx.objectStore(STORE).add({
-      attachmentId: input.attachmentId, accountBinding: input.accountBinding, operationId: input.operationId,
+      attachmentId: input.attachmentId, accountBinding: input.accountBinding, operationId: input.operationId, grievanceId: input.grievanceId,
       fileName: input.file.name.slice(0, 180), mediaType: input.file.type || 'application/octet-stream',
       size: input.file.size, encryptedBlob: input.encryptedBlob, createdAt: new Date().toISOString(),
       state: 'queued', uploadId: null, uploadedBytes: 0,
