@@ -135,3 +135,51 @@ async def case_demo(case_id:UUID,data:CaseDemoRequest,response:Response,actor=De
     await db.commit()
     response.headers['Cache-Control']='no-store'
     return {**result,'case_version':preview_result['version'],'case_id':str(case_id)}
+
+
+@router.get('/admin/grievances/{reference}/decision-passport')
+async def decision_passport(reference: str, response: Response, actor=Depends(principal), db=Depends(get_db_session)):
+    """Read existing advisory evidence; never trigger external AI or execute actions."""
+    from sqlalchemy import select
+    from backend.app.agents.orchestration import current_intake_query, decision_receipt
+    from backend.app.models.registry import WorkflowExecution
+    from backend.app.services.worker_isolation import case_filter
+
+    if not actor.user_id or not actor.allows('intelligence:admin'):
+        raise HTTPException(403, 'Administrator permission required')
+    reference = reference.strip()
+    g = await db.scalar(select(Grievance).where(
+        Grievance.public_reference == reference, case_filter()))
+    if g is None:
+        try:
+            case_id = UUID(reference)
+        except ValueError:
+            raise HTTPException(404, 'Case unavailable') from None
+        g = await db.scalar(select(Grievance).where(Grievance.id == case_id, case_filter()))
+    if g is None:
+        raise HTTPException(404, 'Case unavailable')
+    result = await preview_case(db, actor, g.id, load_all_datasets())
+    saved = await db.scalar(current_intake_query(g).order_by(
+        WorkflowExecution.created_at.desc(), WorkflowExecution.id.desc()).limit(1))
+    analysis = result.get('workflow_analysis') or {}
+    response.headers['Cache-Control'] = 'no-store'
+    return {
+        'reference': g.public_reference,
+        'category': result['case_summary']['category'],
+        'status': g.status,
+        'version': g.version,
+        'sla': result['sla'],
+        'decision_receipt': decision_receipt(saved, result['protected']),
+        'classification': {'category': result['case_summary']['category'], 'language': g.language},
+        'assessment_explanation': {'outcome': result['outcome'], 'warning': analysis.get('warning')},
+        'routing': {'department_id': str((await db.get(GrievanceCategory, g.category_id)).responsible_department_id)},
+        'policy': result['policy_gate'],
+        'priority_assessment': {'sla': result['sla'], 'population_advisory': analysis.get('population_advisory')},
+        'historical_evidence': {'lexical': result['evidence'], 'semantic': analysis.get('semantic_evidence'), 'hybrid': analysis.get('hybrid_evidence')},
+        'recorded_actions': result['tool_executions'],
+        'human_reviews': result['review_notes'],
+        'agent_runs': None,
+        'workflow_execution': result['workflow_execution'],
+        'limitations': ['Historical evidence is advisory; current conditions are unverified.',
+                        'Protected evidence is withheld.' if result['protected'] else 'Missing recorded evidence is not a completed AI assessment.'],
+    }
