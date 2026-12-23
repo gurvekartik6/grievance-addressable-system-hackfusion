@@ -102,7 +102,7 @@ export default function CitizenWorkspace(props:WorkspaceProps){
     attemptCount:0,nextAttemptAt:Date.now(),syncState:'queued',lastErrorCode:null,serverReceipt:null});
    LifeText('');
    controller.M('Decision securely queued. It is not official until the server acknowledges it after reconnection.');
-   return true;
+   return;
   }
   await api(lifeBase(lifeId)+path,'POST',body);Life(null);LifeText('');Timeline([]);TimelineId('');
   CS(await api<Case[]>('/citizen/grievances?offset='+caseOffset+'&limit=50'));await loadLife(lifeId)
