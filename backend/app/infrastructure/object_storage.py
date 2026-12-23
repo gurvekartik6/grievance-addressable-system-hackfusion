@@ -86,3 +86,11 @@ def download_url(key: str) -> str:
         "get_object", Params={"Bucket": bucket(), "Key": key},
         ExpiresIn=settings.object_storage_presign_seconds,
     )
+
+
+def read_object(key: str) -> bytes:
+    response = client().get_object(Bucket=bucket(), Key=key)
+    try:
+        return response["Body"].read(15 * 1024 * 1024 + 1)
+    finally:
+        response["Body"].close()
