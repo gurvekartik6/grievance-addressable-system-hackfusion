@@ -1,0 +1,175 @@
+/* JanSahayak AI — Signature visual system
+   Editorial SaaS composition, civic forest palette, monochrome iconography.
+   No GIFs, animated icon assets or decorative icon fonts are used. */
+:root{
+  --js-paper:#f6f7f3;
+  --js-white:#fff;
+  --js-ink:#14211d;
+  --js-muted:#68756f;
+  --js-line:#e1e7e1;
+  --js-forest:#123c32;
+  --js-forest-2:#1c5949;
+  --js-mint:#dcece3;
+  --js-lime:#d8f078;
+  --js-shadow:0 24px 70px rgba(19,43,34,.09);
+  --js-radius:22px;
+}
+html:not([data-service-theme="dark"]){--service-bg:var(--js-paper);--service-surface:#fff;--service-ink:var(--js-ink);--service-muted:var(--js-muted);--service-brand:var(--js-forest-2);--service-deep:var(--js-forest);--service-line:var(--js-line);--service-soft:#edf2ed}
+html[data-service-theme="dark"]{--service-bg:#101814;--service-surface:#18231d;--service-ink:#f1f5ef;--service-muted:#a6b3a9;--service-brand:#d8f078;--service-deep:#b9d85f;--service-line:#2b3b31;--service-soft:#202e25}
+html,body{background:var(--service-bg)}
+.civic-service{background:var(--service-bg);color:var(--service-ink);font-family:Inter,"Noto Sans Devanagari","Noto Sans",Arial,sans-serif}
+.civic-service a,.civic-workspace a{transition:color .2s ease,background .2s ease,border-color .2s ease,transform .2s ease,box-shadow .2s ease}
+.civic-service :is(button,.primary-link,.secondary-link){transition:transform .22s ease,box-shadow .22s ease,background .22s ease}
+.civic-service :is(button,.primary-link,.secondary-link):hover{transform:translateY(-2px)}
+.civic-service :is(a,button,summary,input,select,textarea):focus-visible,.civic-workspace :is(a,button,summary,input,select,textarea):focus-visible{outline:3px solid #9abb4b;outline-offset:3px}
+
+/* Public shell */
+.civic-service .civic-top{min-height:30px;padding:7px clamp(20px,5vw,76px);background:var(--js-forest);color:#fff;font-size:.72rem;letter-spacing:.025em}
+.civic-service .public-header{position:sticky;top:0;z-index:30;display:flex;align-items:center;gap:clamp(14px,2.4vw,34px);min-height:78px;padding:12px clamp(20px,5vw,76px);border:0;border-bottom:1px solid var(--service-line);border-radius:0;background:color-mix(in srgb,var(--service-bg) 90%,transparent);box-shadow:0 8px 30px rgba(20,33,29,.035);backdrop-filter:blur(18px)}
+.civic-service .site-brand{display:flex;align-items:center;gap:11px;min-width:max-content;color:var(--service-ink);text-decoration:none;font-size:1rem;font-weight:800;letter-spacing:-.045em}
+.civic-service .brand-mark{display:grid;place-items:center;width:42px;height:42px;border-radius:14px;background:var(--js-forest);color:#fff;box-shadow:0 7px 18px rgba(18,60,50,.2)}
+.civic-service .brand-mark svg{width:25px;height:25px}
+.civic-service .site-brand small{display:block;margin-top:3px;color:var(--service-muted);font-size:.65rem;font-weight:550;letter-spacing:0}
+.civic-service .public-shortcuts{display:flex;align-items:center;justify-content:center;gap:clamp(16px,2.4vw,34px);flex:1}
+.civic-service .public-shortcuts a,.civic-service .m45-public-menu nav a{color:var(--service-muted);font-size:.83rem;font-weight:650;text-decoration:none}
+.civic-service .public-shortcuts a:hover,.civic-service .m45-public-menu nav a:hover{color:var(--service-ink)}
+.civic-service .public-header>select{width:auto;min-width:108px;padding:10px 12px;border:1px solid var(--service-line);border-radius:11px;background:var(--service-surface);color:var(--service-ink)}
+.civic-service .public-header .actions{display:flex;gap:9px}
+.civic-service .public-header .actions button{min-height:42px;padding:0 16px;border:1px solid var(--service-line);border-radius:12px;background:var(--service-surface);color:var(--service-ink);font-size:.8rem;font-weight:700}
+.civic-service .public-header .actions button:last-child,.civic-service .public-header>.primary-link{border-color:var(--js-forest);background:var(--js-forest);color:#fff}
+.civic-service .m45-public-menu{display:none}
+
+/* Hero: asymmetric editorial grid with layered 3D civic visual */
+.civic-service .public-main.experience-home{width:min(1320px,calc(100% - clamp(36px,8vw,144px)));max-width:1320px;margin:0 auto;padding:clamp(34px,5vw,72px) 0 70px}
+.civic-service .civic-hero.service-landing{position:relative;display:grid;grid-template-columns:minmax(0,.88fr) minmax(420px,1.12fr);align-items:center;gap:clamp(28px,5vw,76px);min-height:530px;margin:0;padding:clamp(34px,5vw,72px);overflow:hidden;border:1px solid rgba(255,255,255,.09);border-radius:30px;background:radial-gradient(circle at 80% 10%,rgba(147,188,125,.22),transparent 30%),linear-gradient(125deg,#102e27 0%,#17483a 56%,#245e4a 100%);color:#fff;box-shadow:0 30px 80px rgba(16,46,39,.17)}
+.civic-service .civic-hero.service-landing:before{position:absolute;right:-150px;top:-210px;width:520px;height:520px;border:1px solid rgba(255,255,255,.13);border-radius:50%;content:"";box-shadow:0 0 0 42px rgba(255,255,255,.025),0 0 0 88px rgba(255,255,255,.02)}
+.civic-service .service-intro{position:relative;z-index:2;max-width:570px}
+.civic-service .hero-label{display:inline-flex;align-items:center;gap:9px;padding:8px 12px;border:1px solid rgba(255,255,255,.22);border-radius:999px;background:rgba(255,255,255,.07);color:#e8f1e8;font-size:.7rem;font-weight:750;letter-spacing:.12em;text-transform:uppercase}
+.civic-service .hero-label>span{width:7px;height:7px;border-radius:50%;background:var(--js-lime);box-shadow:0 0 0 5px rgba(216,240,120,.13)}
+.civic-service .service-intro h1{max-width:650px;margin:24px 0 18px;color:#fff;font-size:clamp(2.8rem,5.4vw,5.25rem);font-weight:760;line-height:.99;letter-spacing:-.075em}
+.civic-service .service-intro>p{max-width:510px;margin:0;color:rgba(246,250,245,.76);font-size:clamp(.96rem,1.25vw,1.1rem);line-height:1.75}
+.civic-service .service-intro .actions{display:flex;flex-wrap:wrap;gap:11px;margin-top:30px}
+.civic-service .service-intro .primary-link,.civic-service .service-intro .secondary-link{display:inline-flex;align-items:center;justify-content:center;min-height:50px;padding:0 20px;border:1px solid transparent;border-radius:13px;font-size:.85rem;font-weight:750;text-decoration:none}
+.civic-service .service-intro .primary-link{background:var(--js-lime);color:#17251a;box-shadow:0 9px 24px rgba(0,0,0,.14)}
+.civic-service .service-intro .secondary-link{border-color:rgba(255,255,255,.3);background:rgba(255,255,255,.07);color:#fff}
+.civic-service .town-scene{position:relative;z-index:1;min-width:0;perspective:1200px;transform-style:preserve-3d}
+.civic-service .town-scene:before{position:absolute;inset:9% 4% 3% 8%;border:1px solid rgba(255,255,255,.18);border-radius:28px;background:linear-gradient(145deg,rgba(255,255,255,.18),rgba(255,255,255,.025));content:"";transform:rotate(-5deg) translateZ(-35px);box-shadow:0 34px 70px rgba(0,0,0,.25)}
+.civic-service .town-scene:after{position:absolute;right:-13px;bottom:8%;width:148px;height:94px;border:1px solid rgba(255,255,255,.55);border-radius:17px;background:linear-gradient(145deg,#fafff4,#dcebdc);content:"";box-shadow:0 22px 40px rgba(0,0,0,.22);transform:rotate(7deg) translateZ(60px)}
+.civic-service .town-scene img{position:relative;display:block;width:100%;height:clamp(300px,34vw,430px);object-fit:cover;border:8px solid rgba(255,255,255,.85);border-radius:25px;box-shadow:0 28px 65px rgba(0,0,0,.26);transform:rotateY(-8deg) rotateX(2deg) rotateZ(1deg);animation:js-float 7s ease-in-out infinite}
+@keyframes js-float{0%,100%{transform:rotateY(-8deg) rotateX(2deg) rotateZ(1deg) translateY(0)}50%{transform:rotateY(-6deg) rotateX(1deg) rotateZ(1deg) translateY(-9px)}}
+
+/* Content sections and cards */
+.civic-service .public-directory{display:grid;gap:clamp(48px,6vw,82px);margin-top:clamp(56px,7vw,94px)}
+.civic-service .public-directory>section{padding:0;border:0;background:transparent;box-shadow:none}
+.civic-service .civic-section-heading{display:flex;align-items:end;justify-content:space-between;gap:24px;margin-bottom:22px}
+.civic-service .civic-section-heading h2{margin:0;color:var(--service-ink);font-size:clamp(1.65rem,2.6vw,2.35rem);font-weight:750;letter-spacing:-.055em}
+.civic-service .civic-section-heading p{max-width:430px;margin:0;color:var(--service-muted);font-size:.88rem;line-height:1.6}
+.civic-service .civic-categories{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:13px}
+.civic-service .civic-service-card{position:relative;display:flex;align-items:center;gap:15px;min-height:112px;padding:20px;border:1px solid var(--service-line);border-radius:17px;background:var(--service-surface);box-shadow:0 5px 20px rgba(22,43,34,.025);color:var(--service-ink);text-decoration:none}
+.civic-service .civic-service-card:hover{transform:translateY(-4px);border-color:#9db9a5;box-shadow:0 17px 34px rgba(22,43,34,.09)}
+.civic-service .civic-service-icon{display:grid;place-items:center;flex:0 0 48px;width:48px;height:48px;border-radius:15px;background:var(--js-forest);color:#fff}
+.civic-service .civic-service-icon svg{width:23px;height:23px;stroke:#fff}
+.civic-service .civic-service-card strong{max-width:190px;font-size:.9rem;line-height:1.35}
+.civic-service .service-arrow{margin-left:auto;color:var(--service-muted);font-size:1rem}
+.civic-service .civic-steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.civic-service .civic-steps article{position:relative;min-height:190px;padding:23px;border:1px solid var(--service-line);border-radius:18px;background:var(--service-surface);box-shadow:none}
+.civic-service .civic-step-number{display:grid;place-items:center;width:39px;height:39px;border-radius:12px;background:var(--js-forest);color:#fff;font-size:.78rem;font-weight:800}
+.civic-service .civic-steps h3{margin:23px 0 8px;color:var(--service-ink);font-size:1.02rem;letter-spacing:-.025em}
+.civic-service .civic-steps p{margin:0;color:var(--service-muted);font-size:.82rem;line-height:1.65}
+.civic-service .guide-link{display:inline-flex;margin-top:18px;color:var(--service-ink);font-size:.83rem;font-weight:750;text-decoration:none}
+.civic-service .guide-link span{margin-left:9px}
+.civic-service .service-grid,.civic-service .step-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin:26px 0}
+.civic-service .service-grid article,.civic-service .step-grid article{padding:24px;border:1px solid var(--service-line);border-radius:18px;background:var(--service-surface);box-shadow:none}
+.civic-service .service-grid h2,.civic-service .step-grid h2{font-size:1.05rem;letter-spacing:-.025em}
+.civic-service .service-grid p,.civic-service .step-grid p{color:var(--service-muted);font-size:.86rem;line-height:1.65}
+.civic-service .experience-information{width:min(1120px,calc(100% - 48px));max-width:1120px;margin:0 auto;padding:64px 0 90px}
+.civic-service .experience-information>h1{max-width:850px;margin:0 0 18px;font-size:clamp(2.4rem,5vw,4.2rem);line-height:1.04;letter-spacing:-.07em}
+.civic-service .experience-information>section{margin:22px 0;padding:26px;border:1px solid var(--service-line);border-radius:18px;background:var(--service-surface);box-shadow:none}
+.civic-service .experience-information>section p{max-width:780px;color:var(--service-muted);line-height:1.75}
+.civic-service .faq{display:grid;gap:10px;margin-top:26px}
+.civic-service .faq details{padding:18px 20px;border:1px solid var(--service-line);border-radius:14px;background:var(--service-surface);box-shadow:none}
+.civic-service .faq summary{color:var(--service-ink);font-weight:700}
+.civic-service .faq p{color:var(--service-muted);line-height:1.65}
+.civic-service .public-footer{display:flex;justify-content:space-between;gap:30px;padding:30px clamp(20px,5vw,76px);border:0;border-top:1px solid var(--service-line);border-radius:0;background:var(--service-surface);color:var(--service-ink)}
+.civic-service .public-footer>div:last-child{display:flex;flex-wrap:wrap;gap:20px}
+.civic-service .public-footer a{color:var(--service-muted);font-size:.78rem;text-decoration:none}
+
+/* Shared workspace surfaces: consistent premium system without changing workflows */
+.civic-workspace{background:var(--service-bg);color:var(--service-ink)}
+.civic-workspace .workspace-sidebar{border:1px solid var(--service-line);border-radius:20px;background:var(--service-surface);box-shadow:0 12px 36px rgba(20,33,29,.045)}
+.civic-workspace .workspace-sidebar-mark{background:var(--js-forest);color:#fff}
+.civic-workspace .workspace-nav-icon,.civic-workspace .workspace-shortcut-icon{background:var(--js-forest);color:#fff}
+.civic-workspace .workspace-nav-icon svg,.civic-workspace .workspace-shortcut-icon svg{stroke:#fff}
+.civic-workspace .workspace-nav-item[aria-current=page]{border-color:transparent;background:var(--js-forest);color:#fff;box-shadow:0 8px 18px rgba(18,60,50,.16)}
+.civic-workspace .workspace-nav-item[aria-current=page] .workspace-nav-icon{background:rgba(255,255,255,.14);color:#fff}
+.civic-workspace .workspace-nav-item[aria-current=page] .workspace-nav-copy small{color:rgba(255,255,255,.72)}
+.civic-workspace .workspace-main>fieldset>section,.civic-workspace .workspace-quickstart{border:1px solid var(--service-line);border-radius:20px;background:var(--service-surface);box-shadow:0 10px 30px rgba(20,33,29,.035)}
+.civic-workspace .workspace-quickstart h2{letter-spacing:-.05em}
+.civic-workspace .workspace-shortcut-grid button{border-radius:15px;background:var(--service-surface)}
+.civic-workspace .workspace-shortcut-grid button:hover{transform:translateY(-3px);box-shadow:0 14px 28px rgba(20,33,29,.08)}
+.civic-workspace .workspace-shortcut-icon{width:38px;height:38px;border-radius:12px}
+.civic-workspace :is(.service-task-heading,.conversation-compose,.service-case,.metric-grid article,.m13-column){border-radius:17px}
+.civic-workspace :is(button,.primary-link){border-radius:11px;font-weight:700}
+.civic-workspace :is(.service-task-heading svg,.workspace-nav-icon svg,.workspace-shortcut-icon svg){color:currentColor}
+
+/* Monochrome icon rule: icons are always black or white, never multicolour. */
+.civic-service :is(.civic-service-icon svg,.brand-mark svg){color:#fff;stroke:#fff}
+.civic-workspace :is(.workspace-nav-icon svg,.workspace-shortcut-icon svg){color:#fff;stroke:#fff}
+.civic-workspace :is(.service-icon svg,.service-task-icon svg){color:var(--service-ink);stroke:currentColor}
+
+/* Motion is restrained and automatically disabled for reduced-motion users. */
+@media(prefers-reduced-motion:no-preference){
+ .civic-service .civic-service-card,.civic-service .civic-steps article,.civic-service .service-grid article{animation:js-rise .65s both}
+ .civic-service .civic-service-card:nth-child(2),.civic-service .civic-steps article:nth-child(2){animation-delay:.07s}
+ .civic-service .civic-service-card:nth-child(3),.civic-service .civic-steps article:nth-child(3){animation-delay:.14s}
+ .civic-service .civic-service-card:nth-child(4){animation-delay:.1s}
+ .civic-service .civic-service-card:nth-child(5){animation-delay:.17s}
+ .civic-service .civic-service-card:nth-child(6){animation-delay:.24s}
+}
+@keyframes js-rise{from{opacity:0;transform:translateY(13px)}to{opacity:1;transform:translateY(0)}}
+@media(max-width:1050px){
+ .civic-service .public-header{padding-inline:24px}
+ .civic-service .public-shortcuts{gap:15px}
+ .civic-service .civic-hero.service-landing{grid-template-columns:minmax(0,1fr) minmax(340px,.9fr);padding:38px;gap:28px}
+ .civic-service .public-main.experience-home{width:calc(100% - 48px)}
+}
+@media(max-width:760px){
+ .civic-service .public-header{position:relative;flex-wrap:wrap;min-height:auto;padding:13px 18px}
+ .civic-service .public-shortcuts{display:none}
+ .civic-service .m45-public-menu{display:block;margin-left:auto}
+ .civic-service .m45-public-menu summary{padding:10px 13px;border:1px solid var(--service-line);border-radius:10px;font-size:.8rem;font-weight:700}
+ .civic-service .m45-public-menu nav{display:grid;gap:12px;padding:14px}
+ .civic-service .public-header>select{flex:1;min-width:100px}
+ .civic-service .public-header .actions{width:100%}
+ .civic-service .public-header .actions button{flex:1}
+ .civic-service .public-main.experience-home{width:calc(100% - 28px);padding:22px 0 50px}
+ .civic-service .civic-hero.service-landing{grid-template-columns:1fr;min-height:0;padding:30px 24px;border-radius:22px}
+ .civic-service .service-intro h1{font-size:clamp(2.6rem,12vw,4rem)}
+ .civic-service .town-scene{margin:8px 4px 12px}
+ .civic-service .town-scene img{height:clamp(220px,62vw,360px);transform:none;animation:none}
+ .civic-service .town-scene:after{right:-8px;width:100px;height:65px}
+ .civic-service .public-directory{gap:48px;margin-top:48px}
+ .civic-service .civic-section-heading{display:block}
+ .civic-service .civic-section-heading p{margin-top:8px}
+ .civic-service .civic-categories{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+ .civic-service .civic-service-card{min-height:102px;padding:14px;gap:10px}
+ .civic-service .civic-service-icon{width:40px;height:40px;flex-basis:40px}
+ .civic-service .civic-service-card strong{font-size:.8rem}
+ .civic-service .civic-steps,.civic-service .service-grid,.civic-service .step-grid{grid-template-columns:1fr}
+ .civic-service .civic-steps article{min-height:0}
+ .civic-service .experience-information{width:calc(100% - 32px);padding:42px 0 60px}
+ .civic-service .public-footer{display:grid;padding:25px 20px}
+}
+@media(max-width:430px){
+ .civic-service .site-brand{font-size:.9rem}
+ .civic-service .brand-mark{width:37px;height:37px}
+ .civic-service .public-header>select{order:3;width:100%}
+ .civic-service .civic-categories{grid-template-columns:1fr}
+ .civic-service .service-intro .actions{display:grid}
+ .civic-service .service-intro .actions>*{width:100%}
+}
+html[data-service-theme="dark"] .civic-service .civic-hero.service-landing{background:radial-gradient(circle at 80% 10%,rgba(147,188,125,.18),transparent 30%),linear-gradient(125deg,#0b211b,#123c30 58%,#1a4a37);border-color:#2b493b}
+html[data-service-theme="dark"] .civic-service .civic-service-card,html[data-service-theme="dark"] .civic-service .civic-steps article,html[data-service-theme="dark"] .civic-service .service-grid article,html[data-service-theme="dark"] .civic-service .step-grid article{background:var(--service-surface);border-color:var(--service-line)}
+html[data-service-theme="dark"] .civic-service .civic-service-card strong,html[data-service-theme="dark"] .civic-service .civic-steps h3{color:var(--service-ink)}
+html[data-service-theme="dark"] .civic-service .public-footer{background:var(--service-surface)}
+@media(prefers-reduced-motion:reduce){.civic-service *, .civic-service *:before,.civic-service *:after,.civic-workspace *, .civic-workspace *:before,.civic-workspace *:after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
