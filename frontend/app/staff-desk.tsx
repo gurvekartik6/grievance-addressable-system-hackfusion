@@ -107,6 +107,10 @@ export default function StaffDesk({ department, ...props }: WorkspaceProps & { d
           commandType = 'DEPARTMENT_ASSIGN_OFFICER';
         } else if (method === 'POST' && path.endsWith('/work-orders')) {
           commandType = 'OFFICER_CREATE_WORK_ORDER';
+        } else if (method === 'POST' && path.endsWith('/resolution/propose')) {
+          commandType = 'OFFICER_PROPOSE_RESOLUTION';
+        } else if (method === 'POST' && path.endsWith('/resolution/approve')) {
+          commandType = 'OFFICER_APPROVE_RESOLUTION';
         } else if (method === 'PATCH' && /\/work-orders\/[0-9a-f-]{36}$/i.test(path)) {
           commandType = 'OFFICER_UPDATE_WORK_ORDER';
           const orderId = path.split('/').pop();
