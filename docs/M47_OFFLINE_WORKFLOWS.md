@@ -183,17 +183,61 @@ The following incremental implementation is now present on main:
 - `frontend/app/private-draft.tsx`: citizen encrypted copy now supports opt-in automatic saving after the user unlocks/enables it. The passphrase remains in component memory only and is not persisted.
 - `frontend/app/offline-staff-cache.tsx` and `frontend/app/staff-desk.tsx`: department/officer authorized grievance queue snapshots can be encrypted locally and restored; selected staff mutations can be queued offline and explicitly synchronized after reconnect.
 
+## M47.6 — Resumable evidence uploads and cross-device reconciliation
+
+The following implementation is now present on `main`:
+
+- `backend/app/infrastructure/object_storage.py`: private S3-compatible multipart adapter, short-lived part URLs, server-side AES256 encryption, object verification and short-lived download URLs.
+- `backend/app/api/v1/endpoints/offline_attachments.py`: owner-scoped initiate, part URL, remote-part reconciliation, completion and authorized download endpoints.
+- `backend/app/models/registry.py` and `migrations/versions/07_m47_resumable_uploads.py`: durable upload-session metadata linked to `grievance_attachments`.
+- `frontend/lib/offline-crypto.ts`: binary AES-GCM encryption/decryption for locally staged evidence.
+- `frontend/lib/offline-attachments.ts`: encrypted local staging, stable attachment IDs, S3 multipart upload, remote-part reconciliation and resumable retries.
+- `frontend/app/civic-access.tsx`: citizen evidence staging and resume controls. Uploaded images are sanitized server-side, EXIF metadata is discarded, and evidence remains explicitly unverified.
+- `backend/app/api/v1/endpoints/offline_sync.py`: role-scoped `GET /offline/snapshot` for citizen, department and officer worklists, plus command synchronization.
+- `frontend/app/offline-citizen-cache.tsx`: encrypted citizen tracking snapshots and queued resolution acceptance/dispute synchronization.
+- `frontend/app/offline-staff-cache.tsx` and `frontend/app/staff-desk.tsx`: encrypted staff worklists and recently opened case details, plus queued assignment, work-order and resolution commands.
+- Officer resolution proposals and independent approvals can be queued and replayed; the existing resolution service still enforces assignment, completed work, evidence, policy and independent-review rules.
+- Uploaded private attachments are surfaced through the existing authorized site-evidence view with short-lived signed download URLs.
+
+### Object-storage deployment configuration
+
+Configure these backend environment variables in Render (or the selected backend host):
+
+- `OBJECT_STORAGE_ENDPOINT`: HTTPS S3-compatible endpoint.
+- `OBJECT_STORAGE_REGION`: provider region.
+- `OBJECT_STORAGE_BUCKET`: private bucket name.
+- `OBJECT_STORAGE_ACCESS_KEY` and `OBJECT_STORAGE_SECRET_KEY`: write credentials, stored only as host secrets.
+- `OBJECT_STORAGE_PRESIGN_SECONDS`: 60–900 seconds; default 600.
+
+Production settings now require a configured HTTPS object-storage endpoint and credentials. The bucket must remain private and must not allow anonymous reads.
+
+Configure bucket CORS for the exact deployed frontend origins only. Permit `PUT`, allow the required signed request headers, expose the `ETag` response header, and set a short preflight cache lifetime. Do not use wildcard origins for production. The frontend cannot complete multipart uploads unless the object store exposes ETag to the browser.
+
+Run the database migration before deploying the backend:
+
+```powershell
+alembic upgrade head
+```
+
+Install the updated project dependencies so the backend includes `boto3`.
+
+### Cross-device consistency model
+
+The server remains the source of truth. Each authenticated device refreshes its role-scoped worklist from the API when online. Offline snapshots are encrypted and bound to the identity issuer/subject. Offline commands use stable operation IDs and server-side idempotency. On reconnect, the server revalidates the actor's current grants, department/assignment scope, grievance version and legal workflow transition. A second device therefore sees the committed server state on its next refresh; stale queued commands become conflicts or rejections rather than overwriting newer work.
+
 ## Remaining integration and release gates
 
-The following are deliberately not claimed as complete:
+The following are still required before production release:
 
-- The new encryption/key lifecycle needs independent security review and browser tests. The current passphrase-derived key design is a local-device protection layer, not protection against compromised same-origin JavaScript or a compromised device.
-- Citizen automatic local persistence is opt-in and applies to the existing encrypted conversation snapshot. It is not silent server submission. The citizen must reconnect and explicitly save/review before server submission.
-- Staff offline queueing currently supports the explicitly mapped assignment/designation, work-order creation, and work-order status update commands. Other staff workflow actions remain online-only until they receive equivalent idempotent server handlers and queue mappings.
-- The department/officer snapshot currently stores the authorized grievance queue. Full case detail, officer work-order queue, support-request detail, evidence and attachments are not all included in the snapshot.
-- The offline sync endpoint supports citizen draft creation, department assignment, officer work-order creation/update, and citizen resolution acceptance/dispute. It does not yet support every possible workflow command.
-- `frontend/lib/offline-attachments.ts` stages encrypted attachments locally, but resumable server-side upload is not implemented. The repository's existing site-evidence flow accepts bounded JSON/base64 evidence; a resumable object-storage upload protocol and storage provider are not currently established by this increment.
-- Full citizen → department → officer → resolution → citizen confirmation/dispute across multiple disconnected devices has not been exercised.
-- TypeScript checks, Python lint/type checks, frontend production build, backend tests, browser restart tests, concurrent duplicate-operation tests, quota tests and security review remain required before deployment.
+- Configure a real private S3-compatible bucket, credentials and exact-origin CORS. No storage credentials or bucket have been provisioned by this code change.
+- Apply migration `07_m47_resumable_uploads` to the intended database. Do not run migrations against production until the migration is reviewed and a backup/rollback plan exists.
+- Verify object-store lifecycle rules to abort incomplete multipart uploads after the application's two-day upload-session expiry; the application does not yet run a scheduled S3 multipart cleanup worker.
+- The current resumable uploader supports JPEG and PNG evidence up to 15 MB. Server-side sanitization converts uploads to metadata-stripped JPEG and marks them unverified. PDF/video and arbitrary document uploads are not enabled.
+- A citizen can stage evidence for a previously synchronized grievance. Evidence for a brand-new offline grievance must be linked after that grievance receives its server ID; the UI does not yet automate that pending-draft-to-new-grievance attachment binding.
+- The offline snapshot is bounded to 100 records per page. The current UI does not yet implement automatic pagination for worklists exceeding one page.
+- Staff snapshots contain the authorized queue and recently opened case details saved on that device; they are not a full export of every case in the department. Open and encrypt the required case details while online before relying on them offline.
+- Not every possible workflow command is enabled offline. In particular, protected-case actions and unimplemented staff mutations remain online-only. Never bypass human review or role checks to broaden offline support.
+- Cross-device reconciliation depends on the user reconnecting and refreshing/synchronizing. Real-time push delivery to disconnected devices is not possible; there is no claim that another device instantly receives changes while offline.
+- Run frontend production build, backend lint/tests, migration tests, S3-compatible integration tests, browser restart tests, concurrent duplicate completion tests, expired-upload recovery, account-switch tests and two-device lifecycle tests. These could not be executed through the repository write integration in this session.
 
-Do not enable offline execution for any command not listed in the supported sync endpoint. Never show a local queue acknowledgement as an official grievance, assignment, approval, or resolution. Server authorization and current-version checks remain authoritative.
+Do not claim the complete lifecycle is production-verified until those release gates pass. Keep the local/queued/acknowledged/conflicted/rejected distinction visible and preserve the server as the sole authority for official workflow state.
