@@ -40,9 +40,15 @@ class PartRequest(BaseModel):
     part_number: int = Field(ge=1, le=3)
 
 
+class PartEntry(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    part_number: int = Field(ge=1, le=3)
+    etag: str = Field(min_length=1, max_length=256)
+
+
 class Complete(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    parts: list[dict] = Field(default_factory=list, max_length=3)
+    parts: list[PartEntry] = Field(default_factory=list, max_length=3)
 
 
 def _fail(status: int, message: str):
@@ -193,7 +199,7 @@ async def complete(attachment_id: UUID, data: Complete, response: Response,
             _fail(422, "Previously completed evidence failed integrity verification")
     else:
         actual = await asyncio.to_thread(object_storage.list_parts, key, upload_id)
-        supplied = sorted(data.parts, key=lambda item: item.get("part_number", 0))
+        supplied = sorted((item.model_dump() for item in data.parts), key=lambda item: item["part_number"])
         actual = sorted(actual, key=lambda item: item["part_number"])
         if len(actual) != _part_count(expected_size) or len(supplied) != len(actual):
             _fail(409, "Upload is incomplete; resume missing parts")
