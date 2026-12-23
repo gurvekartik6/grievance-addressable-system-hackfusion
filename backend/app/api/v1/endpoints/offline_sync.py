@@ -71,7 +71,6 @@ async def synchronize(data: OfflineBatch, response: Response,
                     Profile.model_validate(payload)
                 )
             elif item.command_type == "CITIZEN_CREATE_DRAFT":
-                from backend.app.core.auth import Principal
                 from backend.app.schemas.citizen import DraftCreate
                 from backend.app.services.citizen_service import CitizenService
                 if not actor.allows("citizen:self"):
