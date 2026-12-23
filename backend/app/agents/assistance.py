@@ -59,9 +59,16 @@ for code, extra in {
 }.items(): TERMS[code]+=extra
 PROTECTED={'C010','C017','C018','C026','C030'}
 
+def protection_evidence(description):
+    """Ignore only an exact, explicitly negative questionnaire line; retain all other evidence."""
+    value=unicodedata.normalize('NFKC',description or '').casefold()
+    return '\n'.join(line for line in value.splitlines() if not re.fullmatch(
+        r'\s*is anyone in immediate danger\?\s*no\.?\s*', line))
+
+
 def protected_description(description):
     """Conservative local protection signal, independent of the selected category."""
-    value=unicodedata.normalize('NFKC',description or '').casefold()
+    value=protection_evidence(description)
     return any(term.casefold() in value for code in PROTECTED for term in TERMS[code])
 
 def rank_categories(description,available):
