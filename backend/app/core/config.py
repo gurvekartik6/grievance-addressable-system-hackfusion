@@ -29,6 +29,12 @@ class Settings(BaseSettings):
     database_url: str | None = Field(default=None,repr=False)
 
     database_ssl: Literal["require", "verify-full", "disable"] = "require"
+    object_storage_endpoint: str = ""
+    object_storage_region: str = "us-east-1"
+    object_storage_bucket: str = ""
+    object_storage_access_key: str = Field(default="", repr=False)
+    object_storage_secret_key: str = Field(default="", repr=False)
+    object_storage_presign_seconds: int = Field(default=600, ge=60, le=900)
     oidc_issuer: str = ""
     oidc_audience: str = ""
     oidc_public_key: str = Field(default="",repr=False)
