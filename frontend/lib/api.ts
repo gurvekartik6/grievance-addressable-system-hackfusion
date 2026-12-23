@@ -67,7 +67,9 @@ async function send<T>(token:string,path:string,method:string,body:unknown,key:s
  const url=new URL(base.replace(/\/$/,'')+path);
  if(url.origin!==configured.origin||!url.pathname.startsWith(prefix+'/'))throw new Error('Invalid API path');
  if(url.protocol!=='https:' && !(process.env.NODE_ENV!=='production' && url.protocol==='http:' && ['localhost','127.0.0.1'].includes(url.hostname))) throw new Error('HTTPS required');
- const headers:Record<string,string>={Authorization:`Bearer ${token}`,'Content-Type':'application/json'}; if(key)headers['Idempotency-Key']=key;
+ const headers:Record<string,string>={Authorization:`Bearer ${token}`};
+ if(body!==undefined)headers['Content-Type']='application/json';
+ if(key)headers['Idempotency-Key']=key;
  const deadline=AbortSignal.timeout(Math.min(75000,Math.max(1000,timeoutMs)));
  let response:Response;
  try{response=await fetch(url,{method,headers,body:body===undefined?undefined:JSON.stringify(body),cache:'no-store',redirect:'error',credentials:'omit',signal:signal?AbortSignal.any([signal,deadline]):deadline})}catch(e){throw new Error(e instanceof Error&&['AbortError','TimeoutError'].includes(e.name)?'Request timed out. Refresh the record before retrying.':'Network unavailable. Check your connection and try again.')}
