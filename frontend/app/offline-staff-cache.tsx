@@ -13,38 +13,38 @@ export default function OfflineStaffCache<T>({
 }) {
   const t = (key: string) => tr(lang, key);
   const [secret, Secret] = useState('');
+  const [accountBinding, AccountBinding] = useState('');
   const [unlocked, Unlocked] = useState(false);
   const [message, Message] = useState('');
   const [busy, Busy] = useState(false);
-  const account = useRef('');
   const latest = useRef(value);
   latest.current = value;
 
   useEffect(() => {
     let active = true;
-    draftSlot(token).then(binding => { if (active) account.current = binding; })
+    draftSlot(token).then(binding => { if (active) AccountBinding(binding); })
       .catch(() => { if (active) Message('Offline identity binding unavailable.'); });
     return () => { active = false; };
   }, [token]);
 
   useEffect(() => {
-    if (!unlocked || !secret || !account.current) return;
+    if (!unlocked || !secret || !accountBinding) return;
     const timer = window.setTimeout(() => {
       void saveOfflineSnapshot({
-        accountBinding: account.current, role, resource: 'staff-queue-v1',
+        accountBinding, role, resource: 'staff-queue-v1',
         value: latest.current, passphrase: secret, ttlMs: 48 * 60 * 60 * 1000,
       }).then(() => Message('Encrypted staff worklist updated on this device.'))
         .catch(() => Message('Could not update the encrypted offline worklist.'));
     }, 500);
     return () => window.clearTimeout(timer);
-  }, [value, unlocked, secret, role]);
+  }, [value, unlocked, secret, role, accountBinding]);
 
   async function unlockAndRestore() {
-    if (secret.length < 12 || !account.current) return;
+    if (secret.length < 12 || !accountBinding) return;
     Busy(true); Message('');
     try {
       const snapshot = await readOfflineSnapshot<T>({
-        accountBinding: account.current, role, resource: 'staff-queue-v1', passphrase: secret,
+        accountBinding, role, resource: 'staff-queue-v1', passphrase: secret,
       });
       if (!snapshot) {
         setUnlocked(true);
@@ -68,7 +68,7 @@ export default function OfflineStaffCache<T>({
       <input type="password" autoComplete="new-password" maxLength={160} value={secret}
         onChange={event => Secret(event.target.value)} />
     </label>
-    <button type="button" disabled={busy || secret.length < 12 || !account.current}
+    <button type="button" disabled={busy || secret.length < 12 || !accountBinding}
       onClick={() => void unlockAndRestore()}>{t('Unlock or restore offline worklist')}</button>
     {unlocked && <p>{t('Automatic encrypted snapshot updates are enabled for this session.')}</p>}
     <p role="status">{t(message)}</p>
