@@ -29,6 +29,15 @@ function openDb(): Promise<IDBDatabase> {
         store.createIndex('by-account-created', ['accountBinding', 'createdAtClient']);
       }
       if (!db.objectStoreNames.contains('metadata')) db.createObjectStore('metadata');
+      if (!db.objectStoreNames.contains('attachments')) {
+        const store = db.createObjectStore('attachments', { keyPath: 'attachmentId' });
+        store.createIndex('by-account-state', ['accountBinding', 'state']);
+        store.createIndex('by-operation', ['operationId']);
+      }
+      if (!db.objectStoreNames.contains('snapshots')) {
+        const store = db.createObjectStore('snapshots', { keyPath: 'snapshotId' });
+        store.createIndex('by-account-resource', ['accountBinding', 'resource']);
+      }
       if (!db.objectStoreNames.contains(STORE)) {
         const store = db.createObjectStore(STORE, { keyPath: 'attachmentId' });
         store.createIndex('by-account-state', ['accountBinding', 'state']);
