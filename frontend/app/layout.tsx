@@ -11,6 +11,7 @@ import '../styles/m45.css';
 import '../styles/refinement.css';
 import '../styles/civic.css';
 import '../styles/premium-system.css';
+import '../styles/workspace-architecture.css';
 import {SessionProvider} from './session';
 import {ToastProvider} from './toast';
 import {PwaProvider} from './pwa-provider';
