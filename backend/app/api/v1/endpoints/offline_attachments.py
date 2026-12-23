@@ -178,6 +178,7 @@ async def complete(attachment_id: UUID, data: Complete, response: Response,
         expected_size = session.size_bytes
         expected_hash = session.sha256_hash
         key, upload_id = session.object_key, session.multipart_upload_id
+    canonical = session.completed_parts or []
     head = await asyncio.to_thread(object_storage.head_if_exists, key)
     sanitized = None
     if head and head.get("Metadata", {}).get("original-sha256") == expected_hash:
