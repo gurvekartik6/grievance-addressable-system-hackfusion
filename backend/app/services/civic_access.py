@@ -148,7 +148,18 @@ async def evidence_view(db,gid,actor,photo_id=None):
         q=select(EvidenceRecord).where(EvidenceRecord.subject_type=='grievance',EvidenceRecord.subject_id==gid,EvidenceRecord.evidence_type=='citizen_photo',EvidenceRecord.source_type=='CITIZEN_UPLOAD')
         if photo_id:
             row=await db.scalar(q.where(EvidenceRecord.id==photo_id))
-            if not row or not isinstance(row.provenance,dict):fail(404)
+            if not row:
+                from backend.app.models.registry import GrievanceAttachment
+                attachment = await db.scalar(select(GrievanceAttachment).where(
+                    GrievanceAttachment.id == photo_id,
+                    GrievanceAttachment.grievance_id == gid,
+                    GrievanceAttachment.processing_status.in_(['pending','available']),
+                ))
+                if not attachment: fail(404)
+                from backend.app.infrastructure import object_storage
+                url = await asyncio.to_thread(object_storage.download_url, attachment.object_key)
+                return {'image_url': url, 'verification': 'unverified'}
+            if not isinstance(row.provenance,dict):fail(404)
             encoded=row.provenance.get('image_base64')
             try:valid=isinstance(encoded,str) and len(encoded)<=200000 and hmac.compare_digest(sha256(base64.b64decode(encoded,validate=True)).hexdigest(),row.content_hash or '')
             except (ValueError,TypeError):valid=False
@@ -156,10 +167,15 @@ async def evidence_view(db,gid,actor,photo_id=None):
             return {'image_base64':encoded}
         # Metadata reads must not fetch the potentially large photo JSON bodies.
         rows=(await db.scalars(q.with_only_columns(EvidenceRecord.id).order_by(EvidenceRecord.created_at,EvidenceRecord.id).limit(3))).all()
+        from backend.app.models.registry import GrievanceAttachment
+        attachment_ids = (await db.scalars(select(GrievanceAttachment.id).where(
+            GrievanceAttachment.grievance_id == gid,
+            GrievanceAttachment.processing_status.in_(['pending','available']),
+        ).order_by(GrievanceAttachment.created_at, GrievanceAttachment.id).limit(3))).all()
         location=(g.location_data or {}).get('citizen_evidence') if isinstance(g.location_data,dict) else None
         if not isinstance(location,dict):location=None
         else:location={k:location[k] for k in ('latitude','longitude','landmark','precision','source') if k in location}
-        return {'location':location,'photos':[{'id':str(x),'verification':'unverified'} for x in rows],'can_edit':own and g.status not in ('closed','resolved','disputed','resolution_proposed'),'checklist':{'landmark':bool(location and location.get('landmark')),'approximate_location':bool(location and location.get('latitude') is not None),'photo':bool(rows)}}
+        return {'location':location,'photos':[{'id':str(x),'verification':'unverified'} for x in rows] + [{'id':str(x),'verification':'unverified'} for x in attachment_ids],'can_edit':own and g.status not in ('closed','resolved','disputed','resolution_proposed'),'checklist':{'landmark':bool(location and location.get('landmark')),'approximate_location':bool(location and location.get('latitude') is not None),'photo':bool(rows or attachment_ids)}}
 
 async def transferable(db,g,c,d):
     current=await db.scalar(select(GrievanceCategory).where(GrievanceCategory.id==c.id).with_for_update(read=True).execution_options(populate_existing=True))
