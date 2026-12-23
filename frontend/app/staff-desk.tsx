@@ -13,9 +13,12 @@ import Team, { type Officer } from './team';
 import CaseActions, { type Detail } from './case-actions';
 import SupportRequests from './support-requests';
 import { SiteEvidence, JurisdictionTransfers } from './civic-access';
+import OfflineStaffCache from './offline-staff-cache';
+import { usePwa } from './pwa-provider';
 
 export default function StaffDesk({ department, ...props }: WorkspaceProps & { department: boolean }) {
   const { lang, token, logout } = props;
+  const { online } = usePwa();
   const controller = useWorkspaceController(props, 'queue');
   const { api, run, show, change, InitialLoaded, initialLoaded } = controller;
   const [cases, setCases] = useState<CaseRow[]>([]),
@@ -133,6 +136,7 @@ export default function StaffDesk({ department, ...props }: WorkspaceProps & { d
       route={department ? 2 : 1}
       menus={menus}
     >
+      {compatible && <OfflineStaffCache token={token} lang={lang} role={department ? 'department' : 'officer'} value={cases} restore={(rows) => { setCases(rows); InitialLoaded(true); select(null); }} />}
       {!compatible && !controller.busy && (
         <button onClick={() => window.location.reload()}>{t('Refresh')}</button>
       )}
@@ -144,7 +148,8 @@ export default function StaffDesk({ department, ...props }: WorkspaceProps & { d
           <div className="case-browser" data-reading={!!selected}>
             <div className="case-index" hidden={!!selected}>
               {!department&&<div className="m45-kpis"><article><small>{t('Completed work')}</small><strong>{completed??'—'}</strong></article></div>}
-              <StaffQueue lang={lang} department={department} cases={cases} open={open}
+              {!online && <p role="status">{t('Offline snapshot: read-only. Reconnect to refresh authorization and submit workflow actions.')}</p>}
+              <StaffQueue lang={lang} department={department} cases={cases} open={(id) => { if (!online) { setFocus(id); void run(async () => { const cached = cases.find(row => row.id === id); if (cached) { controller.M('Offline case details are not cached. Reconnect to open the full protected record.'); } }, true); return; } open(id); }}
                 filter={filter} search={(f) => void run(() => load(f), true)} />
             </div>
             {selected && <div className="m45-case-detail case-reader" role="region" aria-label={selected.reference} tabIndex={-1} ref={detailPanel}><CaseActions
