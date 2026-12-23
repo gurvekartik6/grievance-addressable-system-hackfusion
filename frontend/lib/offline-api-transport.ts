@@ -37,6 +37,9 @@ async function dispatch(token: string, command: Command): Promise<SyncReply> {
     case 'DEPARTMENT_ASSIGN_OFFICER':
       result = await send(token, '/officer/grievances/' + encodeURIComponent(command.entity_id) + '/assign-officer', 'POST', payload, 'offline:' + command.operation_id);
       break;
+    case 'OFFICER_CREATE_WORK_ORDER':
+      result = await send(token, '/officer/grievances/' + encodeURIComponent(command.entity_id) + '/work-orders', 'POST', payload, 'offline:' + command.operation_id);
+      break;
     case 'OFFICER_UPDATE_WORK_ORDER': {
       const orderId = String(payload.order_id ?? '');
       if (!/^[0-9a-f-]{36}$/i.test(orderId)) throw new Error('Invalid work-order reference.');
@@ -45,13 +48,13 @@ async function dispatch(token: string, command: Command): Promise<SyncReply> {
       break;
     }
     case 'OFFICER_PROPOSE_RESOLUTION':
-      result = await send(token, '/officer/grievances/' + encodeURIComponent(command.entity_id) + '/resolution/propose', 'POST', payload);
+      return { operationId: command.operation_id, outcome: 'rejected', errorCode: 'RESOLUTION_PROPOSAL_REQUIRES_ONLINE_REVIEW' };
       break;
     case 'CITIZEN_ACCEPT_RESOLUTION':
-      result = await send(token, '/citizen/grievances/' + encodeURIComponent(command.entity_id) + '/resolution/accept', 'POST', payload);
+      result = await send(token, '/citizen/grievances/' + encodeURIComponent(command.entity_id) + '/resolution/accept', 'POST', payload, 'offline:' + command.operation_id);
       break;
     case 'CITIZEN_DISPUTE_RESOLUTION':
-      result = await send(token, '/citizen/grievances/' + encodeURIComponent(command.entity_id) + '/resolution/dispute', 'POST', payload);
+      result = await send(token, '/citizen/grievances/' + encodeURIComponent(command.entity_id) + '/resolution/dispute', 'POST', payload, 'offline:' + command.operation_id);
       break;
     default:
       return { operationId: command.operation_id, outcome: 'rejected', errorCode: 'UNSUPPORTED_OFFLINE_COMMAND' };
