@@ -194,7 +194,8 @@ The following implementation is now present on `main`:
 - `frontend/lib/offline-attachments.ts`: encrypted local staging, stable attachment IDs, S3 multipart upload, remote-part reconciliation and resumable retries.
 - `frontend/app/civic-access.tsx`: citizen evidence staging and resume controls. Uploaded images are sanitized server-side, EXIF metadata is discarded, and evidence remains explicitly unverified.
 - `backend/app/api/v1/endpoints/offline_sync.py`: role-scoped `GET /offline/snapshot` for citizen, department and officer worklists, plus command synchronization.
-- `frontend/app/offline-citizen-cache.tsx`: encrypted citizen tracking snapshots and queued resolution acceptance/dispute synchronization.
+- `frontend/app/offline-citizen-cache.tsx`: encrypted citizen intake, draft, tracking, lifecycle and timeline snapshots; dependency-aware citizen command synchronization.
+- Citizen offline submission now queues a profile upsert, idempotent server draft creation, and a separate explicit citizen confirmation. The server resolves the draft ID through the acknowledged create-operation receipt. Dependent commands are synchronized in ordered rounds; the official grievance receipt appears only after server acknowledgement.
 - `frontend/app/offline-staff-cache.tsx` and `frontend/app/staff-desk.tsx`: encrypted staff worklists and recently opened case details, plus queued assignment, work-order and resolution commands.
 - Officer resolution proposals and independent approvals can be queued and replayed; the existing resolution service still enforces assignment, completed work, evidence, policy and independent-review rules.
 - Uploaded private attachments are surfaced through the existing authorized site-evidence view with short-lived signed download URLs.
@@ -212,6 +213,20 @@ Configure these backend environment variables in Render (or the selected backend
 Production settings now require a configured HTTPS object-storage endpoint and credentials. The bucket must remain private and must not allow anonymous reads.
 
 Configure bucket CORS for the exact deployed frontend origins only. Permit `PUT`, allow the required signed request headers, expose the `ETag` response header, and set a short preflight cache lifetime. Do not use wildcard origins for production. The frontend cannot complete multipart uploads unless the object store exposes ETag to the browser.
+
+Example S3 CORS policy (replace the origin with the exact Vercel production domain and add the exact staging domain separately):
+
+```json
+[
+  {
+    "AllowedOrigins": ["https://YOUR-VERCEL-DOMAIN"],
+    "AllowedMethods": ["PUT", "GET", "HEAD"],
+    "AllowedHeaders": ["*"],
+    "ExposeHeaders": ["ETag"],
+    "MaxAgeSeconds": 300
+  }
+]
+```
 
 Run the database migration before deploying the backend:
 
@@ -233,7 +248,7 @@ The following are still required before production release:
 - Apply migration `07_m47_resumable_uploads` to the intended database. Do not run migrations against production until the migration is reviewed and a backup/rollback plan exists.
 - Verify object-store lifecycle rules to abort incomplete multipart uploads after the application's two-day upload-session expiry; the application does not yet run a scheduled S3 multipart cleanup worker.
 - The current resumable uploader supports JPEG and PNG evidence up to 15 MB. Server-side sanitization converts uploads to metadata-stripped JPEG and marks them unverified. PDF/video and arbitrary document uploads are not enabled.
-- A citizen can stage evidence for a previously synchronized grievance. Evidence for a brand-new offline grievance must be linked after that grievance receives its server ID; the UI does not yet automate that pending-draft-to-new-grievance attachment binding.
+- A citizen can stage evidence for a previously synchronized grievance. Evidence for a brand-new offline grievance must be attached after its explicit submission is synchronized and the server assigns a grievance ID; the UI does not yet automate pending-draft-to-new-grievance attachment binding.
 - The offline snapshot is bounded to 100 records per page. The current UI does not yet implement automatic pagination for worklists exceeding one page.
 - Staff snapshots contain the authorized queue and recently opened case details saved on that device; they are not a full export of every case in the department. Open and encrypt the required case details while online before relying on them offline.
 - Not every possible workflow command is enabled offline. In particular, protected-case actions and unimplemented staff mutations remain online-only. Never bypass human review or role checks to broaden offline support.
