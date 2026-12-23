@@ -4,12 +4,13 @@ Each command commits independently. The response contains a canonical result per
 operation; clients retry unknown outcomes with the same operation_id.
 """
 import json
+from datetime import datetime, timezone
 from typing import Any
 from uuid import UUID
-from datetime import datetime, timezone
-from sqlalchemy import select
+
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from sqlalchemy import select
 from backend.app.core.auth import principal
 from backend.app.infrastructure.database.session import get_db_session
 from backend.app.models.registry import Citizen, Grievance, GrievanceCategory, GrievanceStatusHistory, GrievanceAttachment
