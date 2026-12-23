@@ -55,3 +55,14 @@ test('JSON content type is sent only with a request body',async()=>{
   assert.equal(seen[1].get('idempotency-key'),'test-key');
  }finally{global.fetch=old}
 });
+
+
+test('invalid and fractional timeout inputs do not prevent requests',async()=>{
+ const old=global.fetch;
+ global.fetch=async()=>Response.json({ok:true});
+ try{
+  for(const timeout of [NaN,Infinity,-Infinity,1000.5,-1,100000]){
+   assert.deepEqual(await request('a','/cases','GET',undefined,undefined,timeout),{ok:true});
+  }
+ }finally{global.fetch=old}
+});
