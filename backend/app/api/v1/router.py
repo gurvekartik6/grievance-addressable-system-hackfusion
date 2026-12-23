@@ -70,3 +70,6 @@ router.include_router(community.router,tags=['Community incidents'])
 
 from backend.app.api.v1.endpoints import offline_sync
 router.include_router(offline_sync.router, tags=['Offline synchronization'])
+
+from backend.app.api.v1.endpoints import offline_attachments
+router.include_router(offline_attachments.router, tags=['Offline attachments'])
