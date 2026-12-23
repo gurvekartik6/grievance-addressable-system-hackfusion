@@ -118,3 +118,46 @@
  .civic-workspace .workspace-layout{margin:10px 0 20px}
  .civic-workspace .workspace-main{gap:10px}
 }
+
+
+/* Portal refinement from the 100% zoom citizen-page review.
+   Keep the sidebar in the document flow: the page, not the sidebar, scrolls. */
+.civic-workspace .workspace-sidebar{
+  position:sticky;
+  top:16px;
+  align-self:start;
+  height:auto;
+  max-height:none;
+  overflow:visible;
+  overscroll-behavior:visible;
+}
+.civic-workspace .workspace-nav{
+  max-height:none;
+  overflow:visible;
+}
+.civic-workspace .workspace-main{
+  align-content:start;
+  gap:12px;
+}
+.civic-workspace .workspace-main>fieldset{
+  display:grid;
+  align-content:start;
+  gap:12px;
+}
+.civic-workspace .citizen-conversation{
+  width:100%;
+  max-width:960px;
+  margin:0;
+  justify-self:start;
+}
+.civic-workspace .citizen-conversation .conversation-compose{
+  width:100%;
+  box-sizing:border-box;
+}
+@media(max-width:980px){
+  .civic-workspace .workspace-sidebar{
+    position:static;
+    max-height:none;
+    overflow:visible;
+  }
+}
