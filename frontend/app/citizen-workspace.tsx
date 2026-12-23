@@ -13,6 +13,8 @@ import {WorkspaceFrame,useWorkspaceController,Panel,ResultDetails,downloadReceip
 import CitizenConversation from './citizen-conversation';
 import {usePwa} from './pwa-provider';
 import OfflineCitizenCache from './offline-citizen-cache';
+import {encryptOfflineValue} from '../lib/offline-crypto';
+import {enqueueOfflineOperation} from '../lib/offline-queue';
 import {AssistedConsent,CommunityIncidents,SiteEvidence} from './civic-access';
 import VoiceInput from './voice-input';
 import {CitizenAssistant,CitizenProgress} from './agent-experience';
@@ -50,6 +52,7 @@ export default function CitizenWorkspace(props:WorkspaceProps){
  const [caseOffset,CaseOffset]=useState(0),[timeline,Timeline]=useState<{status:string;at:string}[]>([]),[timelineId,TimelineId]=useState('');
  const [life,Life]=useState<Lifecycle|null>(null),[lifeId,LifeId]=useState(''),[lifeText,LifeText]=useState('');
  const [trackingError,TrackingError]=useState(false);
+ const [offlineSession,OfflineSession]=useState<{accountBinding:string;passphrase:string}|null>(null);
  const [trackingLoading,TrackingLoading]=useState(false);
  const refreshLock=useRef(false);
  const selected=cases.find(c=>c.grievance_id===lifeId);
@@ -82,7 +85,25 @@ export default function CitizenWorkspace(props:WorkspaceProps){
    if(results.some(result=>result.status==='rejected'))TrackingError(true);
   }finally{TrackingLoading(false)}
  };
- const actLife=async(path:string,body:unknown)=>{if(!window.confirm(tr(lang,'Submit this action?')))return false as const;await api(lifeBase(lifeId)+path,'POST',body);Life(null);LifeText('');Timeline([]);TimelineId('');CS(await api<Case[]>('/citizen/grievances?offset='+caseOffset+'&limit=50'));await loadLife(lifeId)};
+ const actLife=async(path:string,body:unknown)=>{
+  if(!window.confirm(tr(lang,'Submit this action?')))return false as const;
+  if(!online){
+   if(!offlineSession)throw new ClientInputError('Unlock the encrypted offline tracking workspace before queuing this decision.');
+   const commandType=path.endsWith('/resolution/accept')?'CITIZEN_ACCEPT_RESOLUTION':path.endsWith('/resolution/dispute')?'CITIZEN_DISPUTE_RESOLUTION':'';
+   if(!commandType)throw new ClientInputError('This lifecycle action must be completed online.');
+   const operationId=crypto.randomUUID();
+   const encryptedPayload=await encryptOfflineValue(body,offlineSession.passphrase);
+   await enqueueOfflineOperation({operationId,accountBinding:offlineSession.accountBinding,actorRole:'citizen',
+    entityType:'grievance',entityId:lifeId,commandType,payloadVersion:1,
+    encryptedPayload,encryptionKeyId:'pbkdf2-aes-gcm-v1',
+    baseVersion:life?.version??null,dependsOn:[],createdAtClient:new Date().toISOString(),
+    attemptCount:0,nextAttemptAt:Date.now(),syncState:'queued',lastErrorCode:null,serverReceipt:null});
+   LifeText('');
+   return true;
+  }
+  await api(lifeBase(lifeId)+path,'POST',body);Life(null);LifeText('');Timeline([]);TimelineId('');
+  CS(await api<Case[]>('/citizen/grievances?offset='+caseOffset+'&limit=50'));await loadLife(lifeId)
+ };
  async function loadCategories(){
   const result:Category[]=[];
   for(let offset=0;offset<10000;offset+=100){
@@ -101,7 +122,7 @@ export default function CitizenWorkspace(props:WorkspaceProps){
  <div hidden={!show('chat')} className="pwa-conversation-container"><Panel title={w[4]}><CitizenConversation token={token} lang={lang} categories={categories} profileName={name} logout={logout} onForm={()=>{Telephone(false);View('register')}} onEvidence={()=>{View('siteEvidence');void run(async()=>{CS(await api<Case[]>('/citizen/grievances'));CaseOffset(0)},true)}} onTrack={()=>{View('tracking');void run(async()=>{CS(await api<Case[]>('/citizen/grievances'));CaseOffset(0)},true)}} onReloadCategories={()=>void run(async()=>C(await loadCategories()),true)}/></Panel></div>
  {show('assistance')&&<AssistedConsent {...props} onRecover={()=>View('register')}/>} {show('community')&&<CommunityIncidents {...props} onStart={()=>View('chat')}/>} {show('siteEvidence')&&<SiteEvidence {...props} owner online={online} cases={cases.map(c=>({id:c.grievance_id,reference:c.tracking_reference}))} onRefresh={()=>void run(async()=>{CS(await api<Case[]>('/citizen/grievances'));CaseOffset(0)},true)}/>} {show('profile')&&<Panel title={w[11]}><form onSubmit={submit(async()=>{await api('/citizen/profile','PUT',{full_name:name,preferred_language:lang})})}><label>{w[11]}<input required maxLength={180} value={name} onChange={e=>N(e.target.value)}/></label><button>{w[12]}</button></form><CitizenContact token={token} lang={lang} logout={logout}/></Panel>}
  {show('register')&&!telephone&&<Panel title={w[4]}><GuidedCall lang={lang} apply={(description,locality_reference)=>{D(null);CF(false);R(null);setDevice(null);VoiceTranscript(description);F({...empty,description,locality_reference})}}/>
- <OfflineTransfer cases={cases} apply={recover}/><OfflineCitizenCache token={token} lang={lang} online={online} value={cases} restore={CS}/>
+ <OfflineTransfer cases={cases} apply={recover}/><OfflineCitizenCache token={token} lang={lang} online={online} value={cases} restore={CS} onUnlock={OfflineSession} onSynced={()=>void run(async()=>{CS(await api<Case[]>('/citizen/grievances?offset='+caseOffset+'&limit=50'));})}/>
  {device&&(device.photo||device.landmark)&&<aside>
  <p>Device evidence · {device.landmark} · Attach separately after registration.</p>
  {device.photo&&<img src={device.photo} alt="Saved evidence" style={{maxWidth:'100%',maxHeight:'14rem'}}/>}
