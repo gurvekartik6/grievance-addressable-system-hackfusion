@@ -13,7 +13,13 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import select
 from backend.app.core.auth import principal
 from backend.app.infrastructure.database.session import get_db_session
-from backend.app.models.registry import Citizen, Grievance, GrievanceCategory, GrievanceStatusHistory, GrievanceAttachment
+from backend.app.models.registry import (
+    Citizen,
+    Grievance,
+    GrievanceAttachment,
+    GrievanceCategory,
+    GrievanceStatusHistory,
+)
 from backend.app.services.worker_isolation import case_filter
 
 router = APIRouter()
