@@ -1,6 +1,6 @@
 from uuid import UUID
 from typing import Literal
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Header
 from pydantic import BaseModel, Field, ConfigDict
 from backend.app.core.auth import principal
 from backend.app.infrastructure.database.session import get_db_session
@@ -26,8 +26,11 @@ async def assign(gid:UUID,data:Version,actor=Depends(principal),db=Depends(get_d
 async def create(gid:UUID,data:Order,actor=Depends(principal),db=Depends(get_db_session)):
     return await execution.create_order(db,gid,data,actor)
 @router.patch('/{gid}/work-orders/{oid}')
-async def update(gid:UUID,oid:UUID,data:Update,actor=Depends(principal),db=Depends(get_db_session)):
-    return await execution.update_order(db,gid,oid,data,actor)
+async def update(gid:UUID,oid:UUID,data:Update,key:str=Header(alias='Idempotency-Key',min_length=1,max_length=200),actor=Depends(principal),db=Depends(get_db_session)):
+    from backend.app.services.idempotency import execute_idempotent
+    return await execute_idempotent(db,actor_id=actor.user_id,scope='officer.work_order.update',
+        key=key,request_value={'grievance_id':str(gid),'work_order_id':str(oid),'body':data.model_dump(mode='json')},
+        operation=lambda: execution.update_order(db,gid,oid,data,actor,transaction=False))
 
 
 class SupportDepartment(Version):
@@ -42,8 +45,11 @@ async def support(gid:UUID,data:SupportDepartment,actor=Depends(principal),db=De
     return await execution.coordinate(db,gid,data,actor)
 
 @router.post('/{gid}/assignment/designate')
-async def designate(gid:UUID,data:OfficerDesignation,actor=Depends(principal),db=Depends(get_db_session)):
-    return await execution.designate(db,gid,data,actor)
+async def designate(gid:UUID,data:OfficerDesignation,key:str=Header(alias='Idempotency-Key',min_length=1,max_length=200),actor=Depends(principal),db=Depends(get_db_session)):
+    from backend.app.services.idempotency import execute_idempotent
+    return await execute_idempotent(db,actor_id=actor.user_id,scope='department.officer.designate',
+        key=key,request_value={'grievance_id':str(gid),'body':data.model_dump(mode='json')},
+        operation=lambda: execution.designate(db,gid,data,actor,transaction=False))
 
 @router.post('/{gid}/assignment/acknowledge')
 async def acknowledge(gid:UUID,data:Version,actor=Depends(principal),db=Depends(get_db_session)):
