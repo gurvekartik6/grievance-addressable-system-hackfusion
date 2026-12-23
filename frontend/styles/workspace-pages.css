@@ -1876,3 +1876,23 @@ html[data-service-theme="dark"] .civic-workspace :where(.workspace-main button[a
  .civic-workspace .workspace-layout[data-portal="0"] .citizen-intake-options{grid-template-columns:minmax(0,1fr);gap:7px}
  .civic-workspace .workspace-layout[data-portal="0"] .citizen-intake-options>button{justify-content:flex-start;min-height:44px}
 }
+
+/* Keep selected grievance details attached to the grievance card that opened them. */
+.civic-workspace .service-case-details{
+  display:grid;
+  gap:12px;
+  min-width:0;
+  margin-top:14px;
+  padding:16px;
+  border:1px solid var(--jq-line);
+  border-left:3px solid var(--jq-accent);
+  border-radius:12px;
+  background:var(--jq-surface-raised);
+  color:var(--jq-ink);
+  scroll-margin-block:18px;
+}
+.civic-workspace .service-case-details>h3{margin:0;color:var(--jq-ink);font-size:1rem;line-height:1.4}
+.civic-workspace .service-case-details .details{margin:0}
+.civic-workspace .service-case-details .service-selected{margin:0;padding:9px 11px;border-radius:8px;background:var(--jq-soft);overflow-wrap:anywhere}
+.civic-workspace .service-case-details :where(button){justify-self:start;max-width:100%}
+.civic-workspace .service-case-details :where(p,dd,dt){overflow-wrap:anywhere}
