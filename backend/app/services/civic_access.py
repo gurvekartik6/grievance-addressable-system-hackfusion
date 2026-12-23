@@ -132,7 +132,7 @@ async def add_evidence(db,gid,actor,data,*,transaction=True):
             if location.get('citizen_evidence')!=point:location['citizen_evidence']=point;g.location_data=location;changed=True
         if photo:
             encoded,digest=photo
-            q=select(EvidenceRecord).where(EvidenceRecord.subject_type=='grievance',EvidenceRecord.subject_id==gid,EvidenceRecord.evidence_type=='citizen_photo',EvidenceRecord.source_type=='CITIZEN_UPLOAD')
+            q=select(EvidenceRecord).where(EvidenceRecord.subject_type=='grievance',EvidenceRecord.subject_id==gid,EvidenceRecord.evidence_type=='citizen_photo',EvidenceRecord.source_type=='CITIZEN_UPLOAD',EvidenceRecord.provenance['attachment_id'].astext.is_(None))
             existing=await db.scalar(q.with_only_columns(EvidenceRecord.id).where(EvidenceRecord.content_hash==digest).limit(1))
             if not existing:
                 count=await db.scalar(select(func.count()).select_from(q.with_only_columns(EvidenceRecord.id).subquery()))
