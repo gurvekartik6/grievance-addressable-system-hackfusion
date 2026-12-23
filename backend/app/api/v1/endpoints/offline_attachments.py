@@ -8,7 +8,7 @@ from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from backend.app.core.auth import principal
 from backend.app.core.rate_limits import take_quota
@@ -71,6 +71,10 @@ async def initiate(data: Initiate, response: Response,
         _fail(422, "Invalid file name")
     await take_quota(str(actor.user_id), "offline_attachment_initiate", 10)
     async with db.begin():
+        await db.execute(
+            __import__("sqlalchemy").text("SELECT pg_advisory_xact_lock(hashtext(:key))"),
+            {"key": "offline-evidence:" + str(data.grievance_id)},
+        )
         existing = await db.scalar(select(OfflineAttachmentUpload).where(
             OfflineAttachmentUpload.attachment_id == data.attachment_id,
             OfflineAttachmentUpload.uploaded_by_user_id == actor.user_id,
@@ -83,6 +87,18 @@ async def initiate(data: Initiate, response: Response,
             return {"attachment_id": str(data.attachment_id),
                     "part_size": CHUNK_SIZE, "part_count": _part_count(existing.size_bytes),
                     "status": existing.status}
+        photo_count = await db.scalar(select(func.count()).select_from(EvidenceRecord).where(
+            EvidenceRecord.subject_type == "grievance",
+            EvidenceRecord.subject_id == data.grievance_id,
+            EvidenceRecord.evidence_type == "citizen_photo",
+            EvidenceRecord.source_type == "CITIZEN_UPLOAD",
+        ))
+        attachment_count = await db.scalar(select(func.count()).select_from(GrievanceAttachment).where(
+            GrievanceAttachment.grievance_id == data.grievance_id,
+            GrievanceAttachment.processing_status.in_(["uploading", "pending", "available"]),
+        ))
+        if (photo_count or 0) + (attachment_count or 0) >= 3:
+            _fail(409, "Citizen evidence limit reached")
     async with db.begin():
         await evidence_case(db, data.grievance_id, actor, True)
     key = f"grievances/{data.grievance_id}/evidence/{uuid4().hex}"
