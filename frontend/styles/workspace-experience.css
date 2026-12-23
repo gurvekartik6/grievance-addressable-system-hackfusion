@@ -160,3 +160,37 @@ html[data-service-theme="dark"] .civic-workspace{
 }
 @keyframes wx-enter{from{opacity:.0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
 @media(prefers-reduced-motion:reduce){.civic-workspace *,.civic-workspace *:before,.civic-workspace *:after{animation:none!important;transition:none!important}}
+
+/* Final layout contract — keep the active role workspace using the available viewport. */
+.civic-workspace .workspace-layout{
+  width:100%;
+  grid-template-columns:minmax(232px,250px) minmax(0,1fr);
+  gap:clamp(14px,1.5vw,22px);
+}
+.civic-workspace .workspace-main,
+.civic-workspace .workspace-main>fieldset{
+  width:100%;
+  min-width:0;
+  max-width:none;
+}
+.civic-workspace .citizen-conversation{
+  width:100%;
+  max-width:none;
+  margin:0;
+  justify-self:stretch;
+}
+.civic-workspace .workspace-main :is(.case-browser,.case-index,.m45-case-detail,.district-board,.district-insights){
+  width:100%;
+  max-width:none;
+}
+.civic-workspace .workspace-main :is(.table-scroll,pre,code){
+  min-width:0;
+  max-width:100%;
+}
+@media(max-width:980px){
+  .civic-workspace .workspace-layout{grid-template-columns:minmax(0,1fr)}
+}
+@media(max-width:640px){
+  .civic-workspace .workspace-layout{gap:10px}
+  .civic-workspace .citizen-conversation{padding:14px}
+}
