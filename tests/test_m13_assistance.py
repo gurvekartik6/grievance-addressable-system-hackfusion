@@ -19,3 +19,12 @@ def test_regional_and_complete_category_ranking():
     assert rank_categories('నీరు రావడం లేదు',{'C004'})==['C004']
     assert rank_categories('confidential medical and pothole',{'C030','C001'})==['C030']
     assert rank_categories('flooding',{'C027'})==['C027']
+
+
+def test_protection_questionnaire_negative_and_real_risk():
+    from backend.app.agents.assistance import protected_description
+    assert not protected_description('Water supply interrupted.\nIs anyone in immediate danger? No')
+    assert protected_description('Water supply interrupted.\nIs anyone in immediate danger? Yes')
+    assert protected_description('Water supply interrupted.\nIs anyone in immediate danger? No\nDomestic violence reported.')
+    for description in ('घरेलू हिंसा', 'कौटुंबिक हिंसा', 'ઘરેલુ હિંસા', 'గృహ హింస'):
+        assert protected_description(description + '\nIs anyone in immediate danger? No')
