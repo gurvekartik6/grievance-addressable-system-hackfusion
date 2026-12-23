@@ -84,22 +84,23 @@ async def synchronize(data: OfflineBatch, response: Response,
                 from backend.app.models.registry import IdempotencyRecord
                 from backend.app.schemas.citizen import Confirm
                 from backend.app.services.citizen_service import CitizenService
-                draft_id = item.entity_id
-                if item.depends_on:
-                    dependency = item.depends_on[0]
-                    created = await db.scalar(select(IdempotencyRecord).where(
-                        IdempotencyRecord.scope == f"citizen:{actor.user_id}:draft_create",
-                        IdempotencyRecord.idempotency_key == "offline:" + str(dependency),
-                        IdempotencyRecord.status == "completed",
-                        IdempotencyRecord.resource_type == "grievance_draft",
-                    ))
-                    if not created or not created.resource_id:
-                        raise HTTPException(409, "Offline draft creation has not been acknowledged")
-                    draft_id = created.resource_id
-                body = Confirm.model_validate(payload)
-                result = await CitizenService(db, actor.user_id).confirm(
-                    draft_id, body, key, transaction=True
-                )
+                async with db.begin():
+                    draft_id = item.entity_id
+                    if item.depends_on:
+                        dependency = item.depends_on[0]
+                        created = await db.scalar(select(IdempotencyRecord).where(
+                            IdempotencyRecord.scope == f"citizen:{actor.user_id}:draft_create",
+                            IdempotencyRecord.idempotency_key == "offline:" + str(dependency),
+                            IdempotencyRecord.status == "completed",
+                            IdempotencyRecord.resource_type == "grievance_draft",
+                        ))
+                        if not created or not created.resource_id:
+                            raise HTTPException(409, "Offline draft creation has not been acknowledged")
+                        draft_id = created.resource_id
+                    body = Confirm.model_validate(payload)
+                    result = await CitizenService(db, actor.user_id).confirm(
+                        draft_id, body, key, transaction=False
+                    )
             elif item.command_type == "DEPARTMENT_ASSIGN_OFFICER":
                 if item.entity_id is None:
                     raise HTTPException(422, "Grievance reference required")
