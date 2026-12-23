@@ -1,7 +1,9 @@
 """Resumable, owner-scoped multipart uploads for private grievance evidence."""
 import asyncio
+import base64
 import re
 from datetime import datetime, timedelta, timezone
+from hashlib import sha256
 from hashlib import sha256
 from uuid import UUID, uuid4
 
@@ -22,7 +24,7 @@ from backend.app.infrastructure import object_storage
 router = APIRouter()
 CHUNK_SIZE = 5 * 1024 * 1024
 MAX_SIZE = 15 * 1024 * 1024
-ALLOWED_TYPES = {"image/jpeg", "image/png", "image/webp"}
+ALLOWED_TYPES = {"image/jpeg", "image/png"}
 
 
 class Initiate(BaseModel):
@@ -64,6 +66,18 @@ async def initiate(data: Initiate, response: Response,
     if not re.fullmatch(r"[^/\\\\]{1,180}", data.file_name):
         _fail(422, "Invalid file name")
     await take_quota(str(actor.user_id), "offline_attachment_initiate", 10)
+    async with db.begin():
+        existing = await db.scalar(select(OfflineAttachmentUpload).where(
+            OfflineAttachmentUpload.attachment_id == data.attachment_id,
+            OfflineAttachmentUpload.uploaded_by_user_id == actor.user_id,
+        ))
+        if existing:
+            if (existing.grievance_id != data.grievance_id or existing.size_bytes != data.size_bytes
+                    or existing.sha256_hash != data.sha256_hash or existing.status == "aborted"):
+                _fail(409, "Attachment ID is already bound to another upload")
+            return {"attachment_id": str(data.attachment_id),
+                    "part_size": CHUNK_SIZE, "part_count": _part_count(existing.size_bytes),
+                    "status": existing.status}
     async with db.begin():
         await evidence_case(db, data.grievance_id, actor, True)
     key = f"grievances/{data.grievance_id}/evidence/{uuid4().hex}"
@@ -190,6 +204,18 @@ async def complete(attachment_id: UUID, data: Complete, response: Response,
     metadata = head.get("Metadata", {})
     if head.get("ContentLength") != expected_size or metadata.get("sha256") != expected_hash:
         _fail(422, "Stored evidence metadata failed integrity verification")
+    raw = await asyncio.to_thread(object_storage.read_object, key)
+    if len(raw) != expected_size or sha256(raw).hexdigest() != expected_hash:
+        _fail(422, "Uploaded evidence checksum mismatch")
+    try:
+        from backend.app.services.photo_evidence import sanitize_photo
+        encoded, sanitized_hash = await asyncio.to_thread(
+            sanitize_photo, base64.b64encode(raw).decode("ascii"), max_input=20 * 1024 * 1024
+        )
+        sanitized = base64.b64decode(encoded, validate=True)
+    except (ValueError, TypeError):
+        _fail(422, "Evidence image is invalid or exceeds safe image limits")
+    await asyncio.to_thread(object_storage.replace_with_sanitized_image, key, sanitized)
     async with db.begin():
         session = await db.scalar(select(OfflineAttachmentUpload).where(
             OfflineAttachmentUpload.attachment_id == attachment_id,
@@ -202,12 +228,15 @@ async def complete(attachment_id: UUID, data: Complete, response: Response,
         if not attachment or attachment.object_key != key:
             _fail(409, "Attachment record mismatch")
         attachment.processing_status = "pending"
+        attachment.content_type = "image/jpeg"
+        attachment.size_bytes = len(sanitized)
+        attachment.sha256_hash = sanitized_hash
         session.status = "completed"
         session.completed_parts = canonical
         db.add(EvidenceRecord(
             subject_type="grievance", subject_id=session.grievance_id,
             evidence_type="citizen_photo", source_type="CITIZEN_UPLOAD",
-            source_reference=key, content_hash=expected_hash,
+            source_reference=key, content_hash=sanitized_hash,
             summary="Citizen-uploaded public infrastructure evidence; unverified.",
             provenance={"object_key": key, "attachment_id": str(attachment_id),
                         "storage": "private_s3"},
@@ -215,7 +244,7 @@ async def complete(attachment_id: UUID, data: Complete, response: Response,
         ))
         audit(db, actor, "citizen.attachment_upload_completed",
               "grievance", session.grievance_id,
-              after={"attachment_id": str(attachment_id), "size_bytes": expected_size})
+              after={"attachment_id": str(attachment_id), "size_bytes": len(sanitized)})
     return {"status": "uploaded", "attachment_id": str(attachment_id),
             "verification": "unverified"}
 
