@@ -15,6 +15,8 @@ import SupportRequests from './support-requests';
 import { SiteEvidence, JurisdictionTransfers } from './civic-access';
 import OfflineStaffCache from './offline-staff-cache';
 import { usePwa } from './pwa-provider';
+import { encryptOfflineValue } from '../lib/offline-crypto';
+import { enqueueOfflineOperation } from '../lib/offline-queue';
 
 export default function StaffDesk({ department, ...props }: WorkspaceProps & { department: boolean }) {
   const { lang, token, logout } = props;
@@ -33,6 +35,7 @@ export default function StaffDesk({ department, ...props }: WorkspaceProps & { d
   const [compatible, setCompatible] = useState(false);
   const [focus, setFocus] = useState('');
   const [completed, setCompleted] = useState<number|null>(null);
+  const [offlineSession, setOfflineSession] = useState<{accountBinding:string;passphrase:string}|null>(null);
   const mode = department ? 'department' : 'officer';
   const t = (s: string) => tr(lang, s);
   async function load(f: Filter) {
@@ -95,6 +98,37 @@ export default function StaffDesk({ department, ...props }: WorkspaceProps & { d
   }
   async function act(path: string, body: object, method = 'POST', done = false) {
     if (!selected) return;
+    if (!online) {
+      await run(async () => {
+        if (!offlineSession) throw new Error('Unlock the encrypted offline staff worklist before queuing actions.');
+        let commandType: string;
+        let payload: Record<string, unknown> = { ...(body as Record<string, unknown>) };
+        if (method === 'POST' && path.endsWith('/assign-officer')) {
+          commandType = 'DEPARTMENT_ASSIGN_OFFICER';
+        } else if (method === 'POST' && path.endsWith('/work-orders')) {
+          commandType = 'OFFICER_CREATE_WORK_ORDER';
+        } else if (method === 'PATCH' && /\/work-orders\/[0-9a-f-]{36}$/i.test(path)) {
+          commandType = 'OFFICER_UPDATE_WORK_ORDER';
+          const orderId = path.split('/').pop();
+          payload = { ...payload, order_id: orderId };
+        } else {
+          throw new Error('This workflow action is not enabled for offline submission. Reconnect to perform it safely.');
+        }
+        const operationId = crypto.randomUUID();
+        const encryptedPayload = await encryptOfflineValue(payload, offlineSession.passphrase);
+        await enqueueOfflineOperation({
+          operationId, accountBinding: offlineSession.accountBinding,
+          actorRole: department ? 'department' : 'officer',
+          entityType: 'grievance', entityId: selected.id, commandType,
+          payloadVersion: 1, encryptedPayload, encryptionKeyId: 'pbkdf2-aes-gcm-v1',
+          baseVersion: typeof payload.version === 'number' ? payload.version : null,
+          dependsOn: [], createdAtClient: new Date().toISOString(), attemptCount: 0,
+          nextAttemptAt: Date.now(), syncState: 'queued', lastErrorCode: null, serverReceipt: null,
+        });
+        controller.M('Action securely queued on this device. It is not yet an official workflow change. Reconnect and synchronize to submit it.');
+      }, true);
+      return;
+    }
     await run(async () => {
       await api('/officer/grievances/' + selected.id + path, method, body);
       const id = selected.id;
@@ -136,7 +170,7 @@ export default function StaffDesk({ department, ...props }: WorkspaceProps & { d
       route={department ? 2 : 1}
       menus={menus}
     >
-      {compatible && <OfflineStaffCache token={token} lang={lang} role={department ? 'department' : 'officer'} value={cases} restore={(rows) => { setCases(rows); InitialLoaded(true); select(null); }} />}
+      {compatible && <OfflineStaffCache token={token} lang={lang} role={department ? 'department' : 'officer'} value={cases} restore={(rows) => { setCases(rows); InitialLoaded(true); select(null); }} onUnlock={setOfflineSession} />}
       {!compatible && !controller.busy && (
         <button onClick={() => window.location.reload()}>{t('Refresh')}</button>
       )}
