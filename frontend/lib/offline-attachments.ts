@@ -1,7 +1,7 @@
 'use client';
 
 const DB = 'jansahayak-offline-workflows';
-const VERSION = 2;
+const VERSION = 3;
 const STORE = 'attachments';
 
 export type OfflineAttachment = {
