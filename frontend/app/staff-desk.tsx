@@ -182,7 +182,7 @@ export default function StaffDesk({ department, ...props }: WorkspaceProps & { d
       route={department ? 2 : 1}
       menus={menus}
     >
-      <OfflineStaffCache token={token} lang={lang} role={department ? 'department' : 'officer'} value={{ cases, details: cachedDetails }} restore={(snapshot) => { setCases(snapshot.cases); setCachedDetails(snapshot.details || {}); InitialLoaded(true); setCompatible(true); select(null); }} onUnlock={setOfflineSession} onSynced={refresh} />}
+      <OfflineStaffCache token={token} lang={lang} role={department ? 'department' : 'officer'} value={{ cases, details: cachedDetails }} restore={(snapshot) => { setCases(snapshot.cases); setCachedDetails(snapshot.details || {}); InitialLoaded(true); setCompatible(true); select(null); }} onUnlock={setOfflineSession} onSynced={refresh} />
       {!compatible && !controller.busy && (
         <button onClick={() => window.location.reload()}>{t('Refresh')}</button>
       )}
