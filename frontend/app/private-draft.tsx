@@ -46,7 +46,7 @@ export default function PrivateDraft<T>({token,lang,value,restore,disabled,done}
      restore(snapshot);own.current=record;M('Resume draft')
     }
    }
-   P('');
+   if(mode!=='save')P('');
   }catch{M('Check the passphrase or device storage.')}finally{if(id===epoch.current)B(false)}
  }
  if(done)return null;
