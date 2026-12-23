@@ -96,8 +96,14 @@ export default function StaffDesk({ department, ...props }: WorkspaceProps & { d
       await api('/officer/grievances/' + selected.id + path, method, body);
       const id = selected.id;
       select(null);
-      await load(filter);
-      if (!done) await detail(id);
+      try {
+        await load(filter);
+        if (!done) await detail(id);
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 401) throw error;
+        controller.M('An action was saved, but a later request failed. Refresh before retrying.');
+        return false;
+      }
     });
   }
   const menus = !compatible
