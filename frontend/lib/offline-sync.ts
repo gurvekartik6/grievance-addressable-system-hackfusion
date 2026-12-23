@@ -33,83 +33,88 @@ export async function synchronizeOfflineOperations(input: {
       ...current, syncState: 'queued', lastErrorCode: 'RECOVERED_INTERRUPTED_SYNC',
     }));
   }
-  const ready = (await getReadyOfflineOperations(input.accountBinding)).slice(0, batchSize);
   const summary: SyncSummary = { acknowledged: 0, conflicts: 0, rejected: 0, deferred: 0 };
-  if (!ready.length) return summary;
+  // Multiple rounds allow a profile -> draft -> explicit confirmation chain to
+  // complete in one user-triggered synchronization, while preserving order.
+  for (let round = 0; round < 5; round++) {
+    const ready = (await getReadyOfflineOperations(input.accountBinding)).slice(0, batchSize);
+    if (!ready.length) break;
 
-  const batch: OfflineOperation[] = [];
-  const payloads = [];
-  for (const operation of ready) {
+    const batch: OfflineOperation[] = [];
+    const payloads = [];
+    for (const operation of ready) {
+      try {
+        const payload = await decryptOfflineValue<unknown>(operation.encryptedPayload, input.passphrase);
+        batch.push(operation);
+        payloads.push({
+          operation_id: operation.operationId, command_type: operation.commandType,
+          entity_type: operation.entityType, entity_id: operation.entityId,
+          payload_version: operation.payloadVersion, base_version: operation.baseVersion,
+          depends_on: operation.dependsOn, payload,
+        });
+        await updateOfflineOperation(operation.operationId, input.accountBinding, current => ({
+          ...current, syncState: 'uploading', attemptCount: current.attemptCount + 1,
+        }));
+      } catch {
+        summary.deferred++;
+        await updateOfflineOperation(operation.operationId, input.accountBinding, current => ({
+          ...current, syncState: 'needs_user_action', lastErrorCode: 'OFFLINE_UNLOCK_OR_DECRYPT_FAILED',
+        }));
+      }
+    }
+    if (!batch.length) continue;
+
+    let replies: SyncReply[];
     try {
-      const payload = await decryptOfflineValue<unknown>(operation.encryptedPayload, input.passphrase);
-      batch.push(operation);
-      payloads.push({
-        operation_id: operation.operationId, command_type: operation.commandType,
-        entity_type: operation.entityType, entity_id: operation.entityId,
-        payload_version: operation.payloadVersion, base_version: operation.baseVersion,
-        depends_on: operation.dependsOn, payload,
-      });
-      await updateOfflineOperation(operation.operationId, input.accountBinding, current => ({
-        ...current, syncState: 'uploading', attemptCount: current.attemptCount + 1,
-      }));
+      replies = await input.transport(payloads);
     } catch {
-      summary.deferred++;
-      await updateOfflineOperation(operation.operationId, input.accountBinding, current => ({
-        ...current, syncState: 'needs_user_action', lastErrorCode: 'OFFLINE_UNLOCK_OR_DECRYPT_FAILED',
-      }));
+      for (const operation of batch) {
+        await updateOfflineOperation(operation.operationId, input.accountBinding, current => ({
+          ...current, syncState: 'queued', lastErrorCode: 'SYNC_TRANSPORT_UNKNOWN',
+          nextAttemptAt: Date.now() + Math.min(60 * 60_000, 2 ** Math.min(current.attemptCount, 10) * 1000),
+        }));
+      }
+      summary.deferred += batch.length;
+      break;
     }
-  }
-  if (!batch.length) return summary;
 
-  let replies: SyncReply[];
-  try {
-    replies = await input.transport(payloads);
-  } catch {
+    const byId = new Map(replies.map(reply => [reply.operationId, reply]));
     for (const operation of batch) {
-      await updateOfflineOperation(operation.operationId, input.accountBinding, current => ({
-        ...current, syncState: 'queued', lastErrorCode: 'SYNC_TRANSPORT_UNKNOWN',
-        nextAttemptAt: Date.now() + Math.min(60 * 60_000, 2 ** Math.min(current.attemptCount, 10) * 1000),
-      }));
+      const reply = byId.get(operation.operationId);
+      if (!reply) {
+        summary.deferred++;
+        await updateOfflineOperation(operation.operationId, input.accountBinding, current => ({
+          ...current, syncState: 'queued', lastErrorCode: 'SYNC_REPLY_MISSING',
+          nextAttemptAt: Date.now() + 5000,
+        }));
+        continue;
+      }
+      if (reply.outcome === 'acknowledged') {
+        summary.acknowledged++;
+        await updateOfflineOperation(operation.operationId, input.accountBinding, current => ({
+          ...current, syncState: 'acknowledged', serverReceipt: reply.receipt ?? null, lastErrorCode: null,
+        }));
+      } else if (reply.outcome === 'deferred') {
+        summary.deferred++;
+        await updateOfflineOperation(operation.operationId, input.accountBinding, current => ({
+          ...current, syncState: 'queued', lastErrorCode: reply.errorCode ?? 'DEPENDENCY_NOT_ACKNOWLEDGED',
+          nextAttemptAt: Date.now() + 5000,
+        }));
+      } else if (reply.outcome === 'conflict') {
+        summary.conflicts++;
+        await updateOfflineOperation(operation.operationId, input.accountBinding, current => ({
+          ...current, syncState: 'conflict', lastErrorCode: reply.errorCode ?? 'SERVER_VERSION_CONFLICT',
+        }));
+      } else {
+        summary.rejected++;
+        await updateOfflineOperation(operation.operationId, input.accountBinding, current => ({
+          ...current, syncState: 'rejected', lastErrorCode: reply.errorCode ?? 'SERVER_REJECTED',
+        }));
+      }
     }
-    summary.deferred += batch.length;
-    return summary;
-  }
-
-  const byId = new Map(replies.map(reply => [reply.operationId, reply]));
-  for (const operation of batch) {
-    const reply = byId.get(operation.operationId);
-    if (!reply) {
-      summary.deferred++;
-      await updateOfflineOperation(operation.operationId, input.accountBinding, current => ({
-        ...current, syncState: 'queued', lastErrorCode: 'SYNC_REPLY_MISSING',
-        nextAttemptAt: Date.now() + 5000,
-      }));
-      continue;
-    }
-    if (reply.outcome === 'acknowledged') {
-      summary.acknowledged++;
-      await updateOfflineOperation(operation.operationId, input.accountBinding, current => ({
-        ...current, syncState: 'acknowledged', serverReceipt: reply.receipt ?? null, lastErrorCode: null,
-      }));
-    } else if (reply.outcome === 'deferred') {
-      summary.deferred++;
-      await updateOfflineOperation(operation.operationId, input.accountBinding, current => ({
-        ...current, syncState: 'queued', lastErrorCode: reply.errorCode ?? 'DEPENDENCY_NOT_ACKNOWLEDGED',
-        nextAttemptAt: Date.now() + 5000,
-      }));
-    } else if (reply.outcome === 'conflict') {
-      summary.conflicts++;
-      await updateOfflineOperation(operation.operationId, input.accountBinding, current => ({
-        ...current, syncState: 'conflict', lastErrorCode: reply.errorCode ?? 'SERVER_VERSION_CONFLICT',
-      }));
-    } else {
-      summary.rejected++;
-      await updateOfflineOperation(operation.operationId, input.accountBinding, current => ({
-        ...current, syncState: 'rejected', lastErrorCode: reply.errorCode ?? 'SERVER_REJECTED',
-      }));
-    }
+    if (replies.some(reply => reply.outcome === 'deferred')) break;
   }
   const remaining = await listOfflineOperations(input.accountBinding, ['queued', 'uploading']);
-  summary.deferred += remaining.length;
+  summary.deferred = Math.max(summary.deferred, remaining.length);
   return summary;
 }
