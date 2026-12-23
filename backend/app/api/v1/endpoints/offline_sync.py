@@ -102,6 +102,11 @@ async def synchronize(data: OfflineBatch, response: Response,
                 from backend.app.services.resolution import operate
                 action = "propose" if item.command_type == "OFFICER_PROPOSE_RESOLUTION" else "approve"
                 body = (ResolutionProposal if action == "propose" else ResolutionAction).model_validate(payload)
+                if action == "propose" and any(
+                    getattr(item, "before_photo", None) or getattr(item, "after_photo", None)
+                    for item in body.evidence_items
+                ):
+                    raise HTTPException(422, "Use resumable evidence uploads for offline photos")
                 result = await execute_idempotent(db, actor_id=actor.user_id,
                     scope="officer.resolution." + action, key=key,
                     request_value={"grievance_id": str(item.entity_id), "body": body.model_dump(mode="json")},
