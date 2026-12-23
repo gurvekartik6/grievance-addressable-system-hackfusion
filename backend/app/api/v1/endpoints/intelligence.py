@@ -142,7 +142,7 @@ async def decision_passport(reference: str, response: Response, actor=Depends(pr
     """Read existing advisory evidence; never trigger external AI or execute actions."""
     from sqlalchemy import select
     from backend.app.agents.orchestration import current_intake_query, decision_receipt
-    from backend.app.models.registry import WorkflowExecution, WorkflowStep, AgentRun, AIActionLog, HumanReview
+    from backend.app.models.registry import WorkflowExecution, WorkflowStep, AgentRun, AIActionLog, HumanReview, Department, GrievanceStatusHistory, IntelligenceFinding, GrievanceRelation
     from backend.app.agents.orchestration import workflow_metadata
     from backend.app.services.worker_isolation import case_filter
 
@@ -168,19 +168,28 @@ async def decision_passport(reference: str, response: Response, actor=Depends(pr
     runs = [] if saved is None else (await db.scalars(select(AgentRun).where(AgentRun.workflow_execution_id == saved.id).order_by(AgentRun.created_at.desc()).limit(50))).all()
     actions = (await db.scalars(select(AIActionLog).where(AIActionLog.subject_type == 'grievance', AIActionLog.subject_id == g.id).order_by(AIActionLog.created_at.desc()).limit(100))).all()
     reviews = (await db.scalars(select(HumanReview).where(HumanReview.subject_type == 'grievance', HumanReview.subject_id == g.id).order_by(HumanReview.created_at.desc()).limit(50))).all()
+    category = await db.get(GrievanceCategory, g.category_id)
+    department = await db.get(Department, category.responsible_department_id)
+    sla = result['sla']
+    if g.status == 'closed':
+        closed_at = await db.scalar(select(GrievanceStatusHistory.created_at).where(GrievanceStatusHistory.grievance_id == g.id, GrievanceStatusHistory.new_status == 'closed').order_by(GrievanceStatusHistory.created_at.desc()).limit(1))
+        sla = closed_sla(closed_at, g.due_at)
+    findings = [] if result['protected'] else (await db.scalars(select(IntelligenceFinding).where(IntelligenceFinding.subject_type == 'grievance', IntelligenceFinding.subject_id == g.id).order_by(IntelligenceFinding.created_at.desc()).limit(30))).all()
+    # No related case identifiers or raw evidence are exposed here.
+    relations = [] if result['protected'] else (await db.scalars(select(GrievanceRelation).where((GrievanceRelation.source_grievance_id == g.id) | (GrievanceRelation.target_grievance_id == g.id)).limit(50))).all()
     response.headers['Cache-Control'] = 'no-store'
     return {
         'reference': g.public_reference,
         'category': result['case_summary']['category'],
         'status': g.status,
         'version': g.version,
-        'sla': result['sla'],
+        'sla': sla,
         'decision_receipt': decision_receipt(saved, result['protected']),
-        'classification': {'category': result['case_summary']['category'], 'language': g.language},
-        'assessment_explanation': {'outcome': result['outcome'], 'warning': analysis.get('warning')},
-        'routing': {'department_id': str((await db.get(GrievanceCategory, g.category_id)).responsible_department_id)},
+        'classification': {'category': result['case_summary']['category'], 'language': g.language, 'source': 'stored grievance category', 'confidence': None},
+        'assessment_explanation': {'current_policy_outcome': result['outcome'], 'recorded_outcome': analysis.get('outcome'), 'warning': analysis.get('warning'), 'protected': result['protected'], 'stored_sensitive': g.is_sensitive, 'stored_identity_hidden': g.identity_hidden, 'category_sensitive': category.sensitive, 'category_identity_hidden': category.identity_hiding},
+        'routing': {'department': department.name if department else None, 'department_code': department.code if department else None},
         'policy': result['policy_gate'],
-        'priority_assessment': {'priority': g.priority, 'sla': result['sla'], 'population_advisory': analysis.get('population_advisory')},
+        'priority_assessment': {'priority': g.priority, 'sla': sla, 'population_advisory': analysis.get('population_advisory'), 'recorded_findings': [{'type': f.finding_type, 'status': f.status, 'confidence': f.confidence} for f in findings], 'incident_relationships': [{'type': rel.relation_type, 'status': rel.confirmation_status, 'confidence': rel.confidence} for rel in relations]},
         'historical_evidence': {'lexical': result['evidence'], 'semantic': analysis.get('semantic_evidence'), 'hybrid': analysis.get('hybrid_evidence')},
         'recorded_actions': [{'action': a.action_name, 'actor_type': a.actor_type, 'outcome': a.outcome, 'policy_outcome': a.policy_outcome, 'confidence': a.confidence, 'at': a.created_at} for a in actions],
         'human_reviews': [{'type': h.review_type, 'status': h.status, 'decision': h.decision, 'reviewed_at': h.reviewed_at} for h in reviews],
@@ -189,3 +198,9 @@ async def decision_passport(reference: str, response: Response, actor=Depends(pr
         'limitations': ['Historical evidence is advisory; current conditions are unverified.',
                         'Protected complaint content and historical evidence are withheld; operational audit metadata is shown.' if result['protected'] else 'Missing recorded evidence is not a completed AI assessment.'],
     }
+
+
+def closed_sla(closed_at, due_at):
+    if closed_at is None or due_at is None or closed_at.tzinfo is None or due_at.tzinfo is None:
+        return 'closed_sla_unknown'
+    return 'closed_within_sla' if closed_at <= due_at else 'closed_after_sla'
