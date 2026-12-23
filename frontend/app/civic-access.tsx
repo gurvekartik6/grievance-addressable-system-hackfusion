@@ -5,10 +5,13 @@ import {ApiError,request,errorMessage} from '../lib/api';
 import {tr} from '../lib/i18n';
 import {Feedback} from './feedback';
 import {compress} from './evidence-comparison';
+import {draftSlot} from '../lib/private-draft';
+import {encryptOfflineBlob,hasOfflineDeviceEncryption,initializeOfflineDevice,unlockOfflineDevice} from '../lib/offline-crypto';
+import {stageOfflineAttachment,listOfflineAttachments,synchronizeOfflineAttachments,type OfflineAttachment} from '../lib/offline-attachments';
 
 type Props={token:string;lang:string;logout:()=>void};
 type CaseOption={id:string;reference:string;status?:string;version?:number};
-type CaseProps=Props&{cases:CaseOption[];onRefresh:()=>void};
+type CaseProps=Props&{cases:CaseOption[];onRefresh:()=>void;online?:boolean};
 function useActions({token,lang,logout}:Props){
  const [busy,B]=useState(false),[message,M]=useState(''),[error,E]=useState(false);
  const pending=useRef(false),active=useRef(true),saved=useRef(false),current=useRef(token),failedToken=useRef(token);current.current=token;
@@ -56,6 +59,51 @@ export function AssistedHelpdesk(props:Props){
  return <section className="civic-access-panel"><h3>{t('Assisted registration')}</h3><p>{t('Prepare a draft only with a valid citizen consent code. Do not enter protected complaints or request a password.')}</p><div className="civic-access-row"><button disabled={a.busy} onClick={()=>void load(0)}>{t('Load categories')}</button><button disabled={a.busy||offset===0} onClick={()=>void load(Math.max(0,offset-100))}>{t('Previous page')}</button><button disabled={a.busy||rows.length<100} onClick={()=>void load(offset+100)}>{t('Next page')}</button></div><form onSubmit={submit}><fieldset disabled={a.busy}><label>{t('One-time code')}<input type="password" value={code} onChange={e=>C(e.target.value)} autoComplete="off" spellCheck={false} required minLength={32} maxLength={32} pattern="[A-Za-z0-9_\\-]{32}"/></label><label>{t('Language')}<select value={language} onChange={e=>Language(e.target.value)}>{[['en','English'],['hi','हिन्दी'],['mr','मराठी'],['gu','ગુજરાતી'],['te','తెలుగు']].map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label><label>{t('Description')}<textarea required rows={4} maxLength={10000} value={description} onChange={e=>D(e.target.value)}/></label><label>{t('Locality')}<input required maxLength={100} value={locality} onChange={e=>L(e.target.value)}/></label><label>{t('Category')}<select required value={category} onChange={e=>G(e.target.value)}><option value="">{t('Select category')}</option>{rows.map(c=><option key={c.id} value={c.id}>{t(c.name)} · {t(c.department)}</option>)}</select></label><label className="civic-access-check"><input type="checkbox" checked={approved} onChange={e=>A(e.target.checked)} required/>{t('The citizen has reviewed these draft details with me.')}</label><button disabled={!approved||!category||code.trim().length!==32}>{t('Create assisted draft')}</button></fieldset></form>{a.notice}</section>;
 }
 type Site={location:{latitude?:number;longitude?:number;landmark?:string}|null;photos:{id:string;verification:string}[];can_edit:boolean;checklist:{landmark:boolean;approximate_location:boolean;photo:boolean}};
+function OfflineAttachmentPanel(props:CaseProps) {
+ const t=(key:string)=>tr(props.lang,key);
+ const [caseId,CaseId]=useState('');
+ const [file,FileState]=useState<File|null>(null);
+ const [passphrase,Passphrase]=useState('');
+ const [binding,Binding]=useState('');
+ const [rows,Rows]=useState<OfflineAttachment[]>([]);
+ const [message,Message]=useState('');
+ const [busy,Busy]=useState(false);
+ useEffect(()=>{let active=true;draftSlot(props.token).then(value=>{if(active)Binding(value)}).catch(()=>{if(active)Message('Offline account binding unavailable.')});return()=>{active=false}},[props.token]);
+ async function refresh(){if(!binding)return;Rows(await listOfflineAttachments(binding))}
+ useEffect(()=>{void refresh().catch(()=>Message('Could not read local evidence queue.'))},[binding]);
+ async function stage(){
+  if(!file||!caseId||passphrase.length<12||!binding)return;
+  Busy(true);Message('');
+  try{
+   if(await hasOfflineDeviceEncryption())await unlockOfflineDevice(passphrase);
+   else await initializeOfflineDevice(passphrase);
+   const encryptedBlob=await encryptOfflineBlob(file,passphrase);
+   await stageOfflineAttachment({attachmentId:crypto.randomUUID(),accountBinding:binding,
+    operationId:crypto.randomUUID(),grievanceId:caseId,file,encryptedBlob});
+   FileState(null);await refresh();Message('Evidence encrypted and saved on this device. It has not reached the department yet.');
+  }catch(error){Message(error instanceof Error?error.message:'Could not stage evidence.')}
+  finally{Busy(false)}
+ }
+ async function sync(){
+  if(!props.online||!binding||passphrase.length<12)return;
+  Busy(true);Message('');
+  try{const result=await synchronizeOfflineAttachments({accountBinding:binding,passphrase,token:props.token});
+   await refresh();Message(result.uploaded+' uploaded; '+result.deferred+' waiting to resume.');
+  }catch{Message('Upload outcome is unknown. Reconnect and retry; the same attachment ID will resume the multipart upload.')}
+  finally{Busy(false)}
+ }
+ return <details className="workspace-detail"><summary>{t('Encrypted offline evidence uploads')}</summary>
+  <p>{t('Stage evidence while offline. Upload resumes in parts after reconnecting. Evidence remains unverified until reviewed.')}</p>
+  <label>{t('Choose grievance')}<select value={caseId} onChange={e=>CaseId(e.target.value)}><option value="">{t('Select grievance')}</option>{props.cases.map(item=><option key={item.id} value={item.id}>{item.reference}</option>)}</select></label>
+  <label>{t('Evidence image')}<input type="file" accept="image/jpeg,image/png" onChange={e=>FileState(e.target.files?.[0]||null)}/></label>
+  <label>{t('Device passphrase (12+ characters)')}<input type="password" autoComplete="new-password" value={passphrase} onChange={e=>Passphrase(e.target.value)}/></label>
+  <div className="civic-access-row"><button type="button" disabled={busy||!file||!caseId||passphrase.length<12||!binding} onClick={()=>void stage()}>{t('Encrypt and save offline')}</button>
+  <button type="button" disabled={busy||!props.online||!rows.some(row=>row.state!=='uploaded')||passphrase.length<12} onClick={()=>void sync()}>{t('Resume evidence uploads')}</button></div>
+  {rows.map(row=><p key={row.attachmentId}>{row.fileName} · {row.state} · {row.uploadedBytes}/{row.size} bytes</p>)}
+  <p role="status">{t(message)}</p>
+ </details>;
+}
+
 export function SiteEvidence(props:CaseProps&{owner?:boolean}){
  const a=useActions(props),t=a.t;const [id,I]=useState(''),[site,S]=useState<Site|null>(null),[lat,Lat]=useState(''),[lon,Lon]=useState(''),[landmark,L]=useState(''),[photo,P]=useState(''),[loaded,Loaded]=useState<Record<string,string>>({}),[agreed,A]=useState(false),[photoBusy,PB]=useState(false),[fileError,FE]=useState('');
  const selection=useRef(0);
@@ -65,7 +113,7 @@ export function SiteEvidence(props:CaseProps&{owner?:boolean}){
  async function load(){const n=selection.current;const value=await a.api<Site>(base(id));if(n===selection.current){S(value);Lat(value.location?.latitude?.toString()||'');Lon(value.location?.longitude?.toString()||'');L(value.location?.landmark||'');Loaded({})}}
  async function pick(file?:File){if(!file||photoBusy)return;const n=selection.current;PB(true);FE('');P('');try{const value=await compress(file);if(n===selection.current)P(value)}catch{if(n===selection.current)FE('Choose a smaller JPEG or PNG image.')}finally{if(n===selection.current)PB(false)}}
  function save(e:FormEvent){e.preventDefault();if(!id||!agreed||!site?.can_edit||photoBusy||a.busy)return;FE('');const paired=Boolean(lat.trim())===Boolean(lon.trim());if(!paired||(!lat.trim()&&!landmark.trim()&&!photo)){FE('Provide paired coordinates, a landmark or a photo.');return}void a.run(async()=>{await a.api('/citizen/grievances/'+encodeURIComponent(id)+'/site-evidence','POST',{latitude:lat.trim()?Number(lat):null,longitude:lon.trim()?Number(lon):null,landmark:landmark.trim(),photo:photo||null,consent:true});P('');A(false);await load()},'Action completed successfully.')}
- return <section className="civic-access-panel"><h3>{t('Site evidence')}</h3><p>{t('Public infrastructure evidence is optional and unverified. Never include faces, home locations or personal information.')}</p><CasePicker {...props} id={id} onChange={choose} disabled={a.busy||photoBusy}/><button disabled={!id||a.busy||photoBusy} onClick={()=>void a.run(load)}>{t('Load site evidence')}</button>{a.notice}
+ return <section className="civic-access-panel"><h3>{t('Site evidence')}</h3><p>{t('Public infrastructure evidence is optional and unverified. Never include faces, home locations or personal information.')}</p><CasePicker {...props} id={id} onChange={choose} disabled={a.busy||photoBusy}/><button disabled={!id||a.busy||photoBusy} onClick={()=>void a.run(load)}>{t('Load site evidence')}</button>{a.notice}<OfflineAttachmentPanel {...props}/>
  {site&&<><article><strong>{t('Evidence checklist')}</strong><p>{t('Landmark')}: {t(site.checklist.landmark?'Yes':'No')} · {t('Approximate location')}: {t(site.checklist.approximate_location?'Yes':'No')} · {t('Photo')}: {t(site.checklist.photo?'Yes':'No')}</p>{site.location&&<p>{site.location.landmark||'—'}{site.location.latitude!=null&&site.location.longitude!=null?' · '+site.location.latitude+', '+site.location.longitude:''}</p>}</article>{site.photos.map(p=><article key={p.id}><span>{t('Citizen-reported photo — unverified')}</span><button type="button" disabled={a.busy} onClick={()=>void a.run(async()=>{const result=await a.api<{image_base64:string}>(base(id)+'/'+encodeURIComponent(p.id));Loaded(old=>({...old,[p.id]:result.image_base64}))})}>{t('Load photo')}</button>{loaded[p.id]&&<img alt={t('Citizen-reported photo — unverified')} src={'data:image/jpeg;base64,'+loaded[p.id]}/>}</article>)}
  {props.owner&&site.can_edit&&<form onSubmit={save}><fieldset disabled={a.busy||photoBusy}><SiteLocation key={id} lang={props.lang} value={{lat,lon,landmark}} onChange={v=>{Lat(v.lat);Lon(v.lon);L(v.landmark);A(false)}}/><label>{t('Photo')}<input type="file" accept="image/jpeg,image/png" onChange={e=>{const file=e.target.files?.[0];e.target.value='';void pick(file)}}/></label>{photo&&<><img alt={t('Photo')} src={'data:image/jpeg;base64,'+photo}/><button type="button" onClick={()=>P('')}>{t('Remove evidence')}</button></>}{fileError&&<p role="alert">{t(fileError)}</p>}<label className="civic-access-check"><input type="checkbox" checked={agreed} required onChange={e=>A(e.target.checked)}/>{t('I consent to authorized officers viewing this evidence.')}</label><button disabled={!agreed||photoBusy}>{t('Save site evidence')}</button></fieldset></form>}</>}
  </section>;
