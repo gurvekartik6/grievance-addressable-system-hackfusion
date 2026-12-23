@@ -24,6 +24,15 @@ export async function synchronizeOfflineOperations(input: {
   batchSize?: number;
 }): Promise<SyncSummary> {
   const batchSize = Math.max(1, Math.min(input.batchSize ?? 10, 25));
+  // A tab may close after the server commits but before the acknowledgement is
+  // stored locally. Requeue interrupted uploads; stable operation IDs make the
+  // server replay safe and return the original result.
+  const interrupted = await listOfflineOperations(input.accountBinding, ['uploading']);
+  for (const operation of interrupted) {
+    await updateOfflineOperation(operation.operationId, input.accountBinding, current => ({
+      ...current, syncState: 'queued', lastErrorCode: 'RECOVERED_INTERRUPTED_SYNC',
+    }));
+  }
   const ready = (await getReadyOfflineOperations(input.accountBinding)).slice(0, batchSize);
   const summary: SyncSummary = { acknowledged: 0, conflicts: 0, rejected: 0, deferred: 0 };
   if (!ready.length) return summary;
