@@ -94,3 +94,8 @@ def read_object(key: str) -> bytes:
         return response["Body"].read(15 * 1024 * 1024 + 1)
     finally:
         response["Body"].close()
+
+
+def replace_with_sanitized_image(key: str, body: bytes) -> None:
+    client().put_object(Bucket=bucket(), Key=key, Body=body,
+                        ContentType="image/jpeg", ServerSideEncryption="AES256")
