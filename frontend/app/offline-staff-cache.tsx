@@ -7,14 +7,16 @@ import { synchronizeOfflineOperations } from '../lib/offline-sync';
 import { hasOfflineDeviceEncryption, initializeOfflineDevice, unlockOfflineDevice } from '../lib/offline-crypto';
 import { createJanSahayakSyncTransport } from '../lib/offline-api-transport';
 import { tr } from '../lib/i18n';
+import { saveOfflineSnapshot } from '../lib/offline-snapshots';
 
 export default function OfflineStaffCache<T>({
-  token, lang, role, value, restore, onUnlock, onSynced,
+  token, lang, role, value, restore, onUnlock, onSynced, onServerSnapshot,
 }: {
   token: string; lang: string; role: 'department' | 'officer';
   value: T; restore: (value: T) => void;
   onUnlock?: (context: { accountBinding: string; passphrase: string }) => void;
   onSynced?: () => void;
+  onServerSnapshot?: (rows: T) => void;
 }) {
   const t = (key: string) => tr(lang, key);
   const [secret, Secret] = useState('');
@@ -50,21 +52,32 @@ export default function OfflineStaffCache<T>({
     try {
       if (await hasOfflineDeviceEncryption()) await unlockOfflineDevice(secret);
       else await initializeOfflineDevice(secret);
-      const snapshot = await readOfflineSnapshot<T>({
-        accountBinding, role, resource: 'staff-queue-v1', passphrase: secret,
-      });
-      if (!snapshot) {
-        setUnlocked(true);
-        onUnlock?.({ accountBinding, passphrase: secret });
-        Message('Offline workspace encryption enabled. The current authorized worklist will be saved.');
+      if (navigator.onLine) {
+        const response = await fetch((process.env.NEXT_PUBLIC_API_BASE || 'http://localhost:8000/api/v1') + '/offline/snapshot?limit=100', {
+          headers: { Authorization: 'Bearer ' + token, Accept: 'application/json' },
+          credentials: 'omit', cache: 'no-store', redirect: 'error',
+        });
+        if (!response.ok) throw new Error('Could not refresh the authorized staff snapshot.');
+        const server = await response.json() as { role: 'department' | 'officer'; server_time: string; grievances: T };
+        if (server.role !== role || !Array.isArray(server.grievances)) throw new Error('Unexpected staff snapshot role.');
+        await saveOfflineSnapshot({ accountBinding, role, resource: 'staff-queue-v1',
+          value: server.grievances, passphrase: secret, serverVersion: server.server_time,
+          ttlMs: 48 * 60 * 60 * 1000 });
+        restore(server.grievances);
+        onServerSnapshot?.(server.grievances);
+        Message('Authorized server worklist refreshed and encrypted on this device.');
       } else {
+        const snapshot = await readOfflineSnapshot<T>({
+          accountBinding, role, resource: 'staff-queue-v1', passphrase: secret,
+        });
+        if (!snapshot) throw new Error('No offline worklist is available on this device yet.');
         restore(snapshot.value);
-        setUnlocked(true);
-        onUnlock?.({ accountBinding, passphrase: secret });
         Message(snapshot.expired
-          ? 'Restored an expired snapshot. Refresh authorization when online before acting.'
-          : 'Encrypted offline worklist restored. Verify every action online before it is applied.');
+          ? 'Restored an expired snapshot. Reconnect to refresh authorization before acting.'
+          : 'Encrypted offline worklist restored. Offline actions remain proposals.');
       }
+      setUnlocked(true);
+      onUnlock?.({ accountBinding, passphrase: secret });
     } catch {
       Message('Could not unlock this offline worklist. Check the passphrase.');
     } finally { Busy(false); }
@@ -80,7 +93,7 @@ export default function OfflineStaffCache<T>({
         transport: createJanSahayakSyncTransport(token), batchSize: 20,
       });
       Message('Sync finished: ' + summary.acknowledged + ' acknowledged, ' + summary.conflicts + ' conflicts, ' + summary.rejected + ' rejected, ' + summary.deferred + ' deferred.');
-      if (summary.acknowledged) onSynced?.();
+      if (summary.acknowledged) { onSynced?.(); if (navigator.onLine) { const response = await fetch((process.env.NEXT_PUBLIC_API_BASE || 'http://localhost:8000/api/v1') + '/offline/snapshot?limit=100', { headers: { Authorization: 'Bearer ' + token, Accept: 'application/json' }, credentials: 'omit', cache: 'no-store', redirect: 'error' }); if (response.ok) { const server = await response.json() as { grievances: T; server_time: string; role: string }; if (server.role === role && Array.isArray(server.grievances)) { await saveOfflineSnapshot({ accountBinding, role, resource: 'staff-queue-v1', value: server.grievances, passphrase: secret, serverVersion: server.server_time, ttlMs: 48 * 60 * 60 * 1000 }); restore(server.grievances); onServerSnapshot?.(server.grievances); } } } }
     } catch {
       Message('Sync outcome is unknown. The same operation IDs will be retried safely.');
     } finally { Busy(false); }
