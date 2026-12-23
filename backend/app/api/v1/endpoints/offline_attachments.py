@@ -4,7 +4,6 @@ import base64
 import re
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
-from hashlib import sha256
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Response
@@ -16,8 +15,7 @@ from backend.app.infrastructure.database.session import get_db_session
 from backend.app.models.registry import (
     EvidenceRecord, GrievanceAttachment, OfflineAttachmentUpload,
 )
-from backend.app.services.civic_access import evidence_case
-from backend.app.services.civic_access import audit
+from backend.app.services.civic_access import audit, evidence_case
 from backend.app.core.rate_limits import take_quota
 from backend.app.infrastructure import object_storage
 
