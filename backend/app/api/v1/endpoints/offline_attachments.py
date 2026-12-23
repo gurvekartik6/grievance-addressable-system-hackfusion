@@ -11,12 +11,12 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 
 from backend.app.core.auth import principal
+from backend.app.core.rate_limits import take_quota
 from backend.app.infrastructure.database.session import get_db_session
 from backend.app.models.registry import (
     EvidenceRecord, GrievanceAttachment, OfflineAttachmentUpload,
 )
 from backend.app.services.civic_access import audit, evidence_case
-from backend.app.core.rate_limits import take_quota
 from backend.app.infrastructure import object_storage
 
 router = APIRouter()
