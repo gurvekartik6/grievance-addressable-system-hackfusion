@@ -24,7 +24,7 @@ export default function OfflineCitizenCache<T>({
  const [busy,Busy]=useState(false);
  useEffect(()=>{let active=true;draftSlot(token).then(value=>{if(active)Binding(value)}).catch(()=>{if(active)Message('Offline account binding unavailable.')});return()=>{active=false}},[token]);
  useEffect(()=>{
-  if(!unlocked||!online||!binding||!secret)return;
+  if(!unlocked||!binding||!secret)return;
   void saveOfflineSnapshot({accountBinding:binding,role:'citizen',resource:'citizen-tracking-v1',value,passphrase:secret,ttlMs:48*60*60*1000})
    .then(()=>Message('Encrypted citizen tracking snapshot refreshed.'))
    .catch(()=>Message('Could not refresh the encrypted tracking snapshot.'));
