@@ -244,7 +244,7 @@ export default function Home({ route }: { route?: number }) {
       </header>
       <PwaNotice lang={lang} />
       <main id="workspace-content" tabIndex={-1}>
-        <div className="civic-pagebar">
+        <div className={session ? "civic-pagebar civic-pagebar--sticky" : "civic-pagebar"}>
           <div>
             <div className="civic-breadcrumb">
               <Link prefetch={false} href="/">
