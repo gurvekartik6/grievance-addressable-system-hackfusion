@@ -6,10 +6,14 @@ operation; clients retry unknown outcomes with the same operation_id.
 import json
 from typing import Any
 from uuid import UUID
+from datetime import datetime, timezone
+from sqlalchemy import select
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from backend.app.core.auth import principal
 from backend.app.infrastructure.database.session import get_db_session
+from backend.app.models.registry import Citizen, Grievance, GrievanceCategory, GrievanceStatusHistory, GrievanceAttachment
+from backend.app.services.worker_isolation import case_filter
 
 router = APIRouter()
 
@@ -117,3 +121,75 @@ async def synchronize(data: OfflineBatch, response: Response,
             results.append({"operation_id": str(item.operation_id), "outcome": "rejected",
                             "error_code": "INVALID_COMMAND_PAYLOAD"})
     return {"protocol_version": 1, "results": results}
+
+
+@router.get("/offline/snapshot")
+async def offline_snapshot(response: Response, offset: int = 0, limit: int = 100,
+                           actor=Depends(principal), db=Depends(get_db_session)):
+    """Return a bounded, freshly authorized server snapshot for the current device."""
+    response.headers["Cache-Control"] = "no-store"
+    if not actor.user_id:
+        raise HTTPException(403, "Authenticated user required")
+    if offset < 0 or offset > 10000 or limit < 1 or limit > 100:
+        raise HTTPException(422, "Invalid snapshot page")
+    server_time = datetime.now(timezone.utc)
+    if actor.allows("citizen:self"):
+        rows = (await db.execute(
+            select(Grievance, GrievanceCategory.name)
+            .join(Citizen, Citizen.id == Grievance.citizen_id)
+            .join(GrievanceCategory, GrievanceCategory.id == Grievance.category_id)
+            .where(Citizen.user_id == actor.user_id, case_filter())
+            .order_by(Grievance.updated_at.desc(), Grievance.id)
+            .offset(offset).limit(limit + 1)
+        )).all()
+        page = rows[:limit]
+        ids = [row[0].id for row in page]
+        events = (await db.execute(
+            select(GrievanceStatusHistory)
+            .where(GrievanceStatusHistory.grievance_id.in_(ids))
+            .order_by(GrievanceStatusHistory.created_at, GrievanceStatusHistory.id)
+        )).scalars().all() if ids else []
+        event_map = {}
+        for event in events:
+            event_map.setdefault(str(event.grievance_id), []).append({
+                "status": event.new_status, "at": event.created_at,
+            })
+        attachments = (await db.execute(
+            select(GrievanceAttachment.id, GrievanceAttachment.grievance_id,
+                   GrievanceAttachment.original_filename, GrievanceAttachment.content_type,
+                   GrievanceAttachment.size_bytes, GrievanceAttachment.processing_status)
+            .where(GrievanceAttachment.grievance_id.in_(ids))
+        )).all() if ids else []
+        attachment_map = {}
+        for item in attachments:
+            attachment_map.setdefault(str(item.grievance_id), []).append({
+                "id": str(item.id), "file_name": item.original_filename,
+                "content_type": item.content_type, "size_bytes": item.size_bytes,
+                "status": item.processing_status,
+            })
+        grievances = [{
+            "id": str(g.id), "reference": g.public_reference, "status": g.status,
+            "version": g.version, "title": g.title, "description": g.description,
+            "category": category, "locality": g.locality_code, "priority": g.priority,
+            "submitted_at": g.submitted_at, "due_at": g.due_at,
+            "timeline": event_map.get(str(g.id), []),
+            "attachments": attachment_map.get(str(g.id), []),
+        } for g, category in page]
+        return {"protocol_version": 1, "role": "citizen", "server_time": server_time,
+                "grievances": grievances, "work_orders": [],
+                "has_more": len(rows) > limit, "next_offset": offset + len(page)}
+
+    from backend.app.api.v1.endpoints.workspaces.common import capabilities
+    caps = capabilities(actor)
+    if not (caps.get("department") or caps.get("officer")):
+        raise HTTPException(403, "Offline snapshots are not enabled for this role")
+    mode = "department" if caps.get("department") else "officer"
+    from backend.app.api.v1.endpoints.workspaces.staff import staff_grievances, queue
+    grievances = await staff_grievances(
+        mode=mode, offset=offset, limit=limit, search=None, state=None, actor=actor, db=db,
+    )
+    work_orders = await queue(offset=offset, limit=limit, actor=actor, db=db, case_id=None)
+    return {"protocol_version": 1, "role": mode, "server_time": server_time,
+            "grievances": grievances, "work_orders": work_orders,
+            "has_more": len(grievances) == limit or len(work_orders) == limit,
+            "next_offset": offset + limit}
