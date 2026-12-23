@@ -54,6 +54,7 @@ export default function CitizenWorkspace(props:WorkspaceProps){
  const [trackingError,TrackingError]=useState(false);
  const [offlineSession,OfflineSession]=useState<{accountBinding:string;passphrase:string}|null>(null);
  const [draftOperationId,DraftOperationId]=useState('');
+ const [confirmationOperationId,ConfirmationOperationId]=useState('');
  const [trackingLoading,TrackingLoading]=useState(false);
  const refreshLock=useRef(false);
  const selected=cases.find(c=>c.grievance_id===lifeId);
@@ -136,6 +137,13 @@ if(!name.trim())throw new ClientInputError('Enter your name before saving the co
 if(!online){
  if(!offlineSession)throw new ClientInputError('Unlock encrypted offline tracking before saving a grievance.');
  const localId=crypto.randomUUID(),operationId=crypto.randomUUID();
+ const profileOperationId=crypto.randomUUID();
+ const encryptedProfile=await encryptOfflineValue({full_name:name.trim(),preferred_language:lang},offlineSession.passphrase);
+ await enqueueOfflineOperation({operationId:profileOperationId,accountBinding:offlineSession.accountBinding,actorRole:'citizen',
+  entityType:'citizen_profile',entityId:offlineSession.accountBinding,commandType:'CITIZEN_SAVE_PROFILE',payloadVersion:1,
+  encryptedPayload:encryptedProfile,encryptionKeyId:'pbkdf2-aes-gcm-v1',baseVersion:null,dependsOn:[],
+  createdAtClient:new Date().toISOString(),attemptCount:0,nextAttemptAt:Date.now(),
+  syncState:'queued',lastErrorCode:null,serverReceipt:null});
  const payload={language:lang,input_mode:voiceTranscript?'voice':'text',transcript:voiceTranscript||null,draft_fields:fields};
  const encryptedPayload=await encryptOfflineValue(payload,offlineSession.passphrase);
  await enqueueOfflineOperation({operationId,accountBinding:offlineSession.accountBinding,actorRole:'citizen',
