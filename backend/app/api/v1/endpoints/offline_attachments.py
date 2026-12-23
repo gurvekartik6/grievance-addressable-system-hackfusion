@@ -101,7 +101,9 @@ async def initiate(data: Initiate, response: Response,
         if (photo_count or 0) + (attachment_count or 0) >= 3:
             _fail(409, "Citizen evidence limit reached")
     async with db.begin():
-        await evidence_case(db, data.grievance_id, actor, True)
+        grievance, _, _ = await evidence_case(db, data.grievance_id, actor, True)
+        if grievance.status in ('closed', 'resolved', 'disputed', 'resolution_proposed'):
+            _fail(409, 'Evidence upload is unavailable in the current grievance state')
     key = f"grievances/{data.grievance_id}/evidence/{uuid4().hex}"
     upload_id = await asyncio.to_thread(
         object_storage.create_multipart, key, data.content_type.lower(),
@@ -112,7 +114,9 @@ async def initiate(data: Initiate, response: Response,
         async with db.begin():
             await db.execute(text("SELECT pg_advisory_xact_lock(hashtext(:key))"),
                              {"key": "offline-evidence:" + str(data.grievance_id)})
-            await evidence_case(db, data.grievance_id, actor, True)
+            grievance, _, _ = await evidence_case(db, data.grievance_id, actor, True)
+            if grievance.status in ('closed', 'resolved', 'disputed', 'resolution_proposed'):
+                _fail(409, 'Evidence upload is unavailable in the current grievance state')
             existing = await db.scalar(select(OfflineAttachmentUpload).where(
                 OfflineAttachmentUpload.attachment_id == attachment_id))
             if existing:
@@ -216,7 +220,9 @@ async def complete(attachment_id: UUID, data: Complete, response: Response,
             return {"status": "uploaded", "attachment_id": str(attachment_id)}
         if session.status not in ("initiated", "uploading") or session.expires_at <= datetime.now(timezone.utc):
             _fail(410, "Upload session expired or unavailable")
-        await evidence_case(db, session.grievance_id, actor, True)
+        grievance, _, _ = await evidence_case(db, session.grievance_id, actor, True)
+        if grievance.status in ('closed', 'resolved', 'disputed', 'resolution_proposed'):
+            _fail(409, 'Evidence upload is unavailable in the current grievance state')
         expected_size = session.size_bytes
         expected_hash = session.sha256_hash
         key, upload_id = session.object_key, session.multipart_upload_id
