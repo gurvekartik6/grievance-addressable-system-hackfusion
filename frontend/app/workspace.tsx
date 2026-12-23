@@ -244,32 +244,20 @@ export default function Home({ route }: { route?: number }) {
       </header>
       <PwaNotice lang={lang} />
       <main id="workspace-content" tabIndex={-1}>
-        <div className="civic-pagebar">
-          <div>
-            <div className="civic-breadcrumb">
-              <Link prefetch={false} href="/">
-                {tr(lang, 'Home')}
-              </Link>
-              <span aria-hidden="true"> / </span>
-              <span>{route === undefined ? tr(lang, 'My workspace') : w[route]}</span>
+        {session && route === 0 && (
+          <div className="civic-pagebar">
+            <div>
+              <div className="civic-breadcrumb">
+                <Link prefetch={false} href="/">
+                  {tr(lang, 'Home')}
+                </Link>
+                <span aria-hidden="true"> / </span>
+                <span>{w[0]}</span>
+              </div>
+              <h1>{w[0]}</h1>
             </div>
-            <h1>{specialView ? specialistTitle : route === undefined ? tr(lang, 'Public grievance services') : w[route]}</h1>
           </div>
-          {session && (specialist || paths.filter((p) => access[p]).length > 1) && (
-            <nav aria-label={tr(lang, 'Choose your portal')}>
-              {specialist&&!specialView&&<Link href="/workspaces">{specialistTitle}</Link>}
-              {paths.map(
-                (p, i) =>
-                  access[p] &&
-                  i !== route && (
-                    <Link prefetch={false} key={p} href={'/' + p}>
-                      {w[i]}
-                    </Link>
-                  ),
-              )}
-            </nav>
-          )}
-        </div>
+        )}
         {!session ? (
           <AuthShell lang={lang} role={route === undefined ? tr(lang, 'My workspace') : w[route]}>
             <p>{tr(lang, 'Sign in to access your authorized services.')}</p>
