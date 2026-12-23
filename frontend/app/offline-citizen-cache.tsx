@@ -14,7 +14,7 @@ export default function OfflineCitizenCache<T>({
  token:string;lang:string;online:boolean;value:T;
  restore:(value:T)=>void;
  onUnlock?:(context:{accountBinding:string;passphrase:string})=>void;
- onSynced?:()=>void;
+ onSynced?:(context:{accountBinding:string;passphrase:string})=>void;
 }){
  const t=(key:string)=>tr(lang,key);
  const [binding,Binding]=useState('');
@@ -33,7 +33,7 @@ export default function OfflineCitizenCache<T>({
   if(!online||!binding||!secret)return;Busy(true);Message('');
   try{const summary=await synchronizeOfflineOperations({accountBinding:binding,passphrase:secret,transport:createJanSahayakSyncTransport(token),batchSize:20});
    Message(summary.acknowledged+' actions synchronized; '+summary.conflicts+' conflicts; '+summary.rejected+' rejected; '+summary.deferred+' waiting.');
-   if(summary.acknowledged)onSynced?.();
+   if(summary.acknowledged)onSynced?.({accountBinding:binding,passphrase:secret});
   }catch{Message('Sync outcome is unknown. Reconnect and retry safely.');}finally{Busy(false)}
  }
  async function unlock(){
