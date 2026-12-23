@@ -5,7 +5,7 @@ import { getReadyOfflineOperations, listOfflineOperations, updateOfflineOperatio
 
 export type SyncReply = {
   operationId: string;
-  outcome: 'acknowledged' | 'conflict' | 'rejected';
+  outcome: 'acknowledged' | 'conflict' | 'rejected' | 'deferred';
   receipt?: string;
   errorCode?: string;
 };
@@ -90,6 +90,12 @@ export async function synchronizeOfflineOperations(input: {
       summary.acknowledged++;
       await updateOfflineOperation(operation.operationId, input.accountBinding, current => ({
         ...current, syncState: 'acknowledged', serverReceipt: reply.receipt ?? null, lastErrorCode: null,
+      }));
+    } else if (reply.outcome === 'deferred') {
+      summary.deferred++;
+      await updateOfflineOperation(operation.operationId, input.accountBinding, current => ({
+        ...current, syncState: 'queued', lastErrorCode: reply.errorCode ?? 'DEPENDENCY_NOT_ACKNOWLEDGED',
+        nextAttemptAt: Date.now() + 5000,
       }));
     } else if (reply.outcome === 'conflict') {
       summary.conflicts++;
