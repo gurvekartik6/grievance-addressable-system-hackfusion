@@ -38,3 +38,41 @@
 @media(max-width:720px){.civic-workspace .workspace-layout{display:block;margin:14px 0 28px}.civic-workspace .workspace-sidebar{position:static;max-height:none;margin-bottom:14px;padding:10px}.civic-workspace .workspace-sidebar-heading{display:none}.civic-workspace .workspace-nav{display:flex;gap:8px;overflow-x:auto;padding:1px 1px 5px;margin:0;scrollbar-width:thin}.civic-workspace .workspace-nav-group{display:contents}.civic-workspace .workspace-nav-group h2{display:none}.civic-workspace .workspace-nav-item{flex:0 0 auto;width:auto;min-height:42px;padding:6px 10px;gap:7px;border-color:var(--premium-line,#e5e9ee)}.civic-workspace .workspace-nav-copy small,.civic-workspace .workspace-nav-active,.civic-workspace .workspace-sidebar-foot{display:none}.civic-workspace .workspace-nav-icon{width:27px;height:27px;flex-basis:27px}.civic-workspace .workspace-nav-copy strong{white-space:nowrap;font-size:.75rem}.civic-workspace .workspace-shortcut-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:420px){.civic-workspace .workspace-shortcut-grid{grid-template-columns:minmax(0,1fr)}.civic-workspace .workspace-shortcut-grid button{min-height:98px}}
 @media(prefers-reduced-motion:reduce){.civic-workspace .workspace-nav-item,.civic-workspace .workspace-shortcut-grid button{scroll-behavior:auto;transition:none}}
+
+
+/* Layout corrections: prevent compressed navigation and clipped portal content. */
+.civic-workspace #workspace-content{width:min(94%,1500px);max-width:1500px;min-width:0}
+.civic-workspace .workspace-layout{width:100%;min-width:0;grid-template-columns:minmax(252px,280px) minmax(0,1fr);gap:22px;align-items:start}
+.civic-workspace .workspace-sidebar{width:100%;min-width:0;box-sizing:border-box}
+.civic-workspace .workspace-main,.civic-workspace .workspace-main>fieldset{width:100%;min-width:0;max-width:100%;box-sizing:border-box}
+.civic-workspace .workspace-nav-item{min-width:0}
+.civic-workspace .workspace-nav-copy{flex:1 1 auto;min-width:0}
+.civic-workspace .workspace-nav-copy strong{white-space:normal;overflow-wrap:normal;word-break:normal;hyphens:none}
+.civic-workspace .workspace-nav-copy small{overflow-wrap:break-word;word-break:normal}
+.civic-workspace .workspace-sidebar-heading>div{min-width:0}
+.civic-workspace .workspace-sidebar-heading strong{white-space:nowrap}
+.civic-workspace .workspace-main :is(section,article,form,table,.table-scroll){min-width:0;max-width:100%}
+.civic-workspace .workspace-main :is(img,svg,video,canvas){max-width:100%}
+.civic-workspace .workspace-main :is(h1,h2,h3,p,li,dd,dt){overflow-wrap:break-word;word-break:normal}
+@media(max-width:900px){
+ .civic-workspace .workspace-layout{display:block;margin:14px 0 28px}
+ .civic-workspace .workspace-sidebar{position:static;max-height:none;overflow:visible;margin:0 0 16px;padding:12px}
+ .civic-workspace .workspace-sidebar-heading{display:flex;padding:2px 3px 12px}
+ .civic-workspace .workspace-sidebar-foot{display:none}
+ .civic-workspace .workspace-nav{display:flex;gap:8px;overflow-x:auto;overflow-y:hidden;padding:10px 1px 4px;margin:0;scrollbar-width:thin}
+ .civic-workspace .workspace-nav-group{display:contents}
+ .civic-workspace .workspace-nav-group h2{display:none}
+ .civic-workspace .workspace-nav-item{flex:0 0 auto;width:auto;min-height:44px;padding:6px 10px;gap:7px;border-color:var(--premium-line,#e5e9ee)}
+ .civic-workspace .workspace-nav-copy small,.civic-workspace .workspace-nav-active{display:none}
+ .civic-workspace .workspace-nav-icon{width:29px;height:29px;flex-basis:29px}
+ .civic-workspace .workspace-nav-copy strong{white-space:nowrap;font-size:.78rem}
+ .civic-workspace .workspace-main{gap:13px}
+}
+@media(max-width:520px){
+ .civic-workspace #workspace-content{width:calc(100% - 28px)}
+ .civic-workspace .workspace-sidebar{padding:10px;border-radius:12px}
+ .civic-workspace .workspace-sidebar-heading strong{font-size:.86rem}
+ .civic-workspace .workspace-main .service-task-heading{gap:9px}
+ .civic-workspace .workspace-quickstart{padding:16px}
+ .civic-workspace .workspace-shortcut-grid{grid-template-columns:minmax(0,1fr)}
+}
