@@ -1,5 +1,5 @@
 from uuid import UUID
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends, Response, Header
 from pydantic import BaseModel, ConfigDict, Field
 from backend.app.core.auth import principal
 from backend.app.infrastructure.database.session import get_db_session
@@ -43,12 +43,20 @@ async def approve_resolution(gid:UUID,data:ResolutionAction,actor=Depends(princi
     return await operate(db,gid,data,actor,'approve')
 
 @router.post('/citizen/grievances/{gid}/resolution/accept')
-async def accept_resolution(gid:UUID,data:ResolutionAction,actor=Depends(principal),db=Depends(get_db_session)):
-    return await operate(db,gid,data,actor,'accept')
+async def accept_resolution(gid:UUID,data:ResolutionAction,key:str|None=Header(default=None,alias='Idempotency-Key',min_length=1,max_length=200),actor=Depends(principal),db=Depends(get_db_session)):
+    if not key: return await operate(db,gid,data,actor,'accept')
+    from backend.app.services.idempotency import execute_idempotent
+    return await execute_idempotent(db,actor_id=actor.user_id,scope='citizen.resolution.accept',key=key,
+        request_value={'grievance_id':str(gid),'body':data.model_dump(mode='json')},
+        operation=lambda:operate(db,gid,data,actor,'accept',transaction=False))
 
 @router.post('/citizen/grievances/{gid}/resolution/dispute')
-async def dispute_resolution(gid:UUID,data:ResolutionAction,actor=Depends(principal),db=Depends(get_db_session)):
-    return await operate(db,gid,data,actor,'dispute')
+async def dispute_resolution(gid:UUID,data:ResolutionAction,key:str|None=Header(default=None,alias='Idempotency-Key',min_length=1,max_length=200),actor=Depends(principal),db=Depends(get_db_session)):
+    if not key: return await operate(db,gid,data,actor,'dispute')
+    from backend.app.services.idempotency import execute_idempotent
+    return await execute_idempotent(db,actor_id=actor.user_id,scope='citizen.resolution.dispute',key=key,
+        request_value={'grievance_id':str(gid),'body':data.model_dump(mode='json')},
+        operation=lambda:operate(db,gid,data,actor,'dispute',transaction=False))
 
 from typing import Literal
 from backend.app.services.resolution import review_dispute
