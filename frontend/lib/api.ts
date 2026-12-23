@@ -39,7 +39,11 @@ export async function request<T>(token:string,path:string,method='GET',body?:unk
  const start=performance.now();
  const flight=send<T>(token,path,method,body,key,timeoutMs,signal);
  if(read)reads.set(id,flight);
- try{return await flight}
+ try{
+  const result=await flight;
+  // Keep the shared response isolated from every caller, including the first.
+  return read?structuredClone(result):result;
+ }
  finally{
   if(mutation||reads.get(id)===flight) {
    if(mutation)reads.clear();else reads.delete(id);
