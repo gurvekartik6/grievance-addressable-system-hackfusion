@@ -1,0 +1,76 @@
+'use client';
+
+import { useEffect, useRef, useState } from 'react';
+import { draftSlot } from '../lib/private-draft';
+import { readOfflineSnapshot, saveOfflineSnapshot } from '../lib/offline-snapshots';
+import { tr } from '../lib/i18n';
+
+export default function OfflineStaffCache<T>({
+  token, lang, role, value, restore,
+}: {
+  token: string; lang: string; role: 'department' | 'officer';
+  value: T; restore: (value: T) => void;
+}) {
+  const t = (key: string) => tr(lang, key);
+  const [secret, Secret] = useState('');
+  const [unlocked, Unlocked] = useState(false);
+  const [message, Message] = useState('');
+  const [busy, Busy] = useState(false);
+  const account = useRef('');
+  const latest = useRef(value);
+  latest.current = value;
+
+  useEffect(() => {
+    let active = true;
+    draftSlot(token).then(binding => { if (active) account.current = binding; })
+      .catch(() => { if (active) Message('Offline identity binding unavailable.'); });
+    return () => { active = false; };
+  }, [token]);
+
+  useEffect(() => {
+    if (!unlocked || !secret || !account.current) return;
+    const timer = window.setTimeout(() => {
+      void saveOfflineSnapshot({
+        accountBinding: account.current, role, resource: 'staff-queue-v1',
+        value: latest.current, passphrase: secret, ttlMs: 48 * 60 * 60 * 1000,
+      }).then(() => Message('Encrypted staff worklist updated on this device.'))
+        .catch(() => Message('Could not update the encrypted offline worklist.'));
+    }, 500);
+    return () => window.clearTimeout(timer);
+  }, [value, unlocked, secret, role]);
+
+  async function unlockAndRestore() {
+    if (secret.length < 12 || !account.current) return;
+    Busy(true); Message('');
+    try {
+      const snapshot = await readOfflineSnapshot<T>({
+        accountBinding: account.current, role, resource: 'staff-queue-v1', passphrase: secret,
+      });
+      if (!snapshot) {
+        setUnlocked(true);
+        Message('Offline workspace encryption enabled. The current authorized worklist will be saved.');
+      } else {
+        restore(snapshot.value);
+        setUnlocked(true);
+        Message(snapshot.expired
+          ? 'Restored an expired snapshot. Refresh authorization when online before acting.'
+          : 'Encrypted offline worklist restored. Verify every action online before it is applied.');
+      }
+    } catch {
+      Message('Could not unlock this offline worklist. Check the passphrase.');
+    } finally { Busy(false); }
+  }
+
+  return <details className="private-copy offline-staff-cache">
+    <summary>{t('Encrypted offline staff worklist')}</summary>
+    <p>{t('Save only the currently authorized worklist on this device. Offline actions remain proposals until the server rechecks permissions and case versions.')}</p>
+    <label>{t('Device passphrase (12+ characters)')}
+      <input type="password" autoComplete="new-password" maxLength={160} value={secret}
+        onChange={event => Secret(event.target.value)} />
+    </label>
+    <button type="button" disabled={busy || secret.length < 12 || !account.current}
+      onClick={() => void unlockAndRestore()}>{t('Unlock or restore offline worklist')}</button>
+    {unlocked && <p>{t('Automatic encrypted snapshot updates are enabled for this session.')}</p>}
+    <p role="status">{t(message)}</p>
+  </details>;
+}
