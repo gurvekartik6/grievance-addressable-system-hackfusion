@@ -44,7 +44,7 @@ class PartRequest(BaseModel):
 
 class Complete(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    parts: list[dict] = Field(min_length=1, max_length=3)
+    parts: list[dict] = Field(default_factory=list, max_length=3)
 
 
 def _fail(status: int, message: str):
@@ -72,6 +72,7 @@ async def initiate(data: Initiate, response: Response,
             OfflineAttachmentUpload.uploaded_by_user_id == actor.user_id,
         ))
         if existing:
+            await evidence_case(db, existing.grievance_id, actor, True)
             if (existing.grievance_id != data.grievance_id or existing.size_bytes != data.size_bytes
                     or existing.sha256_hash != data.sha256_hash or existing.status == "aborted"):
                 _fail(409, "Attachment ID is already bound to another upload")
@@ -132,6 +133,7 @@ async def part_url(attachment_id: UUID, data: PartRequest, response: Response,
             _fail(404, "Upload session unavailable")
         if session.expires_at <= datetime.now(timezone.utc):
             _fail(410, "Upload session expired")
+        await evidence_case(db, session.grievance_id, actor, True)
         if data.part_number > _part_count(session.size_bytes):
             _fail(422, "Part number exceeds expected upload size")
         session.status = "uploading"
@@ -154,9 +156,13 @@ async def list_uploaded_parts(attachment_id: UUID, response: Response,
             _fail(404, "Upload session unavailable")
         if session.expires_at <= datetime.now(timezone.utc):
             _fail(410, "Upload session expired")
-        key, upload_id = session.object_key, session.multipart_upload_id
+        await evidence_case(db, session.grievance_id, actor, True)
+        key, upload_id, expected_hash = session.object_key, session.multipart_upload_id, session.sha256_hash
+    head = await asyncio.to_thread(object_storage.head_if_exists, key)
+    if head and head.get("Metadata", {}).get("original-sha256") == expected_hash:
+        return {"parts": session.completed_parts or [], "part_count": _part_count(session.size_bytes), "completed": True}
     parts = await asyncio.to_thread(object_storage.list_parts, key, upload_id)
-    return {"parts": parts, "part_count": _part_count(session.size_bytes)}
+    return {"parts": parts, "part_count": _part_count(session.size_bytes), "completed": False}
 
 
 @router.post("/offline/attachments/{attachment_id}/complete")
