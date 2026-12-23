@@ -83,6 +83,15 @@ function openDatabase(): Promise<IDBDatabase> {
         store.createIndex('by-account-created', ['accountBinding', 'createdAtClient'], { unique: false });
       }
       if (!db.objectStoreNames.contains(META)) db.createObjectStore(META);
+      if (!db.objectStoreNames.contains('attachments')) {
+        const store = db.createObjectStore('attachments', { keyPath: 'attachmentId' });
+        store.createIndex('by-account-state', ['accountBinding', 'state']);
+        store.createIndex('by-operation', ['operationId']);
+      }
+      if (!db.objectStoreNames.contains('snapshots')) {
+        const store = db.createObjectStore('snapshots', { keyPath: 'snapshotId' });
+        store.createIndex('by-account-resource', ['accountBinding', 'resource']);
+      }
     };
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error ?? new Error('Could not open offline storage.'));
