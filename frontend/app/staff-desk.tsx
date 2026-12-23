@@ -170,7 +170,7 @@ export default function StaffDesk({ department, ...props }: WorkspaceProps & { d
       route={department ? 2 : 1}
       menus={menus}
     >
-      {compatible && <OfflineStaffCache token={token} lang={lang} role={department ? 'department' : 'officer'} value={cases} restore={(rows) => { setCases(rows); InitialLoaded(true); select(null); }} onUnlock={setOfflineSession} />}
+      <OfflineStaffCache token={token} lang={lang} role={department ? 'department' : 'officer'} value={cases} restore={(rows) => { setCases(rows); InitialLoaded(true); setCompatible(true); select(null); }} onUnlock={setOfflineSession} />}
       {!compatible && !controller.busy && (
         <button onClick={() => window.location.reload()}>{t('Refresh')}</button>
       )}
