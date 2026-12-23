@@ -23,8 +23,13 @@ async def recommend(gid:UUID, actor=Depends(principal),db=Depends(get_db_session
 async def assign(gid:UUID,data:Version,actor=Depends(principal),db=Depends(get_db_session)):
     return await execution.assign(db,gid,data.version,actor)
 @router.post('/{gid}/work-orders')
-async def create(gid:UUID,data:Order,actor=Depends(principal),db=Depends(get_db_session)):
-    return await execution.create_order(db,gid,data,actor)
+async def create(gid:UUID,data:Order,key:str|None=Header(default=None,alias='Idempotency-Key',min_length=1,max_length=200),actor=Depends(principal),db=Depends(get_db_session)):
+    if not key:
+        return await execution.create_order(db,gid,data,actor)
+    from backend.app.services.idempotency import execute_idempotent
+    return await execute_idempotent(db,actor_id=actor.user_id,scope='officer.work_order.create',
+        key=key,request_value={'grievance_id':str(gid),'body':data.model_dump(mode='json')},
+        operation=lambda: execution.create_order(db,gid,data,actor,transaction=False))
 @router.patch('/{gid}/work-orders/{oid}')
 async def update(gid:UUID,oid:UUID,data:Update,key:str|None=Header(default=None,alias='Idempotency-Key',min_length=1,max_length=200),actor=Depends(principal),db=Depends(get_db_session)):
     if not key:
