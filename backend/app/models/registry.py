@@ -515,6 +515,24 @@ ALL_MODELS = [
     Notification, CitizenDispute,
 ]
 
+OfflineAttachmentUpload = _model("OfflineAttachmentUpload", "offline_attachment_uploads", [
+    _fk("grievance_id", "grievances.id", nullable=False, ondelete="CASCADE"),
+    _fk("uploaded_by_user_id", "users.id", nullable=False, ondelete="CASCADE"),
+    _fk("attachment_id", "grievance_attachments.id", unique=True, ondelete="CASCADE"),
+    S("object_key", 500, nullable=False, unique=True),
+    S("multipart_upload_id", 500, nullable=False, unique=True),
+    S("original_filename", 255, nullable=False),
+    S("content_type", 120, nullable=False),
+    I("size_bytes", nullable=False),
+    S("sha256_hash", 64, nullable=False),
+    S("status", 30, nullable=False, default="initiated"),
+    J("completed_parts"),
+    D("expires_at", nullable=False),
+], [
+    Index("ix_offline_upload_owner_status", "uploaded_by_user_id", "status"),
+    CheckConstraint("size_bytes > 0 AND size_bytes <= 15728640", name="ck_offline_upload_size"),
+])
+
 GrievanceDraft = _model("GrievanceDraft", "grievance_drafts", [
     _fk("citizen_user_id", "users.id", nullable=False, ondelete="CASCADE", index=True),
     S("language", 12, nullable=False), J("draft_payload", nullable=False),
@@ -523,3 +541,4 @@ GrievanceDraft = _model("GrievanceDraft", "grievance_drafts", [
     _fk("grievance_id", "grievances.id", unique=True, ondelete="RESTRICT"),
 ])
 ALL_MODELS.append(GrievanceDraft)
+ALL_MODELS.append(OfflineAttachmentUpload)
