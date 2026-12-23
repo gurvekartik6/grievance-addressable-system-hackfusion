@@ -100,3 +100,14 @@ def replace_with_sanitized_image(key: str, body: bytes, original_hash: str, sani
     client().put_object(Bucket=bucket(), Key=key, Body=body,
                         ContentType="image/jpeg", ServerSideEncryption="AES256",
                         Metadata={"sha256": sanitized_hash, "original-sha256": original_hash})
+
+
+def head_if_exists(key: str) -> dict | None:
+    from botocore.exceptions import ClientError
+    try:
+        return head_object(key)
+    except ClientError as exc:
+        code = str(exc.response.get("Error", {}).get("Code", ""))
+        if code in {"404", "NoSuchKey", "NotFound"}:
+            return None
+        raise
