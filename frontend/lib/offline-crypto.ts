@@ -139,7 +139,7 @@ export async function decryptOfflineValue<T>(envelope: string, passphrase: strin
   const parsed = JSON.parse(envelope) as { v: number; alg: string; iv: string; data: string };
   if (parsed.v !== 1 || parsed.alg !== 'A256GCM') throw new Error('Unsupported encrypted offline record.');
   const key = await derive(passphrase, salt);
-  const plaintext = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromBase64(parsed.iv) }, key, fromBase64(parsed.data));
+  const plaintext = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: toArrayBuffer(fromBase64(parsed.iv)) }, key, toArrayBuffer(fromBase64(parsed.data)));
   return JSON.parse(new TextDecoder().decode(plaintext)) as T;
 }
 
