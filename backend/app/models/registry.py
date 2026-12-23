@@ -518,7 +518,7 @@ ALL_MODELS = [
 OfflineAttachmentUpload = _model("OfflineAttachmentUpload", "offline_attachment_uploads", [
     _fk("grievance_id", "grievances.id", nullable=False, ondelete="CASCADE"),
     _fk("uploaded_by_user_id", "users.id", nullable=False, ondelete="CASCADE"),
-    _fk("attachment_id", "grievance_attachments.id", unique=True, ondelete="CASCADE"),
+    _fk("attachment_id", "grievance_attachments.id", nullable=False, unique=True, ondelete="CASCADE"),
     S("object_key", 500, nullable=False, unique=True),
     S("multipart_upload_id", 500, nullable=False, unique=True),
     S("original_filename", 255, nullable=False),
