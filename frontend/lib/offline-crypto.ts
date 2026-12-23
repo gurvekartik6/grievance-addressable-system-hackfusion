@@ -1,0 +1,112 @@
+'use client';
+
+const DB = 'jansahayak-offline-workflows';
+const STORE = 'metadata';
+const SALT_KEY = 'device-kdf-salt';
+const ITERATIONS = 310000;
+
+function openMeta(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open(DB, 1);
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      if (!db.objectStoreNames.contains('operations')) {
+        const store = db.createObjectStore('operations', { keyPath: 'operationId' });
+        store.createIndex('by-account-state', ['accountBinding', 'syncState']);
+        store.createIndex('by-account-created', ['accountBinding', 'createdAtClient']);
+      }
+      if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE);
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+function toBase64(bytes: Uint8Array): string {
+  let binary = '';
+  bytes.forEach(byte => { binary += String.fromCharCode(byte); });
+  return btoa(binary);
+}
+function fromBase64(value: string): Uint8Array {
+  return Uint8Array.from(atob(value), char => char.charCodeAt(0));
+}
+async function derive(passphrase: string, salt: Uint8Array): Promise<CryptoKey> {
+  if (passphrase.length < 12) throw new Error('Use a device passphrase of at least 12 characters.');
+  const material = await crypto.subtle.importKey('raw', new TextEncoder().encode(passphrase), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey(
+    { name: 'PBKDF2', salt, iterations: ITERATIONS, hash: 'SHA-256' },
+    material,
+    { name: 'AES-GCM', length: 256 },
+    false,
+    ['encrypt', 'decrypt'],
+  );
+}
+
+async function getSalt(create: boolean): Promise<Uint8Array | null> {
+  const db = await openMeta();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE, create ? 'readwrite' : 'readonly');
+    const store = tx.objectStore(STORE);
+    const request = store.get(SALT_KEY);
+    request.onsuccess = () => {
+      if (request.result) resolve(fromBase64(request.result as string));
+      else if (create) {
+        const salt = crypto.getRandomValues(new Uint8Array(16));
+        store.put(toBase64(salt), SALT_KEY);
+        resolve(salt);
+      } else resolve(null);
+    };
+    request.onerror = () => reject(request.error);
+    tx.oncomplete = () => db.close();
+    tx.onerror = () => { db.close(); reject(tx.error); };
+  });
+}
+
+export async function initializeOfflineDevice(passphrase: string): Promise<void> {
+  if (!globalThis.crypto?.subtle || !globalThis.indexedDB) throw new Error('Secure offline storage is unavailable.');
+  const existing = await getSalt(false);
+  if (existing) throw new Error('This device already has an offline encryption setup. Unlock it instead.');
+  const salt = await getSalt(true);
+  if (!salt) throw new Error('Could not initialize device encryption.');
+  await derive(passphrase, salt);
+}
+
+export async function unlockOfflineDevice(passphrase: string): Promise<void> {
+  const salt = await getSalt(false);
+  if (!salt) throw new Error('Offline device encryption has not been initialized.');
+  await derive(passphrase, salt);
+  const probe = await encryptOfflineValue({ purpose: 'device-unlock-check' }, passphrase);
+  const decoded = await decryptOfflineValue<{ purpose: string }>(probe, passphrase);
+  if (decoded.purpose !== 'device-unlock-check') throw new Error('Device unlock verification failed.');
+}
+
+export async function encryptOfflineValue(value: unknown, passphrase: string): Promise<string> {
+  const salt = await getSalt(false);
+  if (!salt) throw new Error('Initialize offline device encryption before saving private data.');
+  const key = await derive(passphrase, salt);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const plaintext = new TextEncoder().encode(JSON.stringify(value));
+  const ciphertext = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, plaintext);
+  return JSON.stringify({ v: 1, alg: 'A256GCM', iv: toBase64(iv), data: toBase64(new Uint8Array(ciphertext)) });
+}
+
+export async function decryptOfflineValue<T>(envelope: string, passphrase: string): Promise<T> {
+  const salt = await getSalt(false);
+  if (!salt) throw new Error('Offline device encryption is not initialized.');
+  const parsed = JSON.parse(envelope) as { v: number; alg: string; iv: string; data: string };
+  if (parsed.v !== 1 || parsed.alg !== 'A256GCM') throw new Error('Unsupported encrypted offline record.');
+  const key = await derive(passphrase, salt);
+  const plaintext = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromBase64(parsed.iv) }, key, fromBase64(parsed.data));
+  return JSON.parse(new TextDecoder().decode(plaintext)) as T;
+}
+
+export async function resetOfflineDeviceEncryption(): Promise<void> {
+  const db = await openMeta();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(STORE, 'readwrite');
+    tx.objectStore(STORE).delete(SALT_KEY);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+  db.close();
+}
