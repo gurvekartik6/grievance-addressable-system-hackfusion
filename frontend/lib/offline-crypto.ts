@@ -40,11 +40,18 @@ function toBase64(bytes: Uint8Array): string {
 function fromBase64(value: string): Uint8Array {
   return Uint8Array.from(atob(value), char => char.charCodeAt(0));
 }
+
+/** Copy bytes into a guaranteed ArrayBuffer for WebCrypto BufferSource typing. */
+function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
+  const buffer = new ArrayBuffer(bytes.byteLength);
+  new Uint8Array(buffer).set(bytes);
+  return buffer;
+}
 async function derive(passphrase: string, salt: Uint8Array): Promise<CryptoKey> {
   if (passphrase.length < 12) throw new Error('Use a device passphrase of at least 12 characters.');
   const material = await crypto.subtle.importKey('raw', new TextEncoder().encode(passphrase), 'PBKDF2', false, ['deriveKey']);
   return crypto.subtle.deriveKey(
-    { name: 'PBKDF2', salt, iterations: ITERATIONS, hash: 'SHA-256' },
+    { name: 'PBKDF2', salt: toArrayBuffer(salt), iterations: ITERATIONS, hash: 'SHA-256' },
     material,
     { name: 'AES-GCM', length: 256 },
     false,
