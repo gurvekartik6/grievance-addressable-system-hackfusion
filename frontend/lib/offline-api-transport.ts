@@ -18,7 +18,7 @@ export function createJanSahayakSyncTransport(token: string): SyncTransport {
         operations: commands.map(command => ({
           operation_id: command.operation_id,
           command_type: command.command_type,
-          entity_id: command.entity_id || null,
+          entity_id: command.command_type === 'CITIZEN_CREATE_DRAFT' ? null : command.entity_id || null,
           payload: command.payload,
           depends_on: command.depends_on,
         })),
