@@ -31,13 +31,14 @@ const reads=new Map<string,Promise<unknown>>();
 export async function request<T>(token:string,path:string,method='GET',body?:unknown,key?:string,timeoutMs=20000,signal?:AbortSignal):Promise<T>{
  // Share only identical in-flight reads. Writes invalidate both sides of the mutation.
  const read=method==='GET'&&body===undefined&&!key&&!signal&&typeof window!=='undefined';
- const id=read?JSON.stringify([token,path,timeoutMs]):'';
+ const normalizedTimeout=Math.trunc(Math.min(75000,Math.max(1000,Number.isFinite(timeoutMs)?timeoutMs:20000)));
+ const id=read?JSON.stringify([token,path,normalizedTimeout]):'';
  const existing=reads.get(id);
  if(existing)return structuredClone(await existing) as T;
  const mutation=method!=='GET'&&path!=='/citizen/intake-assistance';
  if(mutation)reads.clear();
  const start=performance.now();
- const flight=send<T>(token,path,method,body,key,timeoutMs,signal);
+ const flight=send<T>(token,path,method,body,key,normalizedTimeout,signal);
  if(read)reads.set(id,flight);
  try{
   const result=await flight;
@@ -70,7 +71,7 @@ async function send<T>(token:string,path:string,method:string,body:unknown,key:s
  const headers:Record<string,string>={Authorization:`Bearer ${token}`};
  if(body!==undefined)headers['Content-Type']='application/json';
  if(key)headers['Idempotency-Key']=key;
- const deadline=AbortSignal.timeout(Math.trunc(Math.min(75000,Math.max(1000,Number.isFinite(timeoutMs)?timeoutMs:20000))));
+ const deadline=AbortSignal.timeout(timeoutMs);
  let response:Response;
  try{response=await fetch(url,{method,headers,body:body===undefined?undefined:JSON.stringify(body),cache:'no-store',redirect:'error',credentials:'omit',signal:signal?AbortSignal.any([signal,deadline]):deadline})}catch(e){throw new Error(e instanceof Error&&['AbortError','TimeoutError'].includes(e.name)?'Request timed out. Refresh the record before retrying.':'Network unavailable. Check your connection and try again.')}
  if(!response.ok){
