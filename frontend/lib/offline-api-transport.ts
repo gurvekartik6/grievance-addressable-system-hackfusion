@@ -44,7 +44,7 @@ export function createJanSahayakSyncTransport(token: string): SyncTransport {
       operationId: item.operation_id,
       outcome: item.outcome === 'acknowledged' ? 'acknowledged' as const
         : item.outcome === 'conflict' ? 'conflict' as const
-        : item.outcome === 'deferred' ? 'conflict' as const
+        : item.outcome === 'deferred' ? 'deferred' as const
         : 'rejected' as const,
       receipt: item.receipt === undefined ? undefined : JSON.stringify(item.receipt),
       errorCode: item.error_code,
