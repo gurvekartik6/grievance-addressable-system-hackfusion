@@ -87,7 +87,7 @@ export default function CitizenWorkspace(props:WorkspaceProps){
    if(results.some(result=>result.status==='rejected'))TrackingError(true);
   }finally{TrackingLoading(false)}
  };
- const actLife=async(path:string,body:unknown)=>{
+ const actLife=async(path:string,body:unknown):Promise<false|void>=>{
   if(!window.confirm(tr(lang,'Submit this action?')))return false as const;
   if(!online){
    if(!offlineSession)throw new ClientInputError('Unlock the encrypted offline tracking workspace before queuing this decision.');
