@@ -142,7 +142,8 @@ async def decision_passport(reference: str, response: Response, actor=Depends(pr
     """Read existing advisory evidence; never trigger external AI or execute actions."""
     from sqlalchemy import select
     from backend.app.agents.orchestration import current_intake_query, decision_receipt
-    from backend.app.models.registry import WorkflowExecution
+    from backend.app.models.registry import WorkflowExecution, WorkflowStep, AgentRun, AIActionLog, HumanReview
+    from backend.app.agents.orchestration import workflow_metadata
     from backend.app.services.worker_isolation import case_filter
 
     if not actor.user_id or not actor.allows('intelligence:admin'):
@@ -162,6 +163,11 @@ async def decision_passport(reference: str, response: Response, actor=Depends(pr
     saved = await db.scalar(current_intake_query(g).order_by(
         WorkflowExecution.created_at.desc(), WorkflowExecution.id.desc()).limit(1))
     analysis = result.get('workflow_analysis') or {}
+    # Only allowlisted operational metadata; never expose protected complaint text or raw model payloads.
+    steps = [] if saved is None else (await db.scalars(select(WorkflowStep).where(WorkflowStep.workflow_execution_id == saved.id).order_by(WorkflowStep.started_at, WorkflowStep.id).limit(50))).all()
+    runs = [] if saved is None else (await db.scalars(select(AgentRun).where(AgentRun.workflow_execution_id == saved.id).order_by(AgentRun.created_at.desc()).limit(50))).all()
+    actions = (await db.scalars(select(AIActionLog).where(AIActionLog.subject_type == 'grievance', AIActionLog.subject_id == g.id).order_by(AIActionLog.created_at.desc()).limit(100))).all()
+    reviews = (await db.scalars(select(HumanReview).where(HumanReview.subject_type == 'grievance', HumanReview.subject_id == g.id).order_by(HumanReview.created_at.desc()).limit(50))).all()
     response.headers['Cache-Control'] = 'no-store'
     return {
         'reference': g.public_reference,
@@ -174,12 +180,12 @@ async def decision_passport(reference: str, response: Response, actor=Depends(pr
         'assessment_explanation': {'outcome': result['outcome'], 'warning': analysis.get('warning')},
         'routing': {'department_id': str((await db.get(GrievanceCategory, g.category_id)).responsible_department_id)},
         'policy': result['policy_gate'],
-        'priority_assessment': {'sla': result['sla'], 'population_advisory': analysis.get('population_advisory')},
+        'priority_assessment': {'priority': g.priority, 'sla': result['sla'], 'population_advisory': analysis.get('population_advisory')},
         'historical_evidence': {'lexical': result['evidence'], 'semantic': analysis.get('semantic_evidence'), 'hybrid': analysis.get('hybrid_evidence')},
-        'recorded_actions': result['tool_executions'],
-        'human_reviews': result['review_notes'],
-        'agent_runs': None,
-        'workflow_execution': result['workflow_execution'],
+        'recorded_actions': [{'action': a.action_name, 'actor_type': a.actor_type, 'outcome': a.outcome, 'policy_outcome': a.policy_outcome, 'confidence': a.confidence, 'at': a.created_at} for a in actions],
+        'human_reviews': [{'type': h.review_type, 'status': h.status, 'decision': h.decision, 'reviewed_at': h.reviewed_at} for h in reviews],
+        'agent_runs': [{'agent': a.agent_name, 'provider': a.model_provider, 'model': a.model_name, 'status': a.status, 'confidence': a.confidence, 'started_at': a.started_at, 'completed_at': a.completed_at, 'trace_id': None if result['protected'] else a.trace_id} for a in runs],
+        'workflow_execution': workflow_metadata(saved, steps),
         'limitations': ['Historical evidence is advisory; current conditions are unverified.',
-                        'Protected evidence is withheld.' if result['protected'] else 'Missing recorded evidence is not a completed AI assessment.'],
+                        'Protected complaint content and historical evidence are withheld; operational audit metadata is shown.' if result['protected'] else 'Missing recorded evidence is not a completed AI assessment.'],
     }
