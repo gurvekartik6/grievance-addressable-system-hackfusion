@@ -72,6 +72,10 @@ async function getSalt(create: boolean): Promise<Uint8Array | null> {
   });
 }
 
+export async function hasOfflineDeviceEncryption(): Promise<boolean> {
+  return Boolean(await getSalt(false));
+}
+
 export async function initializeOfflineDevice(passphrase: string): Promise<void> {
   if (!globalThis.crypto?.subtle || !globalThis.indexedDB) throw new Error('Secure offline storage is unavailable.');
   const existing = await getSalt(false);
