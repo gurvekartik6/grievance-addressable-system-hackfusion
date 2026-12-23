@@ -13,7 +13,7 @@ async function send(token: string, url: string, method: string, body: unknown, i
   const headers: Record<string, string> = { Authorization: 'Bearer ' + token, Accept: 'application/json' };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey;
-  const response = await fetch(process.env.NEXT_PUBLIC_API_URL + url, {
+  const response = await fetch((process.env.NEXT_PUBLIC_API_BASE || 'http://localhost:8000/api/v1') + url, {
     method, headers, body: body === undefined ? undefined : JSON.stringify(body),
     credentials: 'omit', cache: 'no-store', redirect: 'error',
   });
