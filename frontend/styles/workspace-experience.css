@@ -569,3 +569,132 @@ html[data-service-theme="dark"] .civic-workspace{
     padding:10px 12px;
   }
 }
+
+
+/* Citizen intake: content-first layout. Avoid nesting panels/cards inside panels. */
+.civic-workspace .citizen-conversation{
+  max-width:none;
+  padding:clamp(14px,1.8vw,22px) 0;
+  border:0;
+  border-radius:0;
+  background:transparent;
+  box-shadow:none;
+}
+.civic-workspace .citizen-conversation .conversation-heading{
+  padding:0 0 12px;
+}
+.civic-workspace .citizen-conversation .conversation-messages{
+  max-height:none;
+  min-height:0;
+  padding:14px 0;
+  overflow:visible;
+}
+.civic-workspace .citizen-conversation .conversation-bubble{
+  max-width:min(82%,720px);
+  padding:9px 0;
+  border:0!important;
+  border-radius:0!important;
+  background:transparent!important;
+  box-shadow:none!important;
+}
+.civic-workspace .citizen-conversation .conversation-bubble.assistant{
+  justify-self:start;
+  color:var(--wx-ink);
+  font-weight:650;
+}
+.civic-workspace .citizen-conversation .conversation-bubble.citizen{
+  justify-self:end;
+  color:var(--wx-muted);
+  text-align:right;
+  font-weight:600;
+}
+.civic-workspace .citizen-conversation .conversation-compose{
+  margin-top:12px;
+  padding:14px 0;
+  border:0;
+  border-top:1px solid var(--wx-line);
+  border-bottom:1px solid var(--wx-line);
+  border-radius:0;
+  background:transparent;
+  box-shadow:none;
+}
+.civic-workspace .citizen-conversation .conversation-compose textarea,
+.civic-workspace .citizen-conversation .conversation-compose input{
+  background:var(--service-surface);
+}
+.civic-workspace .citizen-conversation .conversation-compose>button[type=submit]{
+  justify-self:start;
+  min-width:108px;
+}
+.civic-workspace .citizen-conversation .conversation-choices{
+  display:flex;
+  flex-direction:column;
+  gap:0;
+  margin:10px 0;
+}
+.civic-workspace .citizen-conversation .conversation-choices>button{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  min-height:48px;
+  padding:10px 2px;
+  border:0;
+  border-bottom:1px solid var(--wx-line);
+  border-radius:0;
+  background:transparent;
+  text-align:left;
+  box-shadow:none;
+}
+.civic-workspace .citizen-conversation .conversation-choices>button:hover{
+  background:transparent;
+  color:var(--wx-green2);
+  transform:none;
+}
+.civic-workspace .citizen-conversation .workspace-detail.intake-review{
+  margin-top:14px;
+  padding:14px 0;
+  border:0;
+  border-top:1px solid var(--wx-line);
+  border-bottom:1px solid var(--wx-line);
+  border-radius:0;
+  background:transparent;
+  box-shadow:none;
+}
+.civic-workspace .citizen-conversation .civic-draft-recovery,
+.civic-workspace .citizen-conversation .registration-site{
+  margin:0;
+  padding:12px 0;
+  border:0;
+  border-bottom:1px solid var(--wx-line);
+  border-radius:0;
+  background:transparent;
+  box-shadow:none;
+}
+.civic-workspace .citizen-conversation :is(.pwa-draft-notice,.civic-safety-note){
+  padding:10px 0;
+  border:0;
+  border-left:0;
+  border-radius:0;
+  background:transparent;
+  box-shadow:none;
+}
+.civic-workspace .citizen-conversation .conversation-actions.secondary{
+  padding-top:14px;
+  border-top:1px solid var(--wx-line);
+}
+.civic-workspace .citizen-conversation .conversation-actions,
+.civic-workspace .citizen-conversation .actions{
+  gap:8px;
+}
+.civic-workspace .citizen-conversation .conversation-count{
+  background:transparent;
+  border:1px solid var(--wx-line);
+}
+@media(max-width:680px){
+  .civic-workspace .citizen-conversation{padding:12px 0}
+  .civic-workspace .citizen-conversation .conversation-bubble{max-width:94%}
+  .civic-workspace .citizen-conversation .conversation-actions.secondary{
+    align-items:stretch;
+    flex-direction:column;
+  }
+}
