@@ -86,7 +86,7 @@ async function send<T>(token:string,path:string,method:string,body:unknown,key:s
  try{return await response.json() as T}catch(e){throw new Error(e instanceof Error&&['AbortError','TimeoutError'].includes(e.name)?'Request timed out. Refresh the record before retrying.':'Invalid service response. Try again later.')}
 }
 export type Draft={draft_id:string;version:number;status:string;draft_fields:Fields;missing_fields:string[];created_at?:string;receipt?:{tracking_reference:string;status:string;submitted_at:string;grievance_id?:string}};
-export type Fields={description:string;locality_reference:string;category_candidate:string};
+export type Fields={description:string;locality_reference:string;category_candidate:string;latitude?:number|null;longitude?:number|null};
 export type Category={id:string;name:string;code:string};
 export type Case={department_name?:string;category_name?:string;priority?:string;officer_designation?:string|null;grievance_id:string;tracking_reference:string;status:string;description:string;submitted_at:string;due_at:string;version:number};
 export type Review={review_id:string;grievance_id:string;reference?:string;version:number;evidence:Record<string,unknown>};

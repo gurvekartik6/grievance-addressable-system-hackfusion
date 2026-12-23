@@ -118,14 +118,27 @@ export function SiteEvidence(props:CaseProps&{owner?:boolean}){
  {props.owner&&site.can_edit&&<form onSubmit={save}><fieldset disabled={a.busy||photoBusy}><SiteLocation key={id} lang={props.lang} value={{lat,lon,landmark}} onChange={v=>{Lat(v.lat);Lon(v.lon);L(v.landmark);A(false)}}/><label>{t('Photo')}<input type="file" accept="image/jpeg,image/png" onChange={e=>{const file=e.target.files?.[0];e.target.value='';void pick(file)}}/></label>{photo&&<><img alt={t('Photo')} src={'data:image/jpeg;base64,'+photo}/><button type="button" onClick={()=>P('')}>{t('Remove evidence')}</button></>}{fileError&&<p role="alert">{t(fileError)}</p>}<label className="civic-access-check"><input type="checkbox" checked={agreed} required onChange={e=>A(e.target.checked)}/>{t('I consent to authorized officers viewing this evidence.')}</label><button disabled={!agreed||photoBusy}>{t('Save site evidence')}</button></fieldset></form>}</>}
  </section>;
 }
-type Incident={id:string;category:string;department:string;area?:string|null;status:string;subscribed:boolean;affected:boolean};
+type Incident={id:string;category:string;department:string;area?:string|null;status:string;subscribed:boolean;affected:boolean;supported:boolean;support_count:number};
 type CommunityPage={incidents:Incident[];has_more:boolean;subscriptions:{id:string}[]};
+type CommunityConsentCase={grievance_id:string;tracking_reference:string;status:string;eligible:boolean;consented:boolean;publication_status:string};
 export function CommunityIncidents(props:Props&{onStart:()=>void}){
  const a=useActions(props),t=a.t;const [data,D]=useState<CommunityPage|null>(null),[offset,O]=useState(0),[filter,F]=useState('');
+ const [mine,Mine]=useState<CommunityConsentCase[]|null>(null);
  const load=async(n:number)=>{D(await a.api<CommunityPage>('/citizen/community-incidents?offset='+n));O(n)};
+ const loadMine=()=>a.run(async()=>Mine(await a.api<CommunityConsentCase[]>('/citizen/community-consents')));
+ const setConsent=(item:CommunityConsentCase,enabled:boolean)=>void a.run(async()=>{
+  await a.api('/citizen/grievances/'+encodeURIComponent(item.grievance_id)+'/community-consent','PUT',{enabled});
+  Mine(await a.api<CommunityConsentCase[]>('/citizen/community-consents'));
+ },enabled?'Public sharing consent saved':'Public sharing consent withdrawn');
  const change=(pid:string,enabled:boolean,affected=false)=>void a.run(async()=>{await a.api('/citizen/community-incidents/'+encodeURIComponent(pid)+'/subscription','PUT',{enabled,affected});await load(offset)},'Action completed successfully.');
- return <section className="civic-access-panel"><h3>{t('Community incidents')}</h3><p>{t('Reviewer-approved summaries only. Subscribing or reporting that you are affected does not register a grievance.')}</p><div className="civic-access-row"><button disabled={a.busy} onClick={()=>void a.run(()=>load(0))}>{t('Refresh')}</button><button type="button" className="civic-outline" onClick={props.onStart}>{t('Register an independent complaint')}</button></div><label>{t('Search loaded records')}<input value={filter} maxLength={100} onChange={e=>F(e.target.value)}/></label>{a.notice}
- {data&&<><div className="civic-access-row"><button disabled={a.busy||offset===0} onClick={()=>void a.run(()=>load(Math.max(0,offset-30)))}>{t('Previous page')}</button><button disabled={a.busy||!data.has_more} onClick={()=>void a.run(()=>load(offset+30))}>{t('Next page')}</button></div>{!data.incidents.length&&<p>{t('No records.')}</p>}{data.incidents.filter(x=>[x.category,x.department,x.area].join(' ').toLowerCase().includes(filter.trim().toLowerCase())).map(x=><article key={x.id}><strong>{t(x.category)}</strong><p>{t(x.department)}{x.area?' · '+x.area:''}</p><span>{t(x.subscribed?'Subscribed':'Not subscribed')}{x.affected?' · '+t('Affected'):''}</span><div className="civic-access-row"><button disabled={a.busy} onClick={()=>change(x.id,!x.subscribed)}>{t(x.subscribed?'Unsubscribe':'Subscribe to updates')}</button>{!x.affected&&<button disabled={a.busy} onClick={()=>change(x.id,true,true)}>{t('I am also affected')}</button>}{x.affected&&<button disabled={a.busy} onClick={()=>change(x.id,true,false)}>{t('Clear affected status')}</button>}</div></article>)}{data.subscriptions.filter(x=>!data.incidents.some(i=>i.id===x.id)).map((x,i)=><article key={x.id}><span>{t('Other subscription')} {i+1}</span><button disabled={a.busy} onClick={()=>change(x.id,false)}>{t('Unsubscribe')}</button></article>)}</>}
+ const support=(pid:string,enabled:boolean)=>void a.run(async()=>{await a.api('/citizen/community-incidents/'+encodeURIComponent(pid)+'/support','PUT',{enabled});await load(offset)},'Support updated');
+ return <section className="civic-access-panel"><h3>{t('Already reported nearby?')}</h3><p>{t('Find an existing public issue, support it or subscribe to updates. If your problem is different, register a separate grievance.')}</p><div className="civic-access-row"><button disabled={a.busy} onClick={()=>void a.run(()=>load(0))}>{t('Refresh')}</button><button type="button" className="civic-outline" onClick={props.onStart}>{t('Register an independent complaint')}</button><button type="button" disabled={a.busy} onClick={loadMine}>{t('Manage my public-sharing consent')}</button></div>
+ {mine&&<section><h4>{t('Your public-sharing choices')}</h4><p>{t('Submitting a grievance to the department is separate from publishing a privacy-protected summary. Public sharing is optional and can be withdrawn.')}</p>{mine.map(item=><article key={item.grievance_id}><strong>{item.tracking_reference}</strong><p>{t(item.status.replaceAll('_',' '))} · {t(item.publication_status.replaceAll('_',' '))}</p>{item.eligible?<button type="button" disabled={a.busy} onClick={()=>setConsent(item,!item.consented)}>{t(item.consented?'Withdraw public-sharing consent':'Allow privacy-protected public sharing')}</button>:<small>{t('Not eligible for public sharing because this grievance requires privacy protection or is otherwise restricted.')}</small>}</article>)}</section>}
+ <label>{t('Search loaded records')}<input value={filter} maxLength={100} onChange={e=>F(e.target.value)}/></label>{a.notice}
+ {data&&<><div className="civic-access-row"><button disabled={a.busy||offset===0} onClick={()=>void a.run(()=>load(Math.max(0,offset-30)))}>{t('Previous page')}</button><button disabled={a.busy||!data.has_more} onClick={()=>void a.run(()=>load(offset+30))}>{t('Next page')}</button></div>{!data.incidents.length&&<p>{t('No records.')}</p>}{data.incidents.filter(x=>[x.category,x.department,x.area].join(' ').toLowerCase().includes(filter.trim().toLowerCase())).map(x=><article key={x.id}><strong>{t(x.category)}</strong><p>{t(x.department)}{x.area?' · '+x.area:''}</p><span>{t(x.subscribed?'Subscribed':'Not subscribed')}{x.affected?' · '+t('Affected'):''} · {x.support_count} {t('supporters')}</span><div className="civic-access-row"><button disabled={a.busy} onClick={()=>support(x.id,!x.supported)}>{t(x.supported?'Withdraw support':'Support this issue')}</button><button disabled={a.busy} onClick={()=>change(x.id,!x.subscribed)}>{t(x.subscribed?'Unsubscribe':'Subscribe to updates')}</button>{!x.affected&&<button disabled={a.busy} onClick={()=>change(x.id,true,true)}>{t('I am also affected')}</button>}{x.affected&&<button disabled={a.busy} onClick={()=>change(x.id,true,false)}>{t('Clear affected status')}</button>}</div></article>)}{data.subscriptions.filter(x=>!data.incidents.some(i=>i.id===x.id)).map((x,i)=><article key={x.id}><span>{t('Other subscription')} {i+1}</span><button disabled={a.busy} onClick={()=>change(x.id,false)}>{t('Unsubscribe')}</button></article>)}</>}
+ <CommunityActivities {...props}/>
+ <CommunityContributionProfile {...props}/>
+ <ServiceRatings {...props}/>
  </section>;
 }
 type Target={id:string;name:string;department:string;recommended:boolean};
@@ -138,4 +151,116 @@ export function JurisdictionTransfers(props:CaseProps){
  function submit(e:FormEvent){e.preventDefault();if(!options||!category||!id||!window.confirm(t('Submit this human decision?')))return;void a.run(async()=>{await a.api(path+'/transfer','POST',{version:options.version,category_id:category,reason});O(null);C('');await load(0)},'Action completed successfully.')}
  return <section className="civic-access-panel"><h3>{t('Jurisdiction transfers')}</h3><p>{t('Correct ordinary unassigned triage cases. A different authorized receiving reviewer must accept. Tracking and the original deadline are preserved.')}</p><CasePicker {...props} cases={props.cases.filter(c=>c.status==='triage')} id={id} onChange={v=>{I(v);O(null);C('')}} disabled={a.busy}/><button disabled={!id||a.busy} onClick={()=>void a.run(async()=>{O(null);C('');O(await a.api(path+'/transfer-options'))})}>{t('Load routing recommendations')}</button>{options&&<form onSubmit={submit}><fieldset disabled={a.busy}><label>{t('Category')}<select value={category} required onChange={e=>C(e.target.value)}><option value="">{t('Select category')}</option>{[...options.options].sort((a,b)=>Number(b.recommended)-Number(a.recommended)).map(c=><option key={c.id} value={c.id}>{t(c.name)} · {t(c.department)}{c.recommended?' · '+t('Recommended'):''}</option>)}</select></label><label>{t('Reason code')}<select value={reason} onChange={e=>R(e.target.value)}>{['incorrect_department','incorrect_category','jurisdiction_mismatch'].map(s=><option key={s} value={s}>{t(s.replaceAll('_',' '))}</option>)}</select></label><button disabled={!category}>{t('Request transfer')}</button></fieldset></form>}
  <h3>{t('Pending transfer requests')}</h3><div className="civic-access-row"><button disabled={a.busy} onClick={()=>void a.run(()=>load(0))}>{t('Refresh queue')}</button><button disabled={a.busy||offset===0} onClick={()=>void a.run(()=>load(Math.max(0,offset-30)))}>{t('Previous page')}</button><button disabled={a.busy||(rows?.length||0)<30} onClick={()=>void a.run(()=>load(offset+30))}>{t('Next page')}</button></div>{rows?.length===0&&<p>{t('No records.')}</p>}{rows?.map(r=><article key={r.id}><strong>{t(r.source_category)} → {t(r.target_category)}</strong><p>{t(r.target_department)} · {t(r.reason.replaceAll('_',' '))}</p>{r.reference&&<p>{r.reference}</p>}<p>{t('Due')}: {r.due_at?new Date(r.due_at).toLocaleString(props.lang):'—'}</p><div className="civic-access-row">{r.can_decide&&<><button disabled={a.busy} onClick={()=>decide(r,'accept')}>{t('Accept transfer')}</button><button disabled={a.busy} onClick={()=>decide(r,'reject')}>{t('Reject transfer')}</button></>}{r.can_cancel&&<button disabled={a.busy} onClick={()=>decide(r,'cancel')}>{t('Cancel transfer')}</button>}</div></article>)}{a.notice}</section>;
+}
+
+type PublicActivity={id:string;title:string;description:string;activity_type:string;department_id:string;locality:string;starts_at:string;ends_at:string;capacity:number|null;status:string;completion_summary?:string|null;volunteers:number};
+export function CommunityActivities(props:Props){
+ const a=useActions(props),t=a.t;
+ const [rows,R]=useState<PublicActivity[]|null>(null);
+ const refresh=async()=>{const value=await a.api<{activities:PublicActivity[]}>('/community/activities');R(value.activities)};
+ const load=()=>void a.run(refresh);
+ const join=(id:string)=>void a.run(async()=>{await a.api('/citizen/community-activities/'+encodeURIComponent(id)+'/volunteer','PUT',{enabled:true});await refresh()},'Volunteer registration saved');
+ return <section className="civic-access-panel">
+  <h3>{t('Help My Locality')}</h3>
+  <p>{t('Discover government-published local improvement activities and register as a volunteer. Only authorized government departments can create activities.')}</p>
+  <button type="button" disabled={a.busy} onClick={load}>{t('Load community activities')}</button>
+  {rows?.length===0&&<p>{t('No activities are currently published.')}</p>}
+  {rows?.map(row=><article key={row.id}>
+   <strong>{t(row.title)}</strong><p>{t(row.activity_type.replaceAll('_',' '))} · {row.locality}</p>
+   <p>{row.description}</p><p>{new Date(row.starts_at).toLocaleString(props.lang)} – {new Date(row.ends_at).toLocaleString(props.lang)}</p>
+   <small>{row.volunteers} {t('volunteers registered')}{row.capacity?' · '+row.capacity+' '+t('places'):''}</small>
+   {row.completion_summary&&<p>{row.completion_summary}</p>}
+   {row.status==='published'&&<div className="civic-access-row"><button type="button" disabled={a.busy} onClick={()=>join(row.id)}>{t('Join as volunteer')}</button></div>}
+  </article>)}
+  {a.notice}
+ </section>;
+}
+
+type ManagedDepartment={id:string;name:string};
+type ManagedActivity={id:string;title:string;locality:string;starts_at:string;ends_at:string;status:string};
+type VolunteerRow={user_id:string;display_name:string;status:string};
+export function DepartmentCommunityActivities(props:Props){
+ const a=useActions(props),t=a.t;
+ const [departments,D]=useState<ManagedDepartment[]>([]),[rows,R]=useState<ManagedActivity[]>([]);
+ const [department,Department]=useState(''),[title,Title]=useState(''),[description,Description]=useState('');
+ const [kind,Kind]=useState('cleanliness_drive'),[locality,Locality]=useState('');
+ const [starts,Starts]=useState(''),[ends,Ends]=useState(''),[capacity,Capacity]=useState('20');
+ const [selected,Selected]=useState(''),[volunteers,Volunteers]=useState<VolunteerRow[]>([]);
+ const refresh=async()=>{const [ds,as]=await Promise.all([
+  a.api<ManagedDepartment[]>('/department/community-activities/departments'),
+  a.api<ManagedActivity[]>('/department/community-activities')]);D(ds);R(as);if(ds[0]&&!department)Department(ds[0].id)};
+ const load=()=>void a.run(refresh);
+ const roster=(id:string)=>void a.run(async()=>{Selected(id);Volunteers(await a.api<VolunteerRow[]>('/department/community-activities/'+encodeURIComponent(id)+'/volunteers'))});
+ const verify=(id:string,user:string)=>void a.run(async()=>{await a.api('/department/community-activities/'+encodeURIComponent(id)+'/volunteers/'+encodeURIComponent(user)+'/verification','PUT',{verified:true});Volunteers(await a.api<VolunteerRow[]>('/department/community-activities/'+encodeURIComponent(id)+'/volunteers'))},'Volunteer participation verified');
+ const complete=(id:string)=>{const summary=window.prompt(t('Enter a short completion summary'));if(!summary?.trim())return;void a.run(async()=>{await a.api('/department/community-activities/'+encodeURIComponent(id)+'/complete','PUT',{summary:summary.trim()});await refresh()},'Activity completion verified')};
+ const submit=(e:FormEvent)=>{e.preventDefault();void a.run(async()=>{
+  await a.api('/department/community-activities','POST',{department_id:department,title,description,
+   activity_type:kind,locality,starts_at:new Date(starts).toISOString(),ends_at:new Date(ends).toISOString(),
+   capacity:capacity?Number(capacity):null});
+  Title('');Description('');Locality('');Starts('');Ends('');await refresh();
+ },'Government activity published')};
+ return <section className="civic-access-panel"><h3>{t('Community activity management')}</h3>
+  <p>{t('Only department-authorized staff can create and publish activities. Citizens can browse and volunteer.')}</p>
+  <button type="button" disabled={a.busy} onClick={load}>{t('Load department activities')}</button>
+  {departments.length>0&&<form onSubmit={submit}><fieldset disabled={a.busy}>
+   <label>{t('Department')}<select value={department} onChange={e=>Department(e.target.value)}>{departments.map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
+   <label>{t('Activity title')}<input required minLength={4} maxLength={180} value={title} onChange={e=>Title(e.target.value)}/></label>
+   <label>{t('Description')}<textarea required minLength={10} maxLength={3000} value={description} onChange={e=>Description(e.target.value)}/></label>
+   <label>{t('Activity type')}<select value={kind} onChange={e=>Kind(e.target.value)}>{['cleanliness_drive','tree_planting','awareness_campaign','neighbourhood_improvement','other'].map(x=><option key={x} value={x}>{t(x.replaceAll('_',' '))}</option>)}</select></label>
+   <label>{t('Locality')}<input required minLength={2} maxLength={120} value={locality} onChange={e=>Locality(e.target.value)}/></label>
+   <label>{t('Starts at')}<input required type="datetime-local" value={starts} onChange={e=>Starts(e.target.value)}/></label>
+   <label>{t('Ends at')}<input required type="datetime-local" value={ends} onChange={e=>Ends(e.target.value)}/></label>
+   <label>{t('Volunteer capacity')}<input type="number" min="1" max="10000" value={capacity} onChange={e=>Capacity(e.target.value)}/></label>
+   <button disabled={!department||!title.trim()||!description.trim()||!locality.trim()||!starts||!ends}>{t('Publish activity')}</button>
+  </fieldset></form>}
+  {rows.map(row=><article key={row.id}><strong>{row.title}</strong><p>{row.locality} · {t(row.status)}</p>
+   <div className="civic-access-row"><button type="button" disabled={a.busy} onClick={()=>roster(row.id)}>{t('View volunteers')}</button>{row.status==='published'&&<button type="button" disabled={a.busy} onClick={()=>complete(row.id)}>{t('Verify activity completion')}</button>}</div>
+   {selected===row.id&&volunteers.map(v=><div key={v.user_id} className="civic-access-row"><span>{v.display_name} · {t(v.status)}</span>{v.status!=='verified'&&<button type="button" disabled={a.busy} onClick={()=>verify(row.id,v.user_id)}>{t('Verify participation')}</button>}</div>)}
+  </article>)}
+  {a.notice}
+ </section>;
+}
+
+type ContributionData={counts:{resolved_grievances:number;issues_supported:number;activities_joined:number;improvements_verified:number};visibility:Record<string,boolean>;public_profile_id:string|null};
+export function CommunityContributionProfile(props:Props){
+ const a=useActions(props),t=a.t;
+ const [data,D]=useState<ContributionData|null>(null);
+ const load=()=>void a.run(async()=>D(await a.api<ContributionData>('/citizen/community-profile')));
+ const toggle=(key:string,value:boolean)=>{if(!data)return;D({...data,visibility:{...data.visibility,[key]:value}})};
+ const save=()=>void a.run(async()=>{if(!data)return;await a.api('/citizen/community-profile/visibility','PUT',data.visibility)},'Contribution visibility saved');
+ return <section className="civic-access-panel"><h3>{t('Civic contribution profile')}</h3>
+  <p>{t('Your contribution totals are based on recorded outcomes and verified participation, not likes or unverified posts.')}</p>
+  <button type="button" disabled={a.busy} onClick={load}>{t('Load my contribution profile')}</button>
+  {data&&<><div className="civic-access-row"><span>{t('Resolved grievances')}: <strong>{data.counts.resolved_grievances}</strong></span><span>{t('Issues supported')}: <strong>{data.counts.issues_supported}</strong></span><span>{t('Activities joined')}: <strong>{data.counts.activities_joined}</strong></span><span>{t('Verified improvements')}: <strong>{data.counts.improvements_verified}</strong></span></div>
+   <h4>{t('Public profile visibility')}</h4>
+   {([['public','Make my contribution profile public'],['resolved_grievances','Show resolved grievances'],['issues_supported','Show issues supported'],['activities_joined','Show activities joined'],['improvements_verified','Show verified improvements']] as [string,string][]).map(([key,label])=><label className="civic-access-check" key={key}><input type="checkbox" checked={data.visibility[key]===true} onChange={e=>toggle(key,e.target.checked)}/>{t(label)}</label>)}
+   <button type="button" disabled={a.busy} onClick={save}>{t('Save visibility')}</button>{data.public_profile_id&&<p><a href={'/community/profile/'+encodeURIComponent(data.public_profile_id)}>{t('View my public contribution profile')}</a></p>}
+  </>}
+  {a.notice}
+ </section>;
+}
+
+type RateCase={grievance_id:string;tracking_reference:string;status:string};
+type RatingState={resolution_available:boolean;interaction_available:boolean;ratings:{rating_type:string;rating:number;resolution_state?:string;comment?:string|null}[]};
+export function ServiceRatings(props:Props){
+ const a=useActions(props),t=a.t;
+ const [cases,Cases]=useState<RateCase[]>([]),[selected,Selected]=useState(''),[options,Options]=useState<RatingState|null>(null);
+ const [kind,Kind]=useState<'resolution'|'interaction'>('resolution'),[rating,Rating]=useState('5');
+ const [outcome,Outcome]=useState('completely_resolved'),[comment,Comment]=useState('');
+ const load=()=>void a.run(async()=>Cases(await a.api<RateCase[]>('/citizen/grievances')));
+ const choose=(id:string)=>void a.run(async()=>{Selected(id);const value=await a.api<RatingState>('/citizen/grievances/'+encodeURIComponent(id)+'/rating-options');Options(value);Kind(value.resolution_available?'resolution':'interaction');Comment('')});
+ const submit=()=>void a.run(async()=>{await a.api('/citizen/grievances/'+encodeURIComponent(selected)+'/ratings','POST',{rating_type:kind,rating:Number(rating),resolution_state:kind==='resolution'?outcome:null,comment:comment||null});Options(await a.api<RatingState>('/citizen/grievances/'+encodeURIComponent(selected)+'/rating-options'))},'Service feedback saved');
+ return <section className="civic-access-panel"><h3>{t('Rate the government service')}</h3>
+  <p>{t('Rate resolution quality after a grievance is resolved, and rate staff interaction after a recorded department interaction. These are separate ratings.')}</p>
+  <button type="button" disabled={a.busy} onClick={load}>{t('Load my grievances for rating')}</button>
+  {cases.map(item=><article key={item.grievance_id}><strong>{item.tracking_reference}</strong><p>{t(item.status.replaceAll('_',' '))}</p><button type="button" disabled={a.busy} onClick={()=>choose(item.grievance_id)}>{t('Rate this service')}</button></article>)}
+  {options&&<article><label>{t('Feedback type')}<select value={kind} onChange={e=>Kind(e.target.value as 'resolution'|'interaction')}><option value="resolution" disabled={!options.resolution_available}>{t('Resolution quality')}</option><option value="interaction" disabled={!options.interaction_available}>{t('Staff interaction')}</option></select></label>
+   <label>{t('Rating')}<select value={rating} onChange={e=>Rating(e.target.value)}>{[1,2,3,4,5].map(v=><option key={v} value={v}>{v} / 5</option>)}</select></label>
+   {kind==='resolution'&&<label>{t('Was the issue resolved?')}<select value={outcome} onChange={e=>Outcome(e.target.value)}><option value="completely_resolved">{t('Completely resolved')}</option><option value="partially_resolved">{t('Partially resolved')}</option><option value="not_resolved">{t('Not resolved')}</option></select></label>}
+   <label>{t('Optional comments')}<textarea maxLength={2000} value={comment} onChange={e=>Comment(e.target.value)}/></label>
+   <button type="button" disabled={a.busy||(kind==='resolution'&&!options.resolution_available)||(kind==='interaction'&&!options.interaction_available)} onClick={submit}>{t('Submit rating')}</button>
+   {options.ratings.map(r=><p key={r.rating_type}>{t(r.rating_type)}: {r.rating}/5 {r.resolution_state?t(r.resolution_state.replaceAll('_',' ')):''}</p>)}
+  </article>}
+  {a.notice}
+ </section>;
 }

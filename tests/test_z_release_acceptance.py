@@ -218,7 +218,9 @@ def test_signed_identity_multi_role_grievance_lifecycle(monkeypatch):
                 assert case["status"]=="triage"
                 progress=await call("citizen","GET",citizen+"/agent-progress")
                 assert progress["workflow_execution"]["status"]=="completed"
-                assert len(progress["workflow_execution"]["steps"])==7 or len(progress["workflow_execution"]["steps"])==6
+                step_keys = {step["key"] for step in progress["workflow_execution"]["steps"]}
+                assert {"advisory", "classification", "policy", "risk", "recommendation"} <= step_keys
+                assert all(step["status"] == "completed" for step in progress["workflow_execution"]["steps"])
                 await call("outsider","GET",citizen+"/agent-progress",status=404)
                 await call("support","GET",base+"/intelligence",status=404)
                 await call("reviewer","GET",base+"/intelligence")

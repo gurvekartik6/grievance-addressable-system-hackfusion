@@ -35,8 +35,8 @@ def test_duplicate_id():
 
 
 def test_metadata():
-    assert len(Base.metadata.tables) == 42
-    assert len(Base.metadata.sorted_tables) == 42
+    assert len(Base.metadata.tables) == 47
+    assert len(Base.metadata.sorted_tables) == 47
 
 
 def test_liveness():

@@ -1,17 +1,199 @@
 from uuid import UUID
-from fastapi import APIRouter,Depends,Query
-from pydantic import BaseModel,ConfigDict,StrictBool
+from datetime import datetime
+from typing import Literal
+from fastapi import APIRouter, Depends, Query, Response
+from pydantic import BaseModel, ConfigDict, StrictBool, StrictInt, Field
 from backend.app.core.auth import principal
 from backend.app.infrastructure.database.session import get_db_session
 from backend.app.services import community_incidents as svc
-router=APIRouter()
-class Publish(BaseModel):
-    model_config=ConfigDict(extra='forbid')
-    enabled:StrictBool
-class Subscribe(Publish):
-    affected:StrictBool=False
-@router.get('/citizen/community-incidents')
-async def listing(offset:int=Query(0,ge=0,le=10000),actor=Depends(principal),db=Depends(get_db_session)):return await svc.listing(db,actor,offset)
-@router.put('/citizen/community-incidents/{pid}/subscription')
-async def subscribe(pid:UUID,data:Subscribe,actor=Depends(principal),db=Depends(get_db_session)):return await svc.subscribe(db,pid,actor,data.enabled,data.affected)
+from backend.app.services import community_participation as participation
 
+router = APIRouter()
+
+
+class Publish(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    enabled: StrictBool
+
+
+class Subscribe(Publish):
+    affected: StrictBool = False
+
+
+@router.get("/citizen/community-incidents")
+async def listing(
+    offset: int = Query(0, ge=0, le=10000), actor=Depends(principal), db=Depends(get_db_session)
+):
+    return await svc.listing(db, actor, offset)
+
+
+@router.put("/citizen/community-incidents/{pid}/subscription")
+async def subscribe(
+    pid: UUID, data: Subscribe, actor=Depends(principal), db=Depends(get_db_session)
+):
+    return await svc.subscribe(db, pid, actor, data.enabled, data.affected)
+
+
+@router.put("/citizen/grievances/{gid}/community-consent")
+async def public_consent(
+    gid: UUID, data: Publish, actor=Depends(principal), db=Depends(get_db_session)
+):
+    return await svc.set_public_consent(db, gid, actor, data.enabled)
+
+
+@router.get("/community/public-incidents")
+async def public_listing(
+    response: Response,
+    offset: int = Query(0, ge=0, le=10000),
+    locality: str | None = Query(None, min_length=2, max_length=100),
+    db=Depends(get_db_session),
+):
+    response.headers["Cache-Control"] = "no-store"
+    return await svc.public_listing(db, offset, locality)
+
+
+@router.get("/citizen/community-consents")
+async def consent_list(actor=Depends(principal), db=Depends(get_db_session)):
+    return await svc.consent_list(db, actor)
+
+
+class ActivityCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    department_id: UUID
+    title: str = Field(min_length=4, max_length=180)
+    description: str = Field(min_length=10, max_length=3000)
+    activity_type: Literal[
+        "cleanliness_drive",
+        "tree_planting",
+        "awareness_campaign",
+        "neighbourhood_improvement",
+        "other",
+    ]
+    locality: str = Field(min_length=2, max_length=120)
+    starts_at: datetime
+    ends_at: datetime
+    capacity: StrictInt | None = Field(None, ge=1, le=10000)
+
+
+class Volunteer(Publish):
+    pass
+
+
+class VolunteerVerification(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    verified: StrictBool
+
+
+class ServiceRating(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    rating_type: Literal["resolution", "interaction"]
+    rating: StrictInt = Field(ge=1, le=5)
+    resolution_state: (
+        Literal["completely_resolved", "partially_resolved", "not_resolved"] | None
+    ) = None
+    comment: str | None = Field(None, max_length=2000)
+
+
+@router.post("/department/community-activities", status_code=201)
+async def create_activity(
+    data: ActivityCreate, actor=Depends(principal), db=Depends(get_db_session)
+):
+    return await participation.create_activity(db, actor, data.model_dump())
+
+
+@router.get("/community/activities")
+async def activities(offset: int = Query(0, ge=0, le=10000), db=Depends(get_db_session)):
+    return await participation.list_activities(db, offset)
+
+
+@router.put("/citizen/community-activities/{aid}/volunteer")
+async def volunteer(
+    aid: UUID, data: Volunteer, actor=Depends(principal), db=Depends(get_db_session)
+):
+    return await participation.volunteer(db, actor, aid, data.enabled)
+
+
+@router.put("/department/community-activities/{aid}/volunteers/{uid}/verification")
+async def verify_volunteer(
+    aid: UUID,
+    uid: UUID,
+    data: VolunteerVerification,
+    actor=Depends(principal),
+    db=Depends(get_db_session),
+):
+    return await participation.verify_volunteer(db, actor, aid, uid, data.verified)
+
+
+@router.put("/citizen/community-incidents/{pid}/support")
+async def support_issue(
+    pid: UUID, data: Publish, actor=Depends(principal), db=Depends(get_db_session)
+):
+    return await participation.support_issue(db, actor, pid, data.enabled)
+
+
+@router.post("/citizen/grievances/{gid}/ratings")
+async def rate_service(
+    gid: UUID, data: ServiceRating, actor=Depends(principal), db=Depends(get_db_session)
+):
+    return await participation.rate_service(db, actor, gid, data.model_dump())
+
+
+@router.get("/department/community-activities/departments")
+async def managed_departments(actor=Depends(principal), db=Depends(get_db_session)):
+    return await participation.managed_departments(db, actor)
+
+
+@router.get("/department/community-activities")
+async def department_activities(
+    offset: int = Query(0, ge=0, le=10000), actor=Depends(principal), db=Depends(get_db_session)
+):
+    return await participation.department_activities(db, actor, offset)
+
+
+@router.get("/department/community-activities/{aid}/volunteers")
+async def volunteer_roster(aid: UUID, actor=Depends(principal), db=Depends(get_db_session)):
+    return await participation.volunteer_roster(db, actor, aid)
+
+
+class ActivityCompletion(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    summary: str = Field(min_length=5, max_length=500)
+
+
+class ProfileVisibility(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    public: StrictBool
+    resolved_grievances: StrictBool
+    issues_supported: StrictBool
+    activities_joined: StrictBool
+    improvements_verified: StrictBool
+
+
+@router.put("/department/community-activities/{aid}/complete")
+async def complete_activity(
+    aid: UUID, data: ActivityCompletion, actor=Depends(principal), db=Depends(get_db_session)
+):
+    return await participation.complete_activity(db, actor, aid, data.summary)
+
+
+@router.get("/citizen/grievances/{gid}/rating-options")
+async def rating_options(gid: UUID, actor=Depends(principal), db=Depends(get_db_session)):
+    return await participation.rating_options(db, actor, gid)
+
+
+@router.get("/citizen/community-profile")
+async def contribution_profile(actor=Depends(principal), db=Depends(get_db_session)):
+    return await participation.contribution_profile(db, actor)
+
+
+@router.put("/citizen/community-profile/visibility")
+async def profile_visibility(
+    data: ProfileVisibility, actor=Depends(principal), db=Depends(get_db_session)
+):
+    return await participation.set_profile_visibility(db, actor, data.model_dump())
+
+
+@router.get("/community/profiles/{uid}")
+async def public_profile(response: Response, uid: UUID, db=Depends(get_db_session)):
+    response.headers["Cache-Control"] = "no-store"
+    return await participation.public_contribution_profile(db, uid)

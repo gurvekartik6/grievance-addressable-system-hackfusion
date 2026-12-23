@@ -8,7 +8,7 @@ type Point=[number,number];
 const origin:Point=[19.153,77.305]; // Nanded, initial viewport only
 const geocoder=process.env.NEXT_PUBLIC_PHOTON_URL||'https://photon.komoot.io';
 const tiles=process.env.NEXT_PUBLIC_OSM_TILES||'https://tile.openstreetmap.org';
-const round=(n:number)=>Number(n.toFixed(3));
+const round=(n:number)=>Number(n.toFixed(6));
 function project([lat,lon]:Point,z:number):Point{
  const size=256*2**z;
  return [size*(lon+180)/360,size*(1-Math.asinh(Math.tan(lat*Math.PI/180))/Math.PI)/2];
@@ -21,7 +21,7 @@ function readPlace(feature:any){
  const [lon,lat]=feature.geometry.coordinates,p=feature.properties;
  if(!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>85||Math.abs(lon)>180)throw Error();
  const names=[p.name,p.street,p.district,p.city,p.county,p.state,p.postcode].filter(x=>typeof x==='string'&&x.trim());
- const label=Array.from(new Set(names)).join(', ').slice(0,180);
+ const label=Array.from(new Set(names)).join(', ').slice(0,100);
  if(!label)throw Error();
  return {point:[round(lat),round(lon)] as Point,label};
 }
@@ -91,7 +91,7 @@ export function SiteLocation({lang,value,onChange}:{lang:string;value:Place;onCh
   <small>{t('OpenStreetMap and Photon receive the map area and place searches. Use public places only.')}</small>
   <div className={styles.row}><button type="button" onClick={()=>show(true)}>{t('Use current location')}</button>
   <button type="button" className="civic-outline" onClick={()=>show(false)}>{t('Open map')}</button></div>
-  <label>{t('Address or landmark')}<input maxLength={180} value={value.landmark} onChange={e=>onChange({...value,landmark:e.target.value})}/></label>
+  <label>{t('Address or landmark')}<input maxLength={100} value={value.landmark} onChange={e=>onChange({...value,landmark:e.target.value})}/></label>
   <details><summary>{t('Approximate location')}{value.lat&&value.lon?' · '+value.lat+', '+value.lon:''}</summary>
   <div className="civic-access-coords">{(['lat','lon'] as const).map(k=><label key={k}>{t(k==='lat'?'Latitude':'Longitude')}<input type="number" step="any" min={k==='lat'?-90:-180} max={k==='lat'?90:180} value={value[k]} onChange={e=>onChange({...value,[k]:e.target.value})}/></label>)}</div></details>
   <dialog ref={dialog} className={styles.sheet} aria-label={t('Approximate location')} onClose={()=>{cancel();setOpen(false);drag.current=null}} onKeyDown={e=>{if(e.key==='Enter'&&e.target instanceof HTMLInputElement)e.preventDefault()}}>
@@ -120,8 +120,8 @@ export function SiteLocation({lang,value,onChange}:{lang:string;value:Place;onCh
    {[1,-1].map(d=><button type="button" key={d} disabled={zoom+d<3||zoom+d>17} onClick={()=>{fail(false);setZoom(zoom+d)}}>{d>0?'+':'−'}</button>)}</div>
    {failed&&<small role="alert">{t('Map unavailable. Check the landmark.')}</small>}
    <div role="status">{message&&t(message)}</div>
-   <label>{t('Address or landmark')}<input maxLength={180} value={address} onChange={e=>{reset();setAddress(e.target.value)}}/></label>
-   <button type="button" disabled={!selected||message==='Searching…'||message==='Locating…'} onClick={()=>{onChange({lat:center[0].toFixed(3),lon:center[1].toFixed(3),landmark:address});dialog.current?.close()}}>{t('Confirm location')}</button>
+   <label>{t('Address or landmark')}<input maxLength={100} value={address} onChange={e=>{reset();setAddress(e.target.value)}}/></label>
+   <button type="button" disabled={!selected||message==='Searching…'||message==='Locating…'} onClick={()=>{onChange({lat:center[0].toFixed(6),lon:center[1].toFixed(6),landmark:address});dialog.current?.close()}}>{t('Confirm location')}</button>
   </>}
   </dialog>
  </div>

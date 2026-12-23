@@ -179,13 +179,27 @@ class CitizenService:
                 normalized_locality=fields['locality_reference']
             g = Grievance(priority=priority,id=uuid4(),public_reference=uuid4().hex,citizen_id=citizen.id,category_id=category.id,
                 title=fields['description'][:240],description=fields['description'],language=row.language,
-                locality_code=normalized_locality,status='submitted',submitted_at=now,due_at=due,
+                locality_code=normalized_locality,
+                location_precision='point' if fields.get('latitude') is not None else 'landmark',
+                location_data=({'latitude':fields['latitude'],'longitude':fields['longitude'],
+                    'landmark':fields['locality_reference']} if fields.get('latitude') is not None else None),
+                status='submitted',submitted_at=now,due_at=due,
                 is_sensitive=bool(category.sensitive or imported_protection or protected_description(fields['description'])),identity_hidden=bool(category.identity_hiding or imported_protection or protected_description(fields['description'])),version=1)
             if external and call_answers is not None:
                 keys=('issue','locality_and_landmark','duration','people_affected','immediate_danger')
                 g.extra_data={'call_intake':dict(zip(keys,call_answers,strict=True))}
             self.db.add(g)
             await self.db.flush()
+            if data.public_sharing_consent:
+                from backend.app.services.incident_coordination import eligible
+                if eligible(g,category):
+                    consent_scope='civic:community_public_consent:'+str(g.id)
+                    consent_hash=hashlib.sha256((str(g.id)+':community-publication-v1').encode()).hexdigest()
+                    self.db.add(IdempotencyRecord(scope=consent_scope,idempotency_key=str(g.id),
+                        request_hash=consent_hash,resource_type='grievance',resource_id=self.user_id,
+                        status='consented',response_snapshot={'consented_at':now.isoformat(),'consent_version':1}))
+                    self.db.add(AuditLog(actor_user_id=self.user_id,actor_type='citizen',
+                        action='community.public_consent_granted',subject_type='grievance',subject_id=g.id))
             self.db.add_all([
                 GrievanceDepartment(grievance_id=g.id,department_id=department.id,involvement_type='primary',confirmation_status='suggested'),
                 SLARecord(grievance_id=g.id,target_at=due,calculation_snapshot={'sla_days':category.sla_days,'basis':'calendar_days','base_priority':base_priority,'reported_impact_review_priority':priority}),

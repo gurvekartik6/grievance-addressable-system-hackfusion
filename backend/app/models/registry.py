@@ -542,3 +542,45 @@ GrievanceDraft = _model("GrievanceDraft", "grievance_drafts", [
 ])
 ALL_MODELS.append(GrievanceDraft)
 ALL_MODELS.append(OfflineAttachmentUpload)
+
+CommunitySupport = _model("CommunitySupport", "community_supports", [
+    _fk("grievance_id", "grievances.id", nullable=False, ondelete="CASCADE"),
+    _fk("citizen_user_id", "users.id", nullable=False, ondelete="CASCADE"),
+    S("status", 24, nullable=False, default="supported"),
+], [
+    UniqueConstraint("grievance_id", "citizen_user_id", name="uq_community_support_citizen_grievance"),
+    Index("ix_community_support_grievance_status", "grievance_id", "status"),
+])
+CommunityActivity = _model("CommunityActivity", "community_activities", [
+    _fk("department_id", "departments.id", nullable=False, ondelete="RESTRICT"),
+    _fk("created_by_user_id", "users.id", nullable=False, ondelete="RESTRICT"),
+    S("title", 180, nullable=False), T("description", nullable=False),
+    S("activity_type", 50, nullable=False), S("locality", 120, nullable=False),
+    D("starts_at", nullable=False), D("ends_at", nullable=False),
+    I("capacity"), S("status", 24, nullable=False, default="draft"),
+    S("completion_summary", 500), D("verified_at"),
+    _fk("verified_by_user_id", "users.id", ondelete="SET NULL"),
+], [
+    Index("ix_community_activity_status_start", "status", "starts_at"),
+    CheckConstraint("ends_at > starts_at", name="ck_community_activity_dates"),
+    CheckConstraint("capacity IS NULL OR capacity > 0", name="ck_community_activity_capacity"),
+])
+CommunityVolunteer = _model("CommunityVolunteer", "community_volunteers", [
+    _fk("activity_id", "community_activities.id", nullable=False, ondelete="CASCADE"),
+    _fk("citizen_user_id", "users.id", nullable=False, ondelete="CASCADE"),
+    S("status", 24, nullable=False, default="registered"),
+    D("verified_at"), _fk("verified_by_user_id", "users.id", ondelete="SET NULL"),
+], [
+    UniqueConstraint("activity_id", "citizen_user_id", name="uq_community_volunteer"),
+    Index("ix_community_volunteer_activity_status", "activity_id", "status"),
+])
+CivicServiceRating = _model("CivicServiceRating", "civic_service_ratings", [
+    _fk("grievance_id", "grievances.id", nullable=False, ondelete="CASCADE"),
+    _fk("citizen_user_id", "users.id", nullable=False, ondelete="CASCADE"),
+    S("rating_type", 24, nullable=False), I("rating", nullable=False),
+    S("resolution_state", 24), T("comment"),
+], [
+    UniqueConstraint("grievance_id", "citizen_user_id", "rating_type", name="uq_civic_rating_type"),
+    CheckConstraint("rating >= 1 AND rating <= 5", name="ck_civic_rating_range"),
+])
+ALL_MODELS.extend([CommunitySupport, CommunityActivity, CommunityVolunteer, CivicServiceRating])

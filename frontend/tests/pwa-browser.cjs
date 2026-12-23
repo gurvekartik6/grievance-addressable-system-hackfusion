@@ -3,7 +3,7 @@ const assert=require('node:assert/strict');
 (async()=>{
  const browser=await chromium.launch({headless:true});
  try{
-  const context=await browser.newContext({serviceWorkers:'allow'});
+  const context=await browser.newContext({serviceWorkers:'allow',viewport:{width:390,height:844}});
   const page=await context.newPage();
   await page.goto('http://127.0.0.1:3000/');
   await page.waitForFunction(()=>Boolean(navigator.serviceWorker?.controller),{},{timeout:20000});

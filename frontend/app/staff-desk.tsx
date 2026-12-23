@@ -1,4 +1,5 @@
 'use client';
+import {DepartmentCommunityActivities} from './civic-access';
 import { useEffect, useState, useRef } from 'react';
 import { tr } from '../lib/i18n';
 import { ApiError } from '../lib/api';
@@ -163,6 +164,7 @@ export default function StaffDesk({ department, ...props }: WorkspaceProps & { d
           'team',
           'coordination',
           'jurisdiction',
+          'communityActivities',
           'siteEvidence',
           'notifications',
           'guide',
@@ -208,6 +210,7 @@ export default function StaffDesk({ department, ...props }: WorkspaceProps & { d
       {department && show('coordination') && (
         <SupportRequests {...props} cases={cases} onChange={refresh} />
       )}
+      {department && show('communityActivities') && <DepartmentCommunityActivities {...props} />}
       {department && show('jurisdiction') && (
         <JurisdictionTransfers {...props} cases={cases} onRefresh={refresh} />
       )}

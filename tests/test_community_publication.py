@@ -13,6 +13,7 @@ from backend.app.models.registry import (
     GrievanceRelation, Permission, Role, RolePermission, User, UserRole,
 )
 from backend.app.services import community_incidents as incidents
+from backend.app.services import community_participation as participation
 
 
 @pytest.mark.skipif(os.getenv("RUN_DB_INTEGRATION") != "1", reason="Disposable PostgreSQL only")
@@ -66,15 +67,41 @@ async def check_publication(db):
         async with db.begin():
             db.add(GrievanceRelation(source_grievance_id=gid, target_grievance_id=cases[0],
                 relation_type="related_incident", confirmation_status="confirmed"))
+    with pytest.raises(HTTPException) as missing_consent:
+        await incidents.publish(db, cases[0], reviewer, True)
+    assert missing_consent.value.status_code == 409
+    await incidents.set_public_consent(db, cases[0], actor, True)
     publication = await incidents.publish(db, cases[0], reviewer, True)
     pid = UUID(publication["id"])
     assert (await incidents.subscribe(db, pid, actor, True, True))["status"] == "subscribed"
+    supporter = Principal(frozenset({("citizen:self", None)}), users[1])
+    assert (await participation.support_issue(db, supporter, pid, True))["support_count"] == 1
+    assert (await participation.support_issue(db, supporter, pid, True))["support_count"] == 1
+    assert (await participation.support_issue(db, supporter, pid, False))["support_count"] == 0
+    with pytest.raises(HTTPException) as own_support:
+        await participation.support_issue(db, actor, pid, True)
+    assert own_support.value.status_code == 409
     async with db.begin():
         views = (await incidents.listing(db, actor, 0))["incidents"]
         view = next(v for v in views if v["id"] == str(pid))
         assert view["affected"] and view["subscribed"]
         assert "Synthetic ward" not in str(view) and cases[0].hex not in str(view)
-    await incidents.publish(db, cases[0], reviewer, False)
+    await incidents.set_public_consent(db, cases[0], actor, False)
     async with db.begin():
         assert not any(v["id"] == str(pid) for v in (await incidents.listing(db, actor, 0))["incidents"])
+        assert not any(v["id"] == str(pid) for v in (await incidents.public_listing(db, 0))["incidents"])
+        assert await db.get(Grievance, cases[0]) is not None
     assert (await incidents.subscribe(db, pid, actor, False, False))["status"] == "unsubscribed"
+    sensitive_category, sensitive_case = uuid4(), uuid4()
+    async with db.begin():
+        db.add(GrievanceCategory(id=sensitive_category, code=sensitive_category.hex,
+            name="Sensitive QA category", responsible_department_id=dept, sensitive=True, identity_hiding=True))
+        await db.flush()
+        db.add(Grievance(id=sensitive_case, public_reference=sensitive_case.hex, citizen_id=people[0],
+            category_id=sensitive_category, title="Private issue", description="Sensitive personal matter",
+            locality_code="Synthetic ward", status="triage", submitted_at=now, due_at=now+timedelta(days=3)))
+        await db.flush()
+        db.add(GrievanceDepartment(grievance_id=sensitive_case, department_id=dept, involvement_type="primary"))
+    with pytest.raises(HTTPException) as sensitive_consent:
+        await incidents.set_public_consent(db, sensitive_case, actor, True)
+    assert sensitive_consent.value.status_code == 409

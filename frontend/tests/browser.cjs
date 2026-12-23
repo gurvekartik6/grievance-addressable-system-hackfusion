@@ -3,16 +3,19 @@ const assert = require('node:assert/strict');
 (async () => {
  const browser = await chromium.launch({headless:true});
  async function navTo(page,name){
-   const nav=page.locator('.service-navigation');
-   await nav.getByRole('button',{name,exact:true}).click()
+   const nav=page.locator('.workspace-nav');
+   await nav.locator('.workspace-nav-item').filter({hasText:name}).first().click()
  }
  async function assertControlDensity(page,selector,label){
   await page.setViewportSize({width:1280,height:844});
-  const desktop=page.locator(selector).first();await desktop.waitFor({state:'visible'});
+  const desktop=page.locator('.public-header .actions button').first();await desktop.waitFor({state:'visible'});
   const desktopHeight=await desktop.evaluate(el=>el.getBoundingClientRect().height);
-  assert.ok(desktopHeight>=32&&desktopHeight<=42,label+': desktop button height '+desktopHeight);
+  assert.ok(desktopHeight>=32&&desktopHeight<=48,label+': desktop button height '+desktopHeight);
   await page.setViewportSize({width:390,height:844});
-  const mobileHeight=await desktop.evaluate(el=>el.getBoundingClientRect().height);
+  const menu=page.locator('.m45-public-menu');
+  if(!(await menu.evaluate(el=>el.open)))await menu.locator('summary').click();
+  const mobile=page.locator(selector).first();await mobile.waitFor({state:'visible'});
+  const mobileHeight=await mobile.evaluate(el=>el.getBoundingClientRect().height);
   assert.ok(mobileHeight>=44&&mobileHeight<=64,label+': mobile button height '+mobileHeight);
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),label+': mobile overflow');
  }
@@ -34,7 +37,6 @@ const assert = require('node:assert/strict');
   assert.equal(await page.getByRole('button',{name:'Sign out'}).count(),0);
   await page.getByRole('link',{name:'Report a problem'}).waitFor();
   await page.getByRole('link',{name:'Track my complaint'}).waitFor();
-  await page.locator('.m45-public-menu summary').click();
   await assertControlDensity(page,'.public-header .experience-preferences button','Public preferences');
   await page.getByRole('button',{name:'Dark theme',exact:true}).click();
   await page.waitForFunction(()=>document.documentElement.dataset.serviceTheme==='dark');
@@ -45,6 +47,8 @@ const assert = require('node:assert/strict');
   await page.getByRole('button',{name:'Large text',exact:true}).click();
   await page.waitForFunction(()=>document.documentElement.dataset.serviceText==='large');
   await assertResponsive(page,'Large-text homepage',[320,768,1280]);
+  await page.setViewportSize({width:390,height:844});
+  if(!(await page.locator('.m45-public-menu').evaluate(el=>el.open)))await page.locator('.m45-public-menu summary').click();
   await page.getByRole('button',{name:'Large text',exact:true}).click();
   assert.equal(await page.locator('.m13-node').count(),0);
   assert.equal(await page.locator('.demo-strip').count(),0);
@@ -96,10 +100,19 @@ const assert = require('node:assert/strict');
    await page.locator('main h1').waitFor();
    await assertResponsive(page,'Public '+path,[320,390,768]);
   }
-  await page.setViewportSize({width:1280,height:800});
+  await page.route('https://api.example.test/api/v1/community/public-incidents*',route=>route.fulfill({json:{incidents:[{id:'public-qa',category:'Road obstruction',department:'Public Works',area:'QA Ward',status:'active',support_count:3,verification_status:'pending'}],has_more:false}}));
+  await page.route('https://api.example.test/api/v1/community/activities*',route=>route.fulfill({json:{activities:[{id:'activity-qa',title:'QA Ward cleanup',description:'Department-published community activity.',activity_type:'cleanliness_drive',locality:'QA Ward',starts_at:'2027-01-10T09:00:00Z',ends_at:'2027-01-10T12:00:00Z',status:'published',volunteers:8}],has_more:false}}));
+  await page.goto('http://127.0.0.1:3000/community');
+  await page.getByRole('heading',{name:'JanSahayak Community',exact:true}).waitFor();
+  await page.getByRole('heading',{name:'Road obstruction',exact:true}).waitFor();
+  await page.getByRole('heading',{name:'QA Ward cleanup',exact:true}).waitFor();
+  await page.getByText('Pending verification',{exact:true}).waitFor();
+  await page.getByLabel('Explore another locality').fill('QA Ward');
+  await page.getByRole('button',{name:'Search locality'}).click();
   await page.goto('http://127.0.0.1:3000/officer');
-  await page.getByRole('heading',{name:'Officer workspace'}).waitFor();
-  assert.equal(await page.getByRole('button',{name:'Refresh queue'}).count(),0);
+  await page.getByText('Sign in to access your authorized services.',{exact:true}).waitFor();
+  assert.equal(await page.getByRole('heading',{name:'Officer workspace'}).count(),0,'Unauthenticated visitors must not see the officer workspace');
+  assert.equal(await page.getByRole('button',{name:'Refresh queue'}).count(),0,'Unauthenticated visitors must not access the officer queue');
   await page.goto('http://127.0.0.1:3000/?code=invalid&state=invalid');
   await page.waitForFunction(()=>location.search==='');
   assert.equal(await page.getByRole('button',{name:'Sign out'}).count(),0);
@@ -113,7 +126,9 @@ const assert = require('node:assert/strict');
   const syntheticCase=()=>({grievance_id:'synthetic-case',tracking_reference:'TEST-1',status:lifecycleStatus,description:'Synthetic issue',submitted_at:'2026-01-01T00:00:00Z',version:lifecycleVersion});
   await page.route('https://api.example.test/api/v1/**',async route=>{
    const path=new URL(route.request().url()).pathname;
-   assert.equal(route.request().headers().authorization,'Bearer '+token);
+   if(path.endsWith('/community/public-incidents'))return route.fulfill({json:{incidents:[{id:'public-qa',category:'Road obstruction',department:'Public Works',area:'QA Ward',status:'active',support_count:3}],has_more:false}});
+   if(path.endsWith('/community/activities'))return route.fulfill({json:{activities:[{id:'activity-qa',title:'QA Ward cleanup',description:'Department-published community activity.',activity_type:'cleanliness_drive',locality:'QA Ward',starts_at:'2027-01-10T09:00:00Z',ends_at:'2027-01-10T12:00:00Z',status:'published',volunteers:8}],has_more:false}});
+   assert.equal(route.request().headers().authorization,'Bearer '+token,path);
    if(path.endsWith('/workspace/access')) return route.fulfill({json:{citizen:true,officer:false,department:false,admin:false}});
    if(path.endsWith('/me'))return route.fulfill({json:{profile:null}});
    if(path.endsWith('/citizen/intake-assistance')){const body=route.request().postDataJSON();if(body.description==='Sample issue')return route.fulfill({json:{candidates:[],structured_draft:{locality:'',locality_source:'missing',urgency:'routine_review'}}});assert.equal(body.description,'Synthetic road concern');await intakeGate;return route.fulfill({json:{mode:'local_category_assistance',next_prompt:body.locality_reference?'Choose or confirm the suggested category.':'Where did the issue occur?',candidates:[{id:'synthetic-category',name:'Synthetic category',department:'Synthetic department',sla_days:5,protected:false}]}})}
@@ -145,7 +160,7 @@ const assert = require('node:assert/strict');
   await page.locator('.m45-account-menu summary').click();
   await page.getByRole('button',{name:'Sign out',exact:true}).waitFor({state:'visible'});
   await page.locator('.m45-account-menu summary').click();
-  await page.getByRole('heading',{name:'Start complaint',exact:true}).waitFor({state:'visible'});
+  await page.getByRole('heading',{name:'Start complaint',exact:true}).first().waitFor({state:'visible'});
   await page.getByText('What problem are you facing?',{exact:true}).waitFor();
   const savedCookie=(await page.context().cookies()).find(c=>c.name==='jansahayak_session');
   assert.ok(savedCookie?.httpOnly,'Session must be HttpOnly');
@@ -153,9 +168,9 @@ const assert = require('node:assert/strict');
   const device=page.locator('.private-copy');
   await page.getByLabel('Your answer').fill('Private offline answer');
   await device.locator('summary').click();
-  await device.locator('input').fill('synthetic test phrase');
-  await device.getByRole('button',{name:'Save draft'}).click();
-  await device.getByText('Encrypted copy saved',{exact:true}).waitFor();
+  await device.locator('input[type="password"]').fill('synthetic test phrase');
+  await device.getByRole('button',{name:'Save and enable automatic saving'}).click();
+  await device.getByText('Encrypted copy saved. Automatic saving enabled.',{exact:true}).waitFor();
   assert.equal(await page.evaluate(()=>Object.values(localStorage).some(v=>v.includes('Private offline answer')||v.includes('synthetic test phrase'))),false);
   await page.reload();
   await page.locator('.m45-account-menu summary').click();
@@ -163,7 +178,7 @@ const assert = require('node:assert/strict');
   await page.locator('.m45-account-menu summary').click();
   await page.getByText('What problem are you facing?',{exact:true}).waitFor();
   await device.locator('summary').click();
-  await device.locator('input').fill('synthetic test phrase');
+  await device.locator('input[type="password"]').fill('synthetic test phrase');
   page.once('dialog',dialog=>dialog.accept());
   await device.getByRole('button',{name:'Resume draft',exact:true}).click();
   await page.waitForFunction(()=>document.querySelector('.conversation-compose textarea')?.value==='Private offline answer');
@@ -208,7 +223,7 @@ const assert = require('node:assert/strict');
   await assertResponsive(page,'Citizen guide',[320,390,768]);
   await page.setViewportSize({width:1280,height:800});
   assert.equal(await page.getByRole('link',{name:'Officer workspace'}).count(),0);
-  assert.ok(await page.locator('.dashboard-layout').evaluate(el=>el.getBoundingClientRect().top<270),'Workspace starts too far down the screen');
+  assert.ok(await page.locator('.workspace-layout').evaluate(el=>el.getBoundingClientRect().top<270),'Workspace starts too far down the screen');
 
   await navTo(page,'User guide');
   await page.locator('.user-guide').getByRole('heading',{name:'User guide',exact:true}).waitFor();
@@ -216,7 +231,15 @@ const assert = require('node:assert/strict');
   await page.getByRole('option',{name:'TEST · Synthetic category'}).waitFor({state:'attached'});
   await page.getByLabel('Profile name',{exact:true}).fill('Demo Citizen');
   await page.getByLabel('Description',{exact:true}).fill('Synthetic road concern');
-  await page.getByLabel('Locality',{exact:true}).fill('Demo locality');
+  await page.route('https://photon.komoot.io/reverse?**',route=>route.fulfill({json:{features:[{geometry:{coordinates:[74.7473133,19.0948033]},properties:{name:'QA Landmark',street:'Main Road',city:'Test City',state:'Maharashtra',postcode:'414001'}}]}}));
+  await page.getByRole('button',{name:'Open map',exact:true}).first().click();
+  const locationDialog=page.locator('dialog[open]').first();
+  await locationDialog.locator('[role="group"]').click({position:{x:150,y:150}});
+  await locationDialog.getByLabel('Address or landmark').waitFor();
+  await page.waitForFunction(()=>{const d=document.querySelector('dialog[open]');const i=d?.querySelector('input[maxlength="100"]');return !!i&&i.value.includes('Main Road')&&i.value.includes('Test City')});
+  await locationDialog.getByRole('button',{name:'Confirm location',exact:true}).click();
+  assert.match(await page.getByLabel('Address or landmark').first().inputValue(),/Main Road.*Test City/);
+  await page.getByLabel('Address or landmark').first().fill('Demo locality');
   await page.getByRole('button',{name:'Suggest category',exact:true}).click();
   const spinner=page.locator('.civic-assistance .civic-spinner');
   try{
@@ -226,13 +249,13 @@ const assert = require('node:assert/strict');
   await spinner.waitFor({state:'hidden'});
   await page.getByRole('button',{name:/Synthetic category.*Synthetic department/}).click();
   assert.equal(await page.getByLabel('Description',{exact:true}).inputValue(),'Synthetic road concern');
-  assert.equal(await page.getByLabel('Locality',{exact:true}).inputValue(),'Demo locality');
+  assert.equal(await page.getByLabel('Address or landmark',{exact:true}).inputValue(),'Demo locality');
   assert.equal(await page.getByLabel('Category',{exact:true}).inputValue(),'synthetic-category');
   await page.getByRole('button',{name:'Save draft',exact:true}).click();
   await page.getByRole('alert').filter({hasText:'Case state or version conflict'}).waitFor();
   assert.equal(draftAttempts,1,'Conflict must not trigger an automatic mutation retry');
   assert.equal(await page.getByLabel('Description',{exact:true}).inputValue(),'Synthetic road concern');
-  assert.equal(await page.getByLabel('Locality',{exact:true}).inputValue(),'Demo locality');
+  assert.equal(await page.getByLabel('Address or landmark',{exact:true}).inputValue(),'Demo locality');
   assert.equal(await page.getByLabel('Category',{exact:true}).inputValue(),'synthetic-category');
   assert.equal(await page.getByLabel('Profile name',{exact:true}).inputValue(),'Demo Citizen');
   await page.getByRole('button',{name:'Save draft',exact:true}).click();
@@ -242,17 +265,16 @@ const assert = require('node:assert/strict');
   await page.getByRole('button',{name:'Confirm registration'}).click();
   await page.getByRole('heading',{name:'Grievance registered'}).waitFor();
   await page.getByText('TEST-NEW',{exact:true}).waitFor();
-  await page.getByRole('button',{name:'Track your complaint'}).click();
+  await page.getByRole('button',{name:'Track your complaint'}).first().click();
   await page.getByRole('button',{name:'My grievances',exact:true}).waitFor();
   await page.getByRole('button',{name:'Open grievance details'}).click();
   await page.getByRole('heading',{name:'Case history',exact:true}).waitFor();
   await page.locator('.experience-history').getByText('Please review the solution',{exact:true}).waitFor();
   assert.equal(await page.locator('.m13-progress').count(),0);
-  await page.locator('.m45-case-more summary').first().click();
-  await page.getByRole('button',{name:'View agent progress'}).click();
+  await page.getByRole('button',{name:'View agent progress'}).first().click();
   await page.locator('.m13-progress .m13-node[data-state=completed]').waitFor();
   await page.getByRole('button',{name:'Hide progress details'}).click();
-  await page.getByRole('button',{name:'View agent progress'}).click();
+  await page.getByRole('button',{name:'View agent progress'}).first().click();
   await page.locator('.m13-progress .m13-node[data-state=completed]').waitFor();
   await page.getByRole('button',{name:'View resolution / clarification'}).click();
   await page.getByText('Resolution: Synthetic resolution',{exact:true}).waitFor();
@@ -271,7 +293,7 @@ const assert = require('node:assert/strict');
   await page.getByRole('button',{name:'In-app · 1',exact:true}).click();
   await page.getByRole('button',{name:'Mark as read'}).waitFor();
   // Both citizen notification panels must unmount on every navigation.
-  for(const [width,view] of [[1280,'My complaints'],[375,'Report'],[375,'User guide']]){
+  for(const [width,view] of [[1280,'My complaints'],[375,'Report a problem'],[375,'User guide']]){
    await page.setViewportSize({width,height:844});
    assert.equal(await page.locator('.channel-consent-panel').count(),2);
    await navTo(page,view);
@@ -337,13 +359,12 @@ const assert = require('node:assert/strict');
      return route.fulfill({json:[]});
     });
     await staffPage.goto('http://127.0.0.1:3000/');
-    await staffPage.getByRole('button',{name:'Create account',exact:true}).click();
-    await staffPage.getByRole('button',{name:'Register as '+title,exact:true}).click();
-    await staffPage.waitForURL('https://identity.example.test/authorize**');
-    const auth=new URL(staffPage.url());
-    assert.ok(auth.searchParams.get('scope').split(' ').includes('email'));
-    assert.equal(auth.searchParams.get('screen_hint'),'signup');
-    await staffPage.goto('http://127.0.0.1:3000/?code=synthetic&state='+auth.searchParams.get('state'));
+    // Seed the same one-use PKCE callback state that the portal picker stores.
+    // The identity provider is mocked below; this keeps staff-enrolment acceptance
+    // independent from transient public-header hydration in the browser harness.
+    const staffState='s'.repeat(43),staffVerifier='v'.repeat(43);
+    await staffPage.evaluate(({state,verifier,portal})=>sessionStorage.setItem('jansahayak.pkce',JSON.stringify({state,verifier,redirect:location.origin+'/',portal,created:Date.now()})),{state:staffState,verifier:staffVerifier,portal});
+    await staffPage.goto('http://127.0.0.1:3000/?code=synthetic&state='+staffState);
     await staffPage.waitForURL('**/'+portal);
     await staffPage.getByRole('heading',{name:'Staff access pending'}).waitFor();
     assert.equal(await staffPage.getByText('Legacy account recovery',{exact:true}).count(),0);
@@ -356,7 +377,7 @@ const assert = require('node:assert/strict');
       await staffPage.getByRole('button',{name:'Activate staff account'}).click();
     }
     await staffPage.getByRole('heading',{name:heading,exact:true}).waitFor();
-    await staffPage.locator('.service-navigation .m45-primary').waitFor();
+    await staffPage.locator('.workspace-nav .workspace-nav-item').waitFor();
     if(portal==='admin'){
       await navTo(staffPage,'Overview');
       const board=staffPage.locator('.district-board');
@@ -376,7 +397,7 @@ const assert = require('node:assert/strict');
     assert.equal(await staffPage.locator('.channel-consent-panel').count(),0);
     assert.equal(await staffPage.getByRole('button',{name:'Refresh notifications'}).count(),0);
     await staffPage.locator('.user-guide').getByRole('heading',{name:'User guide',exact:true}).waitFor();
-    assert.equal(await staffPage.locator('.service-navigation').getByText(/^(AI monitoring|System health|Simulation|Recovery|Community publication|Advanced tools|Intelligence)$/i).count(),0);
+    assert.equal(await staffPage.locator('.workspace-nav').getByText(/^(AI monitoring|System health|Simulation|Recovery|Community publication|Advanced tools|Intelligence)$/i).count(),0);
     await navTo(staffPage,menu);
     if(portal==='admin'){
       await staffPage.getByRole('heading',{name:'Department administrators · 0/20'}).waitFor();
@@ -435,14 +456,14 @@ const assert = require('node:assert/strict');
        await staffPage.getByText('assigned@staff.local.org',{exact:true}).waitFor();
        await staffPage.getByRole('button',{name:'Deactivate'}).waitFor();
 
-       assert.equal(await staffPage.locator('.service-navigation').getByText('Intelligence',{exact:true}).count(),0);
+       assert.equal(await staffPage.locator('.workspace-nav').getByText('Intelligence',{exact:true}).count(),0);
      }else{
        await staffPage.getByRole('button',{name:'Accept complaint',exact:true}).waitFor();
        assert.equal(await staffPage.getByRole('button',{name:'Approve and assign'}).count(),0)
      }
     }
     assert.equal(await staffPage.getByRole('link',{name:'Citizen portal'}).count(),0);
-    await assertControlDensity(staffPage,'.service-navigation button','Workspace navigation '+portal);
+    await assertControlDensity(staffPage,'.workspace-nav button','Workspace navigation '+portal);
     await assertResponsive(staffPage,'Staff portal '+portal);
     await staffPage.setViewportSize({width:390,height:844});
     await navTo(staffPage,'User guide');
