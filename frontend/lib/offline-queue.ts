@@ -38,7 +38,7 @@ export type OfflineOperation = {
 };
 
 const DB_NAME = 'jansahayak-offline-workflows';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const OPERATIONS = 'operations';
 const META = 'metadata';
 
