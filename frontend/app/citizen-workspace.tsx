@@ -99,6 +99,7 @@ export default function CitizenWorkspace(props:WorkspaceProps){
     baseVersion:life?.version??null,dependsOn:[],createdAtClient:new Date().toISOString(),
     attemptCount:0,nextAttemptAt:Date.now(),syncState:'queued',lastErrorCode:null,serverReceipt:null});
    LifeText('');
+   controller.M('Decision securely queued. It is not official until the server acknowledges it after reconnection.');
    return true;
   }
   await api(lifeBase(lifeId)+path,'POST',body);Life(null);LifeText('');Timeline([]);TimelineId('');
@@ -117,7 +118,7 @@ export default function CitizenWorkspace(props:WorkspaceProps){
  useEffect(()=>{if(!show('register'))Telephone(false)},[controller.view]);
  const field=(k:keyof Fields,v:string)=>{F(s=>({...s,[k]:v}));CF(false)};
  return <WorkspaceFrame controller={controller} props={props} route={0} menus={['chat','tracking','register','community','siteEvidence','assistance','profile','notifications','guide','overview']}>
- <OfflineCitizenCache token={token} lang={lang} online={online} value={cases} restore={CS} onUnlock={OfflineSession} onSynced={()=>void run(async()=>{CS(await api<Case[]>('/citizen/grievances?offset='+caseOffset+'&limit=50'));})}/>
+ <OfflineCitizenCache token={token} lang={lang} online={online} value={{cases,life,lifeId,timeline,timelineId}} restore={(snapshot)=>{CS(snapshot.cases);Life(snapshot.life);LifeId(snapshot.lifeId||'');Timeline(snapshot.timeline||[]);TimelineId(snapshot.timelineId||'');}} onUnlock={OfflineSession} onSynced={()=>void run(async()=>{CS(await api<Case[]>('/citizen/grievances?offset='+caseOffset+'&limit=50'));if(lifeId)await loadLife(lifeId);})}/>
  {(show('chat')||show('register'))&&<Panel title={w[4]}><div className="citizen-intake-options"><button type="button" aria-pressed={show('chat')&&!telephone} onClick={()=>{Telephone(false);View('chat')}}>{intakeLabels[0]}</button><button type="button" aria-pressed={show('register')&&!telephone} onClick={()=>{Telephone(false);View('register')}}>{intakeLabels[1]}</button><button type="button" aria-pressed={telephone} onClick={()=>{Telephone(true);View('register')}}>{intakeLabels[2]}</button></div><div className="citizen-intake-secondary"><button className="civic-outline" type="button" onClick={()=>{Telephone(false);View('tracking');void run(async()=>{CS(await api<Case[]>('/citizen/grievances'));CaseOffset(0)},true)}}>{tr(lang,'Track your complaint')}</button></div></Panel>}
  {show('register')&&telephone&&<Panel title={intakeLabels[2]}><CitizenContact token={token} lang={lang} logout={logout}/></Panel>}
  <div hidden={!show('chat')} className="pwa-conversation-container"><Panel title={w[4]}><CitizenConversation token={token} lang={lang} categories={categories} profileName={name} logout={logout} onForm={()=>{Telephone(false);View('register')}} onEvidence={()=>{View('siteEvidence');void run(async()=>{CS(await api<Case[]>('/citizen/grievances'));CaseOffset(0)},true)}} onTrack={()=>{View('tracking');void run(async()=>{CS(await api<Case[]>('/citizen/grievances'));CaseOffset(0)},true)}} onReloadCategories={()=>void run(async()=>C(await loadCategories()),true)}/></Panel></div>
