@@ -1,0 +1,117 @@
+/* JanSahayak AI — consolidated role-workspace layout contract.
+   This file is intentionally imported last. It changes presentation only:
+   no route, request, authorization, state-transition, or persistence behavior. */
+.civic-workspace{
+  --portal-gap:clamp(14px,1.6vw,22px);
+  --portal-radius:14px;
+  --portal-border:var(--wx-line,#dce5e2);
+  --portal-panel:var(--wx-surface,#fff);
+  --portal-muted:var(--wx-muted,#64748b);
+  min-width:0;
+}
+.civic-workspace #workspace-content,
+.civic-workspace .civic-pagebar{width:min(100% - 32px,1500px);max-width:1500px;box-sizing:border-box}
+.civic-workspace .workspace-layout{
+  display:grid;
+  grid-template-columns:minmax(232px,270px) minmax(0,1fr);
+  align-items:start;
+  gap:var(--portal-gap);
+  width:100%;
+  min-width:0;
+}
+.civic-workspace .workspace-sidebar{
+  position:sticky;
+  inset-block-start:14px;
+  align-self:start;
+  width:100%;
+  min-width:0;
+  max-height:calc(100dvh - 28px);
+  overflow:auto;
+  overscroll-behavior:contain;
+  box-sizing:border-box;
+  border:1px solid var(--portal-border);
+  border-radius:var(--portal-radius);
+  background:var(--portal-panel);
+}
+.civic-workspace .workspace-nav{min-width:0;max-height:none;overflow:visible}
+.civic-workspace .workspace-nav-group{min-width:0}
+.civic-workspace .workspace-nav-item{
+  width:100%;
+  min-width:0;
+  min-height:44px;
+  box-sizing:border-box;
+}
+.civic-workspace .workspace-nav-copy{flex:1 1 auto;min-width:0}
+.civic-workspace .workspace-nav-copy strong{overflow-wrap:anywhere;white-space:normal}
+.civic-workspace .workspace-main,
+.civic-workspace .workspace-main>fieldset,
+.civic-workspace .workspace-main>fieldset>*{min-width:0;max-width:100%;box-sizing:border-box}
+.civic-workspace .workspace-main{width:100%;align-content:start}
+.civic-workspace .workspace-main :is(.case-browser,.case-index,.m45-case-detail,.district-board,.district-insights,.workspace-quickstart){width:100%;min-width:0;max-width:100%;box-sizing:border-box}
+.civic-workspace .workspace-main :is(.metric-grid,.m45-kpis,.workspace-shortcut-grid){display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:10px;min-width:0}
+.civic-workspace .workspace-main :is(.table-scroll){width:100%;max-width:100%;overflow-x:auto;overscroll-behavior-inline:contain}
+.civic-workspace .workspace-main table{width:100%;border-collapse:collapse}
+.civic-workspace .workspace-main :is(th,td){overflow-wrap:anywhere;vertical-align:top}
+.civic-workspace .case-browser .case-index{padding:0;border:0;background:transparent;box-shadow:none}
+.civic-workspace .inbox-rows{display:grid;gap:9px;min-width:0}
+.civic-workspace .inbox-rows .desk-row{
+  display:grid;
+  grid-template-columns:minmax(0,1.5fr) minmax(100px,.7fr) minmax(130px,.8fr) auto;
+  align-items:center;
+  gap:12px;
+  min-width:0;
+  padding:14px;
+  border:1px solid var(--portal-border);
+  border-radius:12px;
+  background:var(--portal-panel);
+}
+.civic-workspace .inbox-rows .desk-row>*{min-width:0}
+.civic-workspace .inbox-rows .desk-row p{margin:.25rem 0;overflow-wrap:anywhere}
+.civic-workspace .inbox-rows .desk-row button{justify-self:end;white-space:nowrap}
+.civic-workspace .desk-filter{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) auto;align-items:end;gap:10px;min-width:0}
+.civic-workspace :is(input,select,textarea,button){max-width:100%;box-sizing:border-box}
+.civic-workspace :is(input,select,textarea){min-width:0}
+.civic-workspace :is(button,a,[role=button]):focus-visible{
+  outline:3px solid color-mix(in srgb,var(--wx-green2,#087e78) 65%,white);
+  outline-offset:2px;
+}
+.civic-workspace .case-brief .case-facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr));gap:10px}
+.civic-workspace .case-brief .case-facts>div{min-width:0}
+.civic-workspace .desk-report{white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:1050px){
+  .civic-workspace .workspace-layout{grid-template-columns:minmax(0,1fr)}
+  .civic-workspace .workspace-sidebar{position:static;max-height:none;overflow:visible}
+  .civic-workspace .workspace-nav{display:flex;align-items:stretch;gap:8px;overflow-x:auto;overflow-y:hidden;padding:5px 2px 9px;scrollbar-width:thin}
+  .civic-workspace .workspace-nav-group{display:contents}
+  .civic-workspace .workspace-nav-group h2{display:none}
+  .civic-workspace .workspace-nav-item{flex:0 0 auto;width:auto;min-height:42px}
+  .civic-workspace .workspace-nav-copy small,
+  .civic-workspace .workspace-nav-active{display:none}
+  .civic-workspace .workspace-sidebar-foot{display:none}
+}
+@media(max-width:720px){
+  .civic-workspace #workspace-content,
+  .civic-workspace .civic-pagebar{width:calc(100% - 24px)}
+  .civic-workspace .workspace-layout{gap:11px;margin-block:10px 20px}
+  .civic-workspace .workspace-sidebar{padding:10px;border-radius:12px}
+  .civic-workspace .workspace-sidebar-heading{display:flex;padding:2px 3px 9px}
+  .civic-workspace .workspace-nav{gap:6px;margin:0}
+  .civic-workspace .workspace-nav-item{padding:6px 9px;gap:6px}
+  .civic-workspace .workspace-nav-icon{width:27px;height:27px;flex-basis:27px}
+  .civic-workspace .workspace-nav-copy strong{font-size:.76rem;white-space:nowrap}
+  .civic-workspace .inbox-rows .desk-row{grid-template-columns:minmax(0,1fr) auto;gap:8px;padding:12px}
+  .civic-workspace .inbox-rows .desk-row>div:first-child{grid-column:1/-1}
+  .civic-workspace .inbox-rows .desk-row button{grid-column:1/-1;justify-self:stretch;width:100%}
+  .civic-workspace .desk-filter{grid-template-columns:minmax(0,1fr)}
+  .civic-workspace .workspace-main :is(.metric-grid,.m45-kpis,.workspace-shortcut-grid){grid-template-columns:repeat(2,minmax(0,1fr))}
+  .civic-workspace .workspace-main :is(section,article,.workspace-detail,.workspace-quickstart){min-width:0}
+}
+@media(max-width:390px){
+  .civic-workspace .workspace-main :is(.metric-grid,.m45-kpis,.workspace-shortcut-grid){grid-template-columns:minmax(0,1fr)}
+  .civic-workspace .inbox-rows .desk-row{grid-template-columns:minmax(0,1fr)}
+  .civic-workspace .inbox-rows .desk-row>div:first-child,
+  .civic-workspace .inbox-rows .desk-row button{grid-column:auto}
+}
+@media(prefers-reduced-motion:reduce){
+  .civic-workspace *,.civic-workspace *::before,.civic-workspace *::after{scroll-behavior:auto!important;animation:none!important;transition:none!important}
+}
