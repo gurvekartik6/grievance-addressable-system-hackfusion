@@ -14,7 +14,7 @@ import CitizenConversation from './citizen-conversation';
 import {usePwa} from './pwa-provider';
 import OfflineCitizenCache from './offline-citizen-cache';
 import {encryptOfflineValue} from '../lib/offline-crypto';
-import {enqueueOfflineOperation} from '../lib/offline-queue';
+import {enqueueOfflineOperation,listOfflineOperations} from '../lib/offline-queue';
 import {AssistedConsent,CommunityIncidents,SiteEvidence} from './civic-access';
 import VoiceInput from './voice-input';
 import {CitizenAssistant,CitizenProgress} from './agent-experience';
@@ -120,7 +120,18 @@ export default function CitizenWorkspace(props:WorkspaceProps){
  useEffect(()=>{if(!show('register'))Telephone(false)},[controller.view]);
  const field=(k:keyof Fields,v:string)=>{F(s=>({...s,[k]:v}));CF(false)};
  return <WorkspaceFrame controller={controller} props={props} route={0} menus={['chat','tracking','register','community','siteEvidence','assistance','profile','notifications','guide','overview']}>
- <OfflineCitizenCache token={token} lang={lang} online={online} value={{cases,life,lifeId,timeline,timelineId,lifeText}} restore={(snapshot)=>{CS(snapshot.cases);Life(snapshot.life);LifeId(snapshot.lifeId||'');Timeline(snapshot.timeline||[]);TimelineId(snapshot.timelineId||'');LifeText(snapshot.lifeText||'');}} onUnlock={OfflineSession} onSynced={()=>void run(async()=>{CS(await api<Case[]>('/citizen/grievances?offset='+caseOffset+'&limit=50'));if(lifeId)await loadLife(lifeId);})}/>
+ <OfflineCitizenCache token={token} lang={lang} online={online} value={{cases,life,lifeId,timeline,timelineId,lifeText}} restore={(snapshot)=>{CS(snapshot.cases);Life(snapshot.life);LifeId(snapshot.lifeId||'');Timeline(snapshot.timeline||[]);TimelineId(snapshot.timelineId||'');LifeText(snapshot.lifeText||'');}} onUnlock={OfflineSession} onSynced={(context)=>void run(async()=>{
+ CS(await api<Case[]>('/citizen/grievances?offset='+caseOffset+'&limit=50'));
+ const acknowledged=await listOfflineOperations(context.accountBinding,['acknowledged']);
+ const created=acknowledged.find(item=>item.operationId===draftOperationId&&item.serverReceipt);
+ if(created?.serverReceipt){
+  const result=JSON.parse(created.serverReceipt) as {draft_id?:string};
+  if(result.draft_id){const saved=await api<Draft>('/citizen/drafts/'+encodeURIComponent(result.draft_id));D(saved);F(saved.draft_fields);DraftOperationId('');}
+ }
+ const confirmedOp=acknowledged.find(item=>item.operationId===confirmationOperationId&&item.serverReceipt);
+ if(confirmedOp?.serverReceipt){R(JSON.parse(confirmedOp.serverReceipt));ConfirmationOperationId('');D(null);DraftOperationId('');}
+ if(lifeId)await loadLife(lifeId);
+})}/>
  {(show('chat')||show('register'))&&<Panel title={w[4]}><div className="citizen-intake-options"><button type="button" aria-pressed={show('chat')&&!telephone} onClick={()=>{Telephone(false);View('chat')}}>{intakeLabels[0]}</button><button type="button" aria-pressed={show('register')&&!telephone} onClick={()=>{Telephone(false);View('register')}}>{intakeLabels[1]}</button><button type="button" aria-pressed={telephone} onClick={()=>{Telephone(true);View('register')}}>{intakeLabels[2]}</button></div><div className="citizen-intake-secondary"><button className="civic-outline" type="button" onClick={()=>{Telephone(false);View('tracking');void run(async()=>{CS(await api<Case[]>('/citizen/grievances'));CaseOffset(0)},true)}}>{tr(lang,'Track your complaint')}</button></div></Panel>}
  {show('register')&&telephone&&<Panel title={intakeLabels[2]}><CitizenContact token={token} lang={lang} logout={logout}/></Panel>}
  <div hidden={!show('chat')} className="pwa-conversation-container"><Panel title={w[4]}><CitizenConversation token={token} lang={lang} categories={categories} profileName={name} logout={logout} onForm={()=>{Telephone(false);View('register')}} onEvidence={()=>{View('siteEvidence');void run(async()=>{CS(await api<Case[]>('/citizen/grievances'));CaseOffset(0)},true)}} onTrack={()=>{View('tracking');void run(async()=>{CS(await api<Case[]>('/citizen/grievances'));CaseOffset(0)},true)}} onReloadCategories={()=>void run(async()=>C(await loadCategories()),true)}/></Panel></div>
