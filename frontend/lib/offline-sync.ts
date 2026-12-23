@@ -1,0 +1,100 @@
+'use client';
+
+import { decryptOfflineValue } from './offline-crypto';
+import { getReadyOfflineOperations, listOfflineOperations, updateOfflineOperation, type OfflineOperation } from './offline-queue';
+
+export type SyncReply = {
+  operationId: string;
+  outcome: 'acknowledged' | 'conflict' | 'rejected';
+  receipt?: string;
+  errorCode?: string;
+};
+
+export type SyncTransport = (operations: Array<{
+  operation_id: string; command_type: string; entity_type: string; entity_id: string;
+  payload_version: number; base_version: number | null; depends_on: string[]; payload: unknown;
+}>) => Promise<SyncReply[]>;
+
+export type SyncSummary = { acknowledged: number; conflicts: number; rejected: number; deferred: number };
+
+export async function synchronizeOfflineOperations(input: {
+  accountBinding: string;
+  passphrase: string;
+  transport: SyncTransport;
+  batchSize?: number;
+}): Promise<SyncSummary> {
+  const batchSize = Math.max(1, Math.min(input.batchSize ?? 10, 25));
+  const ready = (await getReadyOfflineOperations(input.accountBinding)).slice(0, batchSize);
+  const summary: SyncSummary = { acknowledged: 0, conflicts: 0, rejected: 0, deferred: 0 };
+  if (!ready.length) return summary;
+
+  const batch: OfflineOperation[] = [];
+  const payloads = [];
+  for (const operation of ready) {
+    try {
+      const payload = await decryptOfflineValue<unknown>(operation.encryptedPayload, input.passphrase);
+      batch.push(operation);
+      payloads.push({
+        operation_id: operation.operationId, command_type: operation.commandType,
+        entity_type: operation.entityType, entity_id: operation.entityId,
+        payload_version: operation.payloadVersion, base_version: operation.baseVersion,
+        depends_on: operation.dependsOn, payload,
+      });
+      await updateOfflineOperation(operation.operationId, input.accountBinding, current => ({
+        ...current, syncState: 'uploading', attemptCount: current.attemptCount + 1,
+      }));
+    } catch {
+      summary.deferred++;
+      await updateOfflineOperation(operation.operationId, input.accountBinding, current => ({
+        ...current, syncState: 'needs_user_action', lastErrorCode: 'OFFLINE_UNLOCK_OR_DECRYPT_FAILED',
+      }));
+    }
+  }
+  if (!batch.length) return summary;
+
+  let replies: SyncReply[];
+  try {
+    replies = await input.transport(payloads);
+  } catch {
+    for (const operation of batch) {
+      await updateOfflineOperation(operation.operationId, input.accountBinding, current => ({
+        ...current, syncState: 'queued', lastErrorCode: 'SYNC_TRANSPORT_UNKNOWN',
+        nextAttemptAt: Date.now() + Math.min(60 * 60_000, 2 ** Math.min(current.attemptCount, 10) * 1000),
+      }));
+    }
+    summary.deferred += batch.length;
+    return summary;
+  }
+
+  const byId = new Map(replies.map(reply => [reply.operationId, reply]));
+  for (const operation of batch) {
+    const reply = byId.get(operation.operationId);
+    if (!reply) {
+      summary.deferred++;
+      await updateOfflineOperation(operation.operationId, input.accountBinding, current => ({
+        ...current, syncState: 'queued', lastErrorCode: 'SYNC_REPLY_MISSING',
+        nextAttemptAt: Date.now() + 5000,
+      }));
+      continue;
+    }
+    if (reply.outcome === 'acknowledged') {
+      summary.acknowledged++;
+      await updateOfflineOperation(operation.operationId, input.accountBinding, current => ({
+        ...current, syncState: 'acknowledged', serverReceipt: reply.receipt ?? null, lastErrorCode: null,
+      }));
+    } else if (reply.outcome === 'conflict') {
+      summary.conflicts++;
+      await updateOfflineOperation(operation.operationId, input.accountBinding, current => ({
+        ...current, syncState: 'conflict', lastErrorCode: reply.errorCode ?? 'SERVER_VERSION_CONFLICT',
+      }));
+    } else {
+      summary.rejected++;
+      await updateOfflineOperation(operation.operationId, input.accountBinding, current => ({
+        ...current, syncState: 'rejected', lastErrorCode: reply.errorCode ?? 'SERVER_REJECTED',
+      }));
+    }
+  }
+  const remaining = await listOfflineOperations(input.accountBinding, ['queued', 'uploading']);
+  summary.deferred += remaining.length;
+  return summary;
+}
