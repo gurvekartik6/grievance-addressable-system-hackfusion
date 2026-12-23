@@ -35,13 +35,13 @@ async function dispatch(token: string, command: Command): Promise<SyncReply> {
       result = await send(token, '/citizen/drafts', 'POST', payload, 'offline:' + command.operation_id);
       break;
     case 'DEPARTMENT_ASSIGN_OFFICER':
-      result = await send(token, '/officer/grievances/' + encodeURIComponent(command.entity_id) + '/assign-officer', 'POST', payload);
+      result = await send(token, '/officer/grievances/' + encodeURIComponent(command.entity_id) + '/assignment/designate', 'POST', payload, 'offline:' + command.operation_id);
       break;
     case 'OFFICER_UPDATE_WORK_ORDER': {
       const orderId = String(payload.order_id ?? '');
       if (!/^[0-9a-f-]{36}$/i.test(orderId)) throw new Error('Invalid work-order reference.');
       const body = { version: payload.version, status: payload.status };
-      result = await send(token, '/officer/grievances/' + encodeURIComponent(command.entity_id) + '/work-orders/' + orderId, 'PATCH', body);
+      result = await send(token, '/officer/grievances/' + encodeURIComponent(command.entity_id) + '/work-orders/' + orderId, 'PATCH', body, 'offline:' + command.operation_id);
       break;
     }
     case 'OFFICER_PROPOSE_RESOLUTION':
