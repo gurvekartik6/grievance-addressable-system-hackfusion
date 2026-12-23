@@ -7,7 +7,7 @@ import json
 from typing import Any
 from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Response
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from backend.app.core.auth import principal
 from backend.app.infrastructure.database.session import get_db_session
 
@@ -113,4 +113,7 @@ async def synchronize(data: OfflineBatch, response: Response,
             outcome = "conflict" if exc.status_code == 409 else "rejected"
             results.append({"operation_id": str(item.operation_id), "outcome": outcome,
                             "error_code": "SERVER_CONFLICT" if outcome == "conflict" else "SERVER_REJECTED"})
+        except (ValidationError, ValueError, TypeError):
+            results.append({"operation_id": str(item.operation_id), "outcome": "rejected",
+                            "error_code": "INVALID_COMMAND_PAYLOAD"})
     return {"protocol_version": 1, "results": results}
