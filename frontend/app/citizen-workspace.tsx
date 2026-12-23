@@ -151,7 +151,7 @@ if(!online){
  const profileOperationId=crypto.randomUUID();
  const encryptedProfile=await encryptOfflineValue({full_name:name.trim(),preferred_language:lang},offlineSession.passphrase);
  await enqueueOfflineOperation({operationId:profileOperationId,accountBinding:offlineSession.accountBinding,actorRole:'citizen',
-  entityType:'citizen_profile',entityId:offlineSession.accountBinding,commandType:'CITIZEN_SAVE_PROFILE',payloadVersion:1,
+  entityType:'citizen_profile',entityId:profileOperationId,commandType:'CITIZEN_SAVE_PROFILE',payloadVersion:1,
   encryptedPayload:encryptedProfile,encryptionKeyId:'pbkdf2-aes-gcm-v1',baseVersion:null,dependsOn:[],
   createdAtClient:new Date().toISOString(),attemptCount:0,nextAttemptAt:Date.now(),
   syncState:'queued',lastErrorCode:null,serverReceipt:null});
