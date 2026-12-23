@@ -60,14 +60,15 @@ async def notify(db,event):
     for uid,code,scope in rows: grants.setdefault(uid,set()).add((code,scope))
     protected=bool(g.is_sensitive or g.identity_hidden or c.sensitive or c.identity_hiding or protected_description(g.description))
     assigned=set((await db.scalars(select(Assignment.assignee_user_id).where(Assignment.grievance_id==g.id,Assignment.status=='assigned',Assignment.assignee_user_id.is_not(None)))).all())
-    if event.event_type in ('grievance.submitted','jurisdiction.transferred') and not settings.isolated_demo_mode:
+    initial_routing = event.event_type in ('grievance.submitted','jurisdiction.transferred')
+    assignment_review = event.event_type in ('review.decision_recorded','enrichment.manual_triage','lifecycle.reopened','lifecycle.clarification_answered')
+    if (initial_routing or assignment_review) and not settings.isolated_demo_mode and g.status in ('submitted','enrichment_pending','enrichment_delayed','triage','human_review','assignment_pending','reopened'):
         from backend.app.services.staff_roles import roster
-        staffed=any(('department:manage',d) in ps for ps in grants.values())
+        staffed = not initial_routing or any(('department:manage',d) in ps for ps in grants.values())
         if not staffed or not any(u['available'] for u in await roster(db,d,protected)):
             from backend.app.services.governance import active_policy
             from backend.app.services.demo_agents import no_officer
-            if g.status in ('submitted','enrichment_pending','enrichment_delayed','triage','human_review','assignment_pending'):
-                await no_officer(db,g,await active_policy(db,c.id))
+            await no_officer(db,g,await active_policy(db,c.id))
     selected=None
     if settings.isolated_demo_mode and event.event_type in ('execution.officer_designated','execution.officer_reassigned','execution.sla_alert','review.decision_recorded','execution.assignment_unavailable'):
         from backend.app.models.registry import DepartmentMembership
