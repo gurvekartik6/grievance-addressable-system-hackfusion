@@ -13,6 +13,7 @@ import '../styles/civic.css';
 import '../styles/premium-system.css';
 import '../styles/workspace-architecture.css';
 import '../styles/signature-experience.css';
+import '../styles/workspace-experience.css';
 import {SessionProvider} from './session';
 import {ToastProvider} from './toast';
 import {PwaProvider} from './pwa-provider';
