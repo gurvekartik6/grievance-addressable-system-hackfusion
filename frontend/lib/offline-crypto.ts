@@ -3,11 +3,12 @@
 const DB = 'jansahayak-offline-workflows';
 const STORE = 'metadata';
 const SALT_KEY = 'device-kdf-salt';
+const VERIFY_KEY = 'device-kdf-verifier';
 const ITERATIONS = 310000;
 
 function openMeta(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open(DB, 1);
+    const request = indexedDB.open(DB, 2);
     request.onupgradeneeded = () => {
       const db = request.result;
       if (!db.objectStoreNames.contains('operations')) {
@@ -68,16 +69,38 @@ export async function initializeOfflineDevice(passphrase: string): Promise<void>
   if (existing) throw new Error('This device already has an offline encryption setup. Unlock it instead.');
   const salt = await getSalt(true);
   if (!salt) throw new Error('Could not initialize device encryption.');
-  await derive(passphrase, salt);
+  const key = await derive(passphrase, salt);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const verifier = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode('jansahayak-offline-device-v1'));
+  const db = await openMeta();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(STORE, 'readwrite');
+    tx.objectStore(STORE).put({ iv: toBase64(iv), data: toBase64(new Uint8Array(verifier)) }, VERIFY_KEY);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+  db.close();
 }
 
 export async function unlockOfflineDevice(passphrase: string): Promise<void> {
   const salt = await getSalt(false);
   if (!salt) throw new Error('Offline device encryption has not been initialized.');
-  await derive(passphrase, salt);
-  const probe = await encryptOfflineValue({ purpose: 'device-unlock-check' }, passphrase);
-  const decoded = await decryptOfflineValue<{ purpose: string }>(probe, passphrase);
-  if (decoded.purpose !== 'device-unlock-check') throw new Error('Device unlock verification failed.');
+  const key = await derive(passphrase, salt);
+  const db = await openMeta();
+  const verifier = await new Promise<{ iv: string; data: string } | undefined>((resolve, reject) => {
+    const tx = db.transaction(STORE, 'readonly');
+    const req = tx.objectStore(STORE).get(VERIFY_KEY);
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+    tx.oncomplete = () => db.close();
+  });
+  if (!verifier) throw new Error('Offline device verifier is missing; recovery is required.');
+  try {
+    const clear = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromBase64(verifier.iv) }, key, fromBase64(verifier.data));
+    if (new TextDecoder().decode(clear) !== 'jansahayak-offline-device-v1') throw new Error('Invalid verifier');
+  } catch {
+    throw new Error('Incorrect offline device passphrase.');
+  }
 }
 
 export async function encryptOfflineValue(value: unknown, passphrase: string): Promise<string> {
@@ -105,6 +128,7 @@ export async function resetOfflineDeviceEncryption(): Promise<void> {
   await new Promise<void>((resolve, reject) => {
     const tx = db.transaction(STORE, 'readwrite');
     tx.objectStore(STORE).delete(SALT_KEY);
+    tx.objectStore(STORE).delete(VERIFY_KEY);
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
   });
