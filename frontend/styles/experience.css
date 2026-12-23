@@ -120,16 +120,21 @@ html[data-service-theme=dark] .civic-service .primary-link{color:#fff}
 @media(max-width:480px){.agent-intelligence .metric-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.agent-intelligence button,.hotspot-map button{max-width:100%;white-space:normal}.evidence-pair{grid-template-columns:minmax(0,1fr)}}
 
 
-/* Keep the public-site masthead visible while the page content scrolls. */
+
+/* Pin the complete public masthead to the viewport, independent of page scrolling. */
 .civic-service .public-header{
-  position:sticky;
-  top:0;
-  z-index:1000;
+  position:fixed;
+  inset:0 0 auto;
+  width:100%;
+  z-index:1100;
   isolation:isolate;
   background:var(--service-surface,#fff);
   box-shadow:0 8px 22px rgba(18,59,68,.08);
 }
+.civic-service .public-main{padding-top:116px}
 html[data-service-theme=dark] .civic-service .public-header{
   background:var(--service-surface,#1b2b27);
   box-shadow:0 8px 22px rgba(0,0,0,.28);
 }
+@media(max-width:760px){.civic-service .public-main{padding-top:170px}}
+@media(max-width:420px){.civic-service .public-main{padding-top:205px}}
