@@ -1,0 +1,237 @@
+"""Resumable, owner-scoped multipart uploads for private grievance evidence."""
+import asyncio
+import re
+from datetime import datetime, timedelta, timezone
+from hashlib import sha256
+from uuid import UUID, uuid4
+
+from fastapi import APIRouter, Depends, HTTPException, Response
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import select
+
+from backend.app.core.auth import principal
+from backend.app.infrastructure.database.session import get_db_session
+from backend.app.models.registry import (
+    EvidenceRecord, GrievanceAttachment, OfflineAttachmentUpload,
+)
+from backend.app.services.civic_access import evidence_case
+from backend.app.services.civic_access import audit
+from backend.app.core.rate_limits import take_quota
+from backend.app.infrastructure import object_storage
+
+router = APIRouter()
+CHUNK_SIZE = 5 * 1024 * 1024
+MAX_SIZE = 15 * 1024 * 1024
+ALLOWED_TYPES = {"image/jpeg", "image/png", "image/webp"}
+
+
+class Initiate(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    grievance_id: UUID
+    attachment_id: UUID
+    file_name: str = Field(min_length=1, max_length=180)
+    content_type: str = Field(min_length=1, max_length=120)
+    size_bytes: int = Field(gt=0, le=MAX_SIZE)
+    sha256_hash: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+
+class PartRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    part_number: int = Field(ge=1, le=3)
+
+
+class Complete(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    parts: list[dict] = Field(min_length=1, max_length=3)
+
+
+def _fail(status: int, message: str):
+    raise HTTPException(status, message)
+
+
+def _part_count(size: int) -> int:
+    return (size + CHUNK_SIZE - 1) // CHUNK_SIZE
+
+
+@router.post("/offline/attachments/initiate")
+async def initiate(data: Initiate, response: Response,
+                   actor=Depends(principal), db=Depends(get_db_session)):
+    response.headers["Cache-Control"] = "no-store"
+    if not actor.user_id or not actor.allows("citizen:self"):
+        _fail(403, "Citizen permission required")
+    if data.content_type.lower() not in ALLOWED_TYPES:
+        _fail(415, "Only JPEG, PNG and WebP evidence is supported")
+    if not re.fullmatch(r"[^/\\\\]{1,180}", data.file_name):
+        _fail(422, "Invalid file name")
+    await take_quota(str(actor.user_id), "offline_attachment_initiate", 10)
+    async with db.begin():
+        await evidence_case(db, data.grievance_id, actor, True)
+    key = f"grievances/{data.grievance_id}/evidence/{uuid4().hex}"
+    upload_id = await asyncio.to_thread(
+        object_storage.create_multipart, key, data.content_type.lower(),
+        data.sha256_hash, str(actor.user_id),
+    )
+    attachment_id = data.attachment_id
+    try:
+        async with db.begin():
+            await evidence_case(db, data.grievance_id, actor, True)
+            existing = await db.scalar(select(OfflineAttachmentUpload).where(
+                OfflineAttachmentUpload.attachment_id == attachment_id))
+            if existing:
+                _fail(409, "Attachment ID already exists")
+            db.add(GrievanceAttachment(
+                id=attachment_id, grievance_id=data.grievance_id,
+                uploaded_by_user_id=actor.user_id, object_key=key,
+                original_filename=data.file_name, content_type=data.content_type.lower(),
+                size_bytes=data.size_bytes, sha256_hash=data.sha256_hash,
+                processing_status="uploading",
+            ))
+            db.add(OfflineAttachmentUpload(
+                id=uuid4(), grievance_id=data.grievance_id,
+                uploaded_by_user_id=actor.user_id, attachment_id=attachment_id,
+                object_key=key, multipart_upload_id=upload_id,
+                original_filename=data.file_name, content_type=data.content_type.lower(),
+                size_bytes=data.size_bytes, sha256_hash=data.sha256_hash,
+                status="initiated", completed_parts=[],
+                expires_at=datetime.now(timezone.utc) + timedelta(days=2),
+            ))
+            audit(db, actor, "citizen.attachment_upload_started",
+                  "grievance", data.grievance_id,
+                  after={"attachment_id": str(attachment_id), "size_bytes": data.size_bytes})
+    except Exception:
+        await asyncio.to_thread(object_storage.abort_multipart, key, upload_id)
+        raise
+    return {"attachment_id": str(attachment_id), "part_size": CHUNK_SIZE,
+            "part_count": _part_count(data.size_bytes), "status": "initiated"}
+
+
+@router.post("/offline/attachments/{attachment_id}/part-url")
+async def part_url(attachment_id: UUID, data: PartRequest, response: Response,
+                   actor=Depends(principal), db=Depends(get_db_session)):
+    response.headers["Cache-Control"] = "no-store"
+    async with db.begin():
+        session = await db.scalar(select(OfflineAttachmentUpload).where(
+            OfflineAttachmentUpload.attachment_id == attachment_id,
+            OfflineAttachmentUpload.uploaded_by_user_id == actor.user_id,
+        ).with_for_update())
+        if not session or session.status not in ("initiated", "uploading"):
+            _fail(404, "Upload session unavailable")
+        if session.expires_at <= datetime.now(timezone.utc):
+            _fail(410, "Upload session expired")
+        if data.part_number > _part_count(session.size_bytes):
+            _fail(422, "Part number exceeds expected upload size")
+        session.status = "uploading"
+        key, upload_id = session.object_key, session.multipart_upload_id
+    url = await asyncio.to_thread(object_storage.part_url, key, upload_id, data.part_number)
+    return {"url": url, "part_number": data.part_number,
+            "expires_in": 600}
+
+
+@router.get("/offline/attachments/{attachment_id}/parts")
+async def list_uploaded_parts(attachment_id: UUID, response: Response,
+                              actor=Depends(principal), db=Depends(get_db_session)):
+    response.headers["Cache-Control"] = "no-store"
+    async with db.begin():
+        session = await db.scalar(select(OfflineAttachmentUpload).where(
+            OfflineAttachmentUpload.attachment_id == attachment_id,
+            OfflineAttachmentUpload.uploaded_by_user_id == actor.user_id,
+        ))
+        if not session or session.status not in ("initiated", "uploading"):
+            _fail(404, "Upload session unavailable")
+        if session.expires_at <= datetime.now(timezone.utc):
+            _fail(410, "Upload session expired")
+        key, upload_id = session.object_key, session.multipart_upload_id
+    parts = await asyncio.to_thread(object_storage.list_parts, key, upload_id)
+    return {"parts": parts, "part_count": _part_count(session.size_bytes)}
+
+
+@router.post("/offline/attachments/{attachment_id}/complete")
+async def complete(attachment_id: UUID, data: Complete, response: Response,
+                   actor=Depends(principal), db=Depends(get_db_session)):
+    response.headers["Cache-Control"] = "no-store"
+    async with db.begin():
+        session = await db.scalar(select(OfflineAttachmentUpload).where(
+            OfflineAttachmentUpload.attachment_id == attachment_id,
+            OfflineAttachmentUpload.uploaded_by_user_id == actor.user_id,
+        ).with_for_update())
+        if not session:
+            _fail(404, "Upload session unavailable")
+        if session.status == "completed":
+            return {"status": "uploaded", "attachment_id": str(attachment_id)}
+        if session.status not in ("initiated", "uploading") or session.expires_at <= datetime.now(timezone.utc):
+            _fail(410, "Upload session expired or unavailable")
+        await evidence_case(db, session.grievance_id, actor, True)
+        expected_size = session.size_bytes
+        expected_hash = session.sha256_hash
+        key, upload_id = session.object_key, session.multipart_upload_id
+    actual = await asyncio.to_thread(object_storage.list_parts, key, upload_id)
+    supplied = sorted(data.parts, key=lambda item: item.get("part_number", 0))
+    actual = sorted(actual, key=lambda item: item["part_number"])
+    if len(actual) != _part_count(expected_size) or len(supplied) != len(actual):
+        _fail(409, "Upload is incomplete; resume missing parts")
+    total = 0
+    canonical = []
+    for index, (client_part, server_part) in enumerate(zip(supplied, actual), start=1):
+        if set(client_part) != {"part_number", "etag"}:
+            _fail(422, "Invalid multipart manifest")
+        if client_part["part_number"] != index or server_part["part_number"] != index:
+            _fail(409, "Multipart part sequence is invalid")
+        if client_part["etag"].strip('"') != server_part["etag"].strip('"'):
+            _fail(409, "Uploaded part checksum does not match storage")
+        expected_part_size = min(CHUNK_SIZE, expected_size - (index - 1) * CHUNK_SIZE)
+        if server_part["size"] != expected_part_size:
+            _fail(409, "Uploaded part size does not match expected size")
+        total += server_part["size"]
+        canonical.append({"part_number": index, "etag": server_part["etag"]})
+    if total != expected_size:
+        _fail(409, "Uploaded object size does not match declaration")
+    await asyncio.to_thread(object_storage.complete_multipart, key, upload_id, canonical)
+    head = await asyncio.to_thread(object_storage.head_object, key)
+    metadata = head.get("Metadata", {})
+    if head.get("ContentLength") != expected_size or metadata.get("sha256") != expected_hash:
+        _fail(422, "Stored evidence metadata failed integrity verification")
+    async with db.begin():
+        session = await db.scalar(select(OfflineAttachmentUpload).where(
+            OfflineAttachmentUpload.attachment_id == attachment_id,
+            OfflineAttachmentUpload.uploaded_by_user_id == actor.user_id,
+        ).with_for_update())
+        if not session:
+            _fail(404, "Upload session unavailable")
+        await evidence_case(db, session.grievance_id, actor, True)
+        attachment = await db.get(GrievanceAttachment, attachment_id)
+        if not attachment or attachment.object_key != key:
+            _fail(409, "Attachment record mismatch")
+        attachment.processing_status = "pending"
+        session.status = "completed"
+        session.completed_parts = canonical
+        db.add(EvidenceRecord(
+            subject_type="grievance", subject_id=session.grievance_id,
+            evidence_type="citizen_photo", source_type="CITIZEN_UPLOAD",
+            source_reference=key, content_hash=expected_hash,
+            summary="Citizen-uploaded public infrastructure evidence; unverified.",
+            provenance={"object_key": key, "attachment_id": str(attachment_id),
+                        "storage": "private_s3"},
+            verification_status="unverified",
+        ))
+        audit(db, actor, "citizen.attachment_upload_completed",
+              "grievance", session.grievance_id,
+              after={"attachment_id": str(attachment_id), "size_bytes": expected_size})
+    return {"status": "uploaded", "attachment_id": str(attachment_id),
+            "verification": "unverified"}
+
+
+@router.get("/workspace/grievances/{grievance_id}/attachments/{attachment_id}/download")
+async def download(grievance_id: UUID, attachment_id: UUID, response: Response,
+                   actor=Depends(principal), db=Depends(get_db_session)):
+    response.headers["Cache-Control"] = "no-store"
+    async with db.begin():
+        await evidence_case(db, grievance_id, actor, False)
+        attachment = await db.scalar(select(GrievanceAttachment).where(
+            GrievanceAttachment.id == attachment_id,
+            GrievanceAttachment.grievance_id == grievance_id,
+        ))
+        if not attachment or attachment.processing_status not in ("pending", "available"):
+            _fail(404, "Evidence unavailable")
+        key = attachment.object_key
+    url = await asyncio.to_thread(object_storage.download_url, key)
+    return {"url": url, "expires_in": 600, "verification": "unverified"}
