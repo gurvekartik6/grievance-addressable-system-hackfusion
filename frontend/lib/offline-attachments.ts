@@ -154,11 +154,24 @@ export async function synchronizeOfflineAttachments(input: {
       if (started.attachment_id !== row.attachmentId || started.part_count < 1 || started.part_count > 3) {
         throw new Error('Invalid attachment upload session.');
       }
+      if (started.status === 'completed') {
+        await updateOfflineAttachment(row.attachmentId, input.accountBinding, {
+          state: 'uploaded', uploadedBytes: row.size,
+        });
+        uploaded++;
+        continue;
+      }
       await updateOfflineAttachment(row.attachmentId, input.accountBinding, {
         state: 'uploading', uploadId: row.attachmentId,
       });
-      const remote = await api<{ parts: Array<{ part_number: number; etag: string; size: number }> }>(
+      const remote = await api<{ parts: Array<{ part_number: number; etag: string; size: number }>; completed?: boolean }>(
         input.token, '/offline/attachments/' + row.attachmentId + '/parts');
+      if (remote.completed) {
+        await api(input.token, '/offline/attachments/' + row.attachmentId + '/complete', 'POST', { parts: [] });
+        await updateOfflineAttachment(row.attachmentId, input.accountBinding, { state: 'uploaded', uploadedBytes: row.size });
+        uploaded++;
+        continue;
+      }
       const known = new Map(remote.parts.map(part => [part.part_number, part]));
       const completed: Array<{ part_number: number; etag: string }> = [];
       let sent = remote.parts.reduce((sum, part) => sum + part.size, 0);
