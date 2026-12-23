@@ -101,9 +101,6 @@ function transact<T>(
     let settled = false;
     const done = (value: T) => { result = value; };
     action(tx.objectStore(storeName), done, reject);
-    tx.oncomplete = () => { if (!settled) { settled = true; resolve(result); } };
-    tx.onerror = () => { if (!settled) { settled = true; reject(tx.error ?? new Error('Offline storage transaction failed.')); } };
-    tx.onabort = () => { if (!settled) { settled = true; reject(tx.error ?? new Error('Offline storage transaction aborted.')); } };
     tx.oncomplete = () => { db.close(); if (!settled) { settled = true; resolve(result); } };
     tx.onerror = () => { db.close(); if (!settled) { settled = true; reject(tx.error ?? new Error('Offline storage transaction failed.')); } };
     tx.onabort = () => { db.close(); if (!settled) { settled = true; reject(tx.error ?? new Error('Offline storage transaction aborted.')); } };
@@ -200,8 +197,10 @@ export async function clearAcknowledgedOfflineOperations(
       const rows = request.result as OfflineOperation[];
       let removed = 0;
       for (const row of rows) {
+        const isDependency = rows.some(other => other.accountBinding === accountBinding
+          && other.syncState !== 'acknowledged' && other.dependsOn.includes(row.operationId));
         if (row.accountBinding === accountBinding && row.syncState === 'acknowledged'
-          && Date.parse(row.createdAtClient) < olderThan) {
+          && !isDependency && Date.parse(row.createdAtClient) < olderThan) {
           store.delete(row.operationId);
           removed++;
         }
