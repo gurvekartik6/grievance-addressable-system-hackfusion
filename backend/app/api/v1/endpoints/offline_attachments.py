@@ -66,7 +66,7 @@ async def initiate(data: Initiate, response: Response,
     if not actor.user_id or not actor.allows("citizen:self"):
         _fail(403, "Citizen permission required")
     if data.content_type.lower() not in ALLOWED_TYPES:
-        _fail(415, "Only JPEG, PNG and WebP evidence is supported")
+        _fail(415, "Only JPEG and PNG evidence is supported")
     if not re.fullmatch(r"[^/\\\\]{1,180}", data.file_name):
         _fail(422, "Invalid file name")
     await take_quota(str(actor.user_id), "offline_attachment_initiate", 10)
