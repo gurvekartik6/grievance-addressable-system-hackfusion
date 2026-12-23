@@ -27,6 +27,7 @@ export default function StaffDesk({ department, ...props }: WorkspaceProps & { d
     [filter, setFilter] = useState(emptyFilter);
   const detailPanel=useRef<HTMLDivElement>(null);
   const [selected, select] = useState<Detail | null>(null);
+  const [cachedDetails, setCachedDetails] = useState<Record<string, Detail>>({});
   useEffect(()=>{
     if(!selected)return;
     detailPanel.current?.focus({preventScroll:true});
@@ -77,11 +78,18 @@ export default function StaffDesk({ department, ...props }: WorkspaceProps & { d
         ? await api<Officer[]>(base + '/assignee-options')
         : [];
     if (life && life.version !== data.version) throw new ApiError(409, 'Version conflict');
-    select({ ...data, id, life, people });
+    const result = { ...data, id, life, people };
+    select(result);
+    setCachedDetails(old => ({ ...old, [id]: result }));
     setFocus(id);
 
   }
   function open(id: string) {
+    if (!online) {
+      const cached = cachedDetails[id];
+      if (!cached) { controller.M('This case has not been opened and encrypted on this device. Reconnect to load its authorized details.'); return; }
+      select(cached); setFocus(id); change('queue'); return;
+    }
     void run(async () => {
       await detail(id);
       change('queue');
@@ -174,7 +182,7 @@ export default function StaffDesk({ department, ...props }: WorkspaceProps & { d
       route={department ? 2 : 1}
       menus={menus}
     >
-      <OfflineStaffCache token={token} lang={lang} role={department ? 'department' : 'officer'} value={cases} restore={(rows) => { setCases(rows); InitialLoaded(true); setCompatible(true); select(null); }} onUnlock={setOfflineSession} onSynced={refresh} />}
+      <OfflineStaffCache token={token} lang={lang} role={department ? 'department' : 'officer'} value={{ cases, details: cachedDetails }} restore={(snapshot) => { setCases(snapshot.cases); setCachedDetails(snapshot.details || {}); InitialLoaded(true); setCompatible(true); select(null); }} onUnlock={setOfflineSession} onSynced={refresh} />}
       {!compatible && !controller.busy && (
         <button onClick={() => window.location.reload()}>{t('Refresh')}</button>
       )}
