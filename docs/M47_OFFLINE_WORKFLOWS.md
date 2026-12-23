@@ -168,25 +168,32 @@ Keep the current public-only cache allowlist and network-only API/private route 
 
 ## Implementation progress on main
 
-The following shared primitives have been added:
+The following incremental implementation is now present on main:
 
-- frontend/lib/offline-crypto.ts: PBKDF2-derived AES-256-GCM encryption, device salt and encrypted verifier in IndexedDB, explicit unlock verification, and reset of the local verifier/salt.
-- frontend/lib/offline-queue.ts: encrypted-payload-only operation metadata queue, account binding, dependencies, retry metadata, acknowledgement/conflict/rejection states.
-- frontend/lib/offline-snapshots.ts: encrypted, role-scoped snapshots with bounded expiry.
-- frontend/lib/offline-attachments.ts: account-scoped IndexedDB attachment staging metadata and encrypted Blob storage.
-- frontend/lib/offline-sync.ts: dependency-aware batch synchronizer with retry on unknown transport outcomes and explicit server result states.
-- frontend/lib/offline-api-transport.ts: initial adapter for citizen draft creation, department officer assignment, officer work-order updates/resolution proposals, and citizen resolution acceptance/dispute.
+- `frontend/lib/offline-crypto.ts`: PBKDF2-derived AES-256-GCM encryption, device salt and encrypted verifier in IndexedDB, explicit unlock verification, and reset of the local verifier/salt.
+- `frontend/lib/offline-queue.ts`: encrypted-payload-only operation metadata queue, account binding, dependencies, retry metadata, acknowledgement/conflict/rejection states.
+- `frontend/lib/offline-snapshots.ts`: encrypted, role-scoped snapshots with expiration.
+- `frontend/lib/offline-attachments.ts`: account-scoped encrypted Blob staging and upload-state metadata.
+- `frontend/lib/offline-sync.ts`: dependency-aware batch synchronizer, recovery of interrupted uploads, retry on unknown outcomes, and explicit server result states.
+- `frontend/lib/offline-api-transport.ts`: authenticated client for the backend batch synchronization endpoint.
+- `backend/app/api/v1/endpoints/offline_sync.py`: bounded authenticated batch endpoint. Each operation commits independently and returns an operation-level acknowledgement, conflict, rejection, or deferred result.
+- `backend/app/services/idempotency.py`: transactional idempotency helper. Repeated operation IDs with the same request return the original stored result; reuse with a different body conflicts.
+- Existing staff mutation routes now support optional idempotency keys for officer assignment/designation, work-order creation, work-order status updates, and department assignment approval. Existing clients that omit the header retain their current behaviour.
+- Citizen resolution acceptance and dispute routes support optional idempotency keys. Citizen draft creation already had a durable idempotency implementation and is available through the batch endpoint.
+- `frontend/app/private-draft.tsx`: citizen encrypted copy now supports opt-in automatic saving after the user unlocks/enables it. The passphrase remains in component memory only and is not persisted.
+- `frontend/app/offline-staff-cache.tsx` and `frontend/app/staff-desk.tsx`: department/officer authorized grievance queue snapshots can be encrypted locally and restored; selected staff mutations can be queued offline and explicitly synchronized after reconnect.
 
 ## Remaining integration and release gates
 
-These primitives do not yet constitute a complete offline-first lifecycle:
+The following are deliberately not claimed as complete:
 
-- The new device encryption has not been independently security-reviewed or exercised in browser tests. Passphrase-derived keys are re-derived when needed; no password or bearer token is stored.
-- Citizen automatic draft persistence is not yet wired into the citizen workspace input lifecycle.
-- Department and officer snapshots are not yet wired into their workspace screens or bounded queue download flows.
-- The sync adapter is not yet safe for general production replay of all staff commands: server-side idempotency keyed by operation_id must be implemented and tested for each mutation before enabling automatic retries. Existing optimistic version checks are not a substitute for idempotency after an ambiguous network timeout.
-- Attachment upload/resume API integration is not yet implemented; the current module only stages encrypted blobs locally.
-- The full citizen → department → officer → resolution → citizen lifecycle has not been exercised across disconnected devices.
-- Type checking, frontend production build, backend tests, browser restart tests, concurrency tests, and security review remain required.
+- The new encryption/key lifecycle needs independent security review and browser tests. The current passphrase-derived key design is a local-device protection layer, not protection against compromised same-origin JavaScript or a compromised device.
+- Citizen automatic local persistence is opt-in and applies to the existing encrypted conversation snapshot. It is not silent server submission. The citizen must reconnect and explicitly save/review before server submission.
+- Staff offline queueing currently supports the explicitly mapped assignment/designation, work-order creation, and work-order status update commands. Other staff workflow actions remain online-only until they receive equivalent idempotent server handlers and queue mappings.
+- The department/officer snapshot currently stores the authorized grievance queue. Full case detail, officer work-order queue, support-request detail, evidence and attachments are not all included in the snapshot.
+- The offline sync endpoint supports citizen draft creation, department assignment, officer work-order creation/update, and citizen resolution acceptance/dispute. It does not yet support every possible workflow command.
+- `frontend/lib/offline-attachments.ts` stages encrypted attachments locally, but resumable server-side upload is not implemented. The repository's existing site-evidence flow accepts bounded JSON/base64 evidence; a resumable object-storage upload protocol and storage provider are not currently established by this increment.
+- Full citizen → department → officer → resolution → citizen confirmation/dispute across multiple disconnected devices has not been exercised.
+- TypeScript checks, Python lint/type checks, frontend production build, backend tests, browser restart tests, concurrent duplicate-operation tests, quota tests and security review remain required before deployment.
 
-Do not enable background or automatic replay for staff mutations until the backend idempotency gate is met. Keep explicit user-triggered synchronization and server-authoritative approvals during integration.
+Do not enable offline execution for any command not listed in the supported sync endpoint. Never show a local queue acknowledgement as an official grievance, assignment, approval, or resolution. Server authorization and current-version checks remain authoritative.
