@@ -163,7 +163,7 @@ async def roster(db, department_id, protected=False):
     from backend.app.services.worker_isolation import staff_filter
     from backend.app.core.config import settings
 
-    codes = {"staff_restricted_officer"} if protected else OFFICERS
+    codes = OFFICERS
     if settings.isolated_demo_mode and not protected:
         codes = codes | {"demo_field"}
     count = (
@@ -173,7 +173,7 @@ async def roster(db, department_id, protected=False):
         .scalar_subquery()
     )
     q = (
-        select(User, OfficerProfile, count.label("workload"))
+        select(User, OfficerProfile, count.label("workload"), Role.code)
         .join(UserRole, UserRole.user_id == User.id)
         .join(Role, Role.id == UserRole.role_id)
         .join(OfficerProfile, OfficerProfile.user_id == User.id)
@@ -188,6 +188,12 @@ async def roster(db, department_id, protected=False):
         )
         .order_by(User.is_active.desc(), count, User.display_name, User.id)
     )
+    rows = (await db.execute(q)).all()
+    roles = {}
+    officers = {}
+    for u, p, n, code in rows:
+        roles.setdefault(u.id, set()).add(code)
+        officers[u.id] = (u, p, n)
     return [
         dict(
             id=str(u.id),
@@ -196,11 +202,13 @@ async def roster(db, department_id, protected=False):
             active=u.is_active,
             available=bool(
                 u.email and u.is_active and p.is_available and n < p.max_active_workload
+                and (not protected or "staff_restricted_officer" in roles[u.id])
             ),
+            restricted_clearance="staff_restricted_officer" in roles[u.id],
             active_workload=n,
             capacity=p.max_active_workload,
         )
-        for u, p, n in (await db.execute(q)).all()
+        for u, p, n in officers.values()
     ]
 
 
