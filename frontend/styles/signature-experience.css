@@ -173,3 +173,18 @@ html[data-service-theme="dark"] .civic-service .civic-service-card,html[data-ser
 html[data-service-theme="dark"] .civic-service .civic-service-card strong,html[data-service-theme="dark"] .civic-service .civic-steps h3{color:var(--service-ink)}
 html[data-service-theme="dark"] .civic-service .public-footer{background:var(--service-surface)}
 @media(prefers-reduced-motion:reduce){.civic-service *, .civic-service *:before,.civic-service *:after,.civic-workspace *, .civic-workspace *:before,.civic-workspace *:after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+
+
+/* Keep the public masthead anchored at its natural page position while scrolling. */
+.civic-service .public-header{
+  position:sticky !important;
+  top:0;
+  z-index:1200;
+  width:100%;
+  isolation:isolate;
+}
+.civic-service .public-main{padding-top:26px}
+@media(max-width:760px){
+  .civic-service .public-header{position:sticky !important;top:0}
+  .civic-service .public-main{padding-top:20px}
+}
