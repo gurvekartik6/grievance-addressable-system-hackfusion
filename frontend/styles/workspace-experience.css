@@ -698,3 +698,119 @@ html[data-service-theme="dark"] .civic-workspace{
     flex-direction:column;
   }
 }
+
+
+/* Shared workspace navigation — wider, quieter and consistently grouped. */
+.civic-workspace .workspace-layout{
+  grid-template-columns:minmax(270px,292px) minmax(0,1fr);
+  gap:clamp(18px,2vw,26px);
+  align-items:start;
+}
+.civic-workspace .workspace-sidebar{
+  width:100%;
+  min-width:0;
+  padding:18px 16px;
+  border:1px solid var(--wx-line);
+  border-radius:16px;
+  background:var(--wx-surface);
+  box-shadow:none;
+}
+.civic-workspace .workspace-sidebar-heading{
+  gap:12px;
+  padding:2px 4px 16px;
+}
+.civic-workspace .workspace-sidebar-heading strong{
+  font-size:.98rem;
+  line-height:1.25;
+}
+.civic-workspace .workspace-sidebar-heading small{
+  display:block;
+  margin-top:3px;
+  font-size:.74rem;
+  line-height:1.35;
+}
+.civic-workspace .workspace-nav{
+  gap:20px;
+  margin-top:17px;
+}
+.civic-workspace .workspace-nav-group{
+  gap:5px;
+}
+.civic-workspace .workspace-nav-group h2{
+  margin:0 0 5px 9px;
+  font-size:.66rem;
+  letter-spacing:.12em;
+}
+.civic-workspace .workspace-nav-item{
+  min-height:44px;
+  gap:11px;
+  padding:7px 10px;
+  border-radius:9px;
+}
+.civic-workspace .workspace-nav-icon{
+  flex-basis:32px;
+  width:32px;
+  height:32px;
+  border-radius:8px;
+}
+.civic-workspace .workspace-nav-copy{
+  display:block;
+  min-width:0;
+}
+.civic-workspace .workspace-nav-copy strong{
+  display:block;
+  font-size:.86rem;
+  line-height:1.35;
+  font-weight:650;
+}
+.civic-workspace .workspace-nav-copy small{
+  display:none;
+}
+.civic-workspace .workspace-nav-active{
+  margin-left:auto;
+}
+.civic-workspace .workspace-sidebar-foot{
+  margin-top:17px;
+  padding:12px 4px 0;
+  font-size:.69rem;
+}
+.civic-workspace .workspace-main{
+  min-width:0;
+}
+@media(min-width:981px) and (max-width:1180px){
+  .civic-workspace .workspace-layout{
+    grid-template-columns:260px minmax(0,1fr);
+    gap:16px;
+  }
+}
+@media(max-width:980px){
+  .civic-workspace .workspace-layout{
+    grid-template-columns:minmax(0,1fr);
+    gap:12px;
+  }
+  .civic-workspace .workspace-sidebar{
+    padding:12px 14px;
+  }
+  .civic-workspace .workspace-sidebar-heading{
+    padding-bottom:10px;
+  }
+  .civic-workspace .workspace-nav{
+    gap:10px;
+    margin-top:10px;
+  }
+  .civic-workspace .workspace-nav-item{
+    min-height:40px;
+  }
+}
+@media(max-width:640px){
+  .civic-workspace .workspace-sidebar{
+    padding:10px 11px;
+    border-radius:12px;
+  }
+  .civic-workspace .workspace-nav{
+    gap:7px;
+  }
+  .civic-workspace .workspace-nav-item{
+    padding:6px 9px;
+  }
+}
