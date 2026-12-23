@@ -21,12 +21,18 @@ export function SessionProvider({children}:{children:ReactNode}){
    const result=await finishLogin();
    const token=result?.token||await restoreSession();
    if(!token)return;
-   const grants=await request<Record<string,boolean>>(token,'/workspace/access');
    if(attempt!==generation.current)return;
    if(result){await saveSession(token);if(attempt!==generation.current)return}
+   let grants:Record<string,boolean>;
+   try{grants=await request<Record<string,boolean>>(token,'/workspace/access','GET',undefined,undefined,45000)}catch(e){
+    if(e instanceof ApiError&&e.status<500&&e.status!==408&&e.status!==429)throw e;
+    if(attempt!==generation.current)return;
+    grants=await request<Record<string,boolean>>(token,'/workspace/access','GET',undefined,undefined,30000);
+   }
+   if(attempt!==generation.current)return;
    lastAccess.current=Date.now();setAccess(grants);SetSession(token);
    if(result){const portal=result.portal;router.replace('/'+(grants[portal]?portal:(['admin','department','officer'].find(p=>grants[p])||((grants.reviewer||grants.monitor||grants.helpdesk)?'workspaces':portal))))}
-  })().catch(async e=>{if(attempt!==generation.current)return;SetSession('');setAccess({});if(e instanceof ApiError&&(e.status===401||e.status===403))await endSession();LoginError('Sign-in could not be completed. Please sign in again.')}).finally(()=>{if(attempt===generation.current)Checking(false)});
+  })().catch(async e=>{if(attempt!==generation.current)return;SetSession('');setAccess({});if(e instanceof ApiError&&e.status===401){await endSession();LoginError('Sign-in could not be completed. Please sign in again.')}else LoginError(e instanceof ApiError&&e.status===403?'Access denied or service unavailable':'Service temporarily unavailable. Try again later.')}).finally(()=>{if(attempt===generation.current)Checking(false)});
  },[router,endSession]);
  useEffect(()=>{if(!session)return;let active=true,busy=false;const sessionGeneration=generation.current;const refresh=async()=>{if(busy||!navigator.onLine||document.visibilityState==='hidden'||Date.now()-lastAccess.current<15000)return;busy=true;try{let token=session;const data=claims(session);const remaining=(data.exp||0)*1000-Date.now();
   if(process.env.NEXT_PUBLIC_ISOLATED_DEMO==='true'&&data.iss==='urn:jansahayak:isolated-demo'&&remaining>0&&remaining<10*60000&&(data.session_end||0)*1000-Date.now()>60000){
@@ -35,7 +41,7 @@ export function SessionProvider({children}:{children:ReactNode}){
    token=renewed.access_token;
   }
   const current=await request<Record<string,boolean>>(token,'/workspace/access');
-  if(active&&sessionGeneration===generation.current){if(token!==session){await saveSession(token);if(!active||sessionGeneration!==generation.current)return;SetSession(token)}lastAccess.current=Date.now();setAccess(current);LoginError('')}}catch(e){if(active&&sessionGeneration===generation.current&&e instanceof ApiError&&(e.status===401||e.status===403)){void endSession();LoginError('Sign-in could not be completed. Please sign in again.')}}finally{busy=false}};const timer=setInterval(refresh,60000);window.addEventListener('focus',refresh);window.addEventListener('online',refresh);return()=>{active=false;clearInterval(timer);window.removeEventListener('focus',refresh);window.removeEventListener('online',refresh)}},[session,endSession]);
+  if(active&&sessionGeneration===generation.current){if(token!==session){await saveSession(token);if(!active||sessionGeneration!==generation.current)return;SetSession(token)}lastAccess.current=Date.now();setAccess(current);LoginError('')}}catch(e){if(active&&sessionGeneration===generation.current&&e instanceof ApiError&&e.status===401){void endSession();LoginError('Sign-in could not be completed. Please sign in again.')}}finally{busy=false}};const timer=setInterval(refresh,60000);window.addEventListener('focus',refresh);window.addEventListener('online',refresh);return()=>{active=false;clearInterval(timer);window.removeEventListener('focus',refresh);window.removeEventListener('online',refresh)}},[session,endSession]);
  return <Session.Provider value={{loginError,checking,session,sessionEpoch:generation.current,setSession,access,setAccess,endSession}}>{children}</Session.Provider>;
 }
 export function useSession(){const state=useContext(Session);if(!state)throw new Error('Session provider missing');return state;}
