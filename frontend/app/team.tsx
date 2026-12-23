@@ -34,6 +34,8 @@ export default function Team(props: WorkspaceProps) {
   }, [props.token]);
   const match = (p: { name: string; email: string }) =>
     (p.name + ' ' + p.email).toLowerCase().includes(query.trim().toLowerCase());
+  const officers = team?.officers.filter(match) ?? [];
+  const pending = team?.pending.filter(match) ?? [];
   return (
     <section className="desk">
       <div className="desk-title">
@@ -84,7 +86,7 @@ export default function Team(props: WorkspaceProps) {
             {t('Search')}
             <input type="search" value={query} onChange={(e) => search(e.target.value)} />
           </label>
-          {team.officers.filter(match).map((p) => (
+          {officers.map((p) => (
             <article key={p.id} className="desk-row">
               <div>
                 <strong>{p.name}</strong>
@@ -118,7 +120,7 @@ export default function Team(props: WorkspaceProps) {
               </button>
             </article>
           ))}
-          {team.pending.filter(match).map((p) => (
+          {pending.map((p) => (
             <article key={p.id} className="desk-row">
               <div>
                 <strong>{p.name}</strong>
@@ -140,7 +142,7 @@ export default function Team(props: WorkspaceProps) {
               )}
             </article>
           ))}
-          {!team.pending.length && !team.officers.length && <p>{t('No records.')}</p>}
+          {!pending.length && !officers.length && <p>{t('No records.')}</p>}
         </fieldset>
       )}
     </section>
