@@ -88,7 +88,7 @@ html[data-service-theme="dark"] .civic-workspace{
 /* Officer and department operations */
 .civic-workspace .case-browser,.civic-workspace .case-index,.civic-workspace .m45-case-detail{padding:18px}
 .civic-workspace .case-browser,.civic-workspace .case-index{background:var(--wx-surface)}
-.civic-workspace .case-browser :is(form,.filters,.case-filters){display:flex;flex-wrap:wrap;align-items:end;gap:9px}
+.civic-workspace .case-browser :is(form,.filters,.case-filters){display:flex;flex-wrap:wrap;align-items:flex-end;gap:9px}
 .civic-workspace .case-browser article,.civic-workspace .case-index article,.civic-workspace .m45-case-detail article{padding:14px 0;border-bottom:1px solid var(--wx-line)}
 .civic-workspace .case-browser article:last-child,.civic-workspace .case-index article:last-child{border-bottom:0}
 .civic-workspace .m45-kpis,.civic-workspace .metric-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:11px;margin:12px 0}
@@ -358,7 +358,7 @@ html[data-service-theme="dark"] .civic-workspace{
 .civic-workspace .case-browser :is(form,.filters,.case-filters){
   display:grid;
   grid-template-columns:minmax(180px,1.5fr) minmax(150px,1fr) auto;
-  align-items:end;
+  align-items:flex-end;
   gap:9px;
   padding:12px;
   border:1px solid var(--wx-line);
