@@ -147,3 +147,33 @@ export async function resetOfflineDeviceEncryption(): Promise<void> {
   });
   db.close();
 }
+
+
+/** Encrypt binary evidence locally without base64 expansion. */
+export async function encryptOfflineBlob(file: Blob, passphrase: string): Promise<Blob> {
+  const salt = await getSalt(false);
+  if (!salt) throw new Error('Initialize offline device encryption before saving private evidence.');
+  if (!file.size || file.size > 15 * 1024 * 1024) throw new Error('Evidence must be between 1 byte and 15 MB.');
+  const key = await derive(passphrase, salt);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const clear = await file.arrayBuffer();
+  const cipher = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, clear);
+  const envelope = new Uint8Array(12 + cipher.byteLength);
+  envelope.set(iv, 0);
+  envelope.set(new Uint8Array(cipher), 12);
+  return new Blob([envelope], { type: 'application/octet-stream' });
+}
+
+export async function decryptOfflineBlob(envelope: Blob, passphrase: string, mediaType: string): Promise<Blob> {
+  const salt = await getSalt(false);
+  if (!salt) throw new Error('Offline device encryption is not initialized.');
+  if (envelope.size < 29 || envelope.size > 15 * 1024 * 1024 + 64) throw new Error('Encrypted evidence envelope is invalid.');
+  const key = await derive(passphrase, salt);
+  const bytes = new Uint8Array(await envelope.arrayBuffer());
+  try {
+    const clear = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: bytes.slice(0, 12) }, key, bytes.slice(12));
+    return new Blob([clear], { type: mediaType });
+  } catch {
+    throw new Error('Could not decrypt offline evidence.');
+  }
+}
