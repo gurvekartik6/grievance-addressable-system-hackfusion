@@ -197,7 +197,7 @@ class CitizenService:
                     consent_hash=hashlib.sha256((str(g.id)+':community-publication-v1').encode()).hexdigest()
                     self.db.add(IdempotencyRecord(scope=consent_scope,idempotency_key=str(g.id),
                         request_hash=consent_hash,resource_type='grievance',resource_id=self.user_id,
-                        status='consented',response_snapshot={'consented_at':now.isoformat(),'consent_version':1}))
+                        status='consented',response_snapshot={'consented_at':now.isoformat(),'consent_version':2,'photos_consent':bool(data.public_photos_consent)}))
                     self.db.add(AuditLog(actor_user_id=self.user_id,actor_type='citizen',
                         action='community.public_consent_granted',subject_type='grievance',subject_id=g.id))
             self.db.add_all([

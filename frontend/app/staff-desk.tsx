@@ -13,7 +13,7 @@ import StaffQueue, { emptyFilter, type Filter, type CaseRow } from './staff-queu
 import Team, { type Officer } from './team';
 import CaseActions, { type Detail } from './case-actions';
 import SupportRequests from './support-requests';
-import { SiteEvidence, JurisdictionTransfers } from './civic-access';
+import { SiteEvidence, JurisdictionTransfers, CommunityVerificationDesk } from './civic-access';
 import OfflineStaffCache from './offline-staff-cache';
 import { usePwa } from './pwa-provider';
 import { encryptOfflineValue } from '../lib/offline-crypto';
@@ -210,7 +210,7 @@ export default function StaffDesk({ department, ...props }: WorkspaceProps & { d
       {department && show('coordination') && (
         <SupportRequests {...props} cases={cases} onChange={refresh} />
       )}
-      {department && show('communityActivities') && <DepartmentCommunityActivities {...props} />}
+      {department && show('communityActivities') && <><DepartmentCommunityActivities {...props} /><CommunityVerificationDesk {...props} /></>}
       {department && show('jurisdiction') && (
         <JurisdictionTransfers {...props} cases={cases} onRefresh={refresh} />
       )}

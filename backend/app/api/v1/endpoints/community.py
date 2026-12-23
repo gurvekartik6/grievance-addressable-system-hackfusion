@@ -2,7 +2,7 @@ from uuid import UUID
 from datetime import datetime
 from typing import Literal
 from fastapi import APIRouter, Depends, Query, Response
-from pydantic import BaseModel, ConfigDict, StrictBool, StrictInt, Field
+from pydantic import BaseModel, ConfigDict, StrictBool, StrictInt, Field, model_validator
 from backend.app.core.auth import principal
 from backend.app.infrastructure.database.session import get_db_session
 from backend.app.services import community_incidents as svc
@@ -18,6 +18,10 @@ class Publish(BaseModel):
 
 class Subscribe(Publish):
     affected: StrictBool = False
+
+
+class PublicConsent(Publish):
+    include_photos: StrictBool = False
 
 
 @router.get("/citizen/community-incidents")
@@ -36,9 +40,9 @@ async def subscribe(
 
 @router.put("/citizen/grievances/{gid}/community-consent")
 async def public_consent(
-    gid: UUID, data: Publish, actor=Depends(principal), db=Depends(get_db_session)
+    gid: UUID, data: PublicConsent, actor=Depends(principal), db=Depends(get_db_session)
 ):
-    return await svc.set_public_consent(db, gid, actor, data.enabled)
+    return await svc.set_public_consent(db, gid, actor, data.enabled, data.include_photos)
 
 
 @router.get("/community/public-incidents")
@@ -46,15 +50,51 @@ async def public_listing(
     response: Response,
     offset: int = Query(0, ge=0, le=10000),
     locality: str | None = Query(None, min_length=2, max_length=100),
+    sort: Literal["recent", "supported"] = Query("recent"),
+    status: Literal["all", "resolved"] = Query("all"),
     db=Depends(get_db_session),
 ):
     response.headers["Cache-Control"] = "no-store"
-    return await svc.public_listing(db, offset, locality)
+    return await svc.public_listing(db, offset, locality, sort, status)
 
 
 @router.get("/citizen/community-consents")
 async def consent_list(actor=Depends(principal), db=Depends(get_db_session)):
     return await svc.consent_list(db, actor)
+
+
+
+class PublicPhotoDecision(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    evidence_id: UUID
+    status: Literal["verified", "rejected", "inconclusive"]
+
+
+class PublicVerification(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    issue_status: Literal["reviewed", "verified", "needs_more_evidence", "not_verified"] | None = None
+    photos: list[PublicPhotoDecision] = Field(default_factory=list, max_length=12)
+    note: str | None = Field(None, max_length=1000)
+
+    @model_validator(mode="after")
+    def require_a_decision(self):
+        if self.issue_status is None and not self.photos:
+            raise ValueError("At least one issue or photo verification decision is required")
+        if len({photo.evidence_id for photo in self.photos}) != len(self.photos):
+            raise ValueError("Duplicate photo decisions are not allowed")
+        return self
+
+
+@router.get("/department/community-public-incidents/review")
+async def public_review_queue(actor=Depends(principal), db=Depends(get_db_session)):
+    return await svc.public_review_queue(db, actor)
+
+
+@router.put("/department/community-public-incidents/{pid}/verification")
+async def public_verification(
+    pid: UUID, data: PublicVerification, actor=Depends(principal), db=Depends(get_db_session)
+):
+    return await svc.set_public_verification(db, pid, actor, data.issue_status, data.photos, data.note)
 
 
 class ActivityCreate(BaseModel):

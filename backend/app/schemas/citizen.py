@@ -43,6 +43,7 @@ class Confirm(Strict):
     citizen_confirmed: Literal[True]
     confirmed_fields: DraftFields
     public_sharing_consent: StrictBool = False
+    public_photos_consent: StrictBool = False
 
     @field_validator("citizen_confirmed", mode="before")
     @classmethod
@@ -50,3 +51,9 @@ class Confirm(Strict):
         if value is not True:
             raise ValueError("Explicit boolean confirmation required")
         return value
+
+    @model_validator(mode="after")
+    def photo_consent_requires_public_consent(self):
+        if self.public_photos_consent and not self.public_sharing_consent:
+            raise ValueError("Photo sharing requires public community sharing consent")
+        return self

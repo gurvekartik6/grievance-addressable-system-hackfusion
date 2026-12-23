@@ -1,8 +1,10 @@
 """Explicitly approved public summaries; no personal or case identifiers leave this service."""
 
 from uuid import UUID, uuid4, uuid5, NAMESPACE_URL
+import base64
+import binascii
 from datetime import datetime, timedelta
-from sqlalchemy import select, func
+from sqlalchemy import select, func, or_
 from sqlalchemy.dialects.postgresql import insert
 from backend.app.models.registry import (
     Grievance,
@@ -16,6 +18,7 @@ from backend.app.models.registry import (
     OutboxEvent,
     GrievanceDepartment,
     CommunitySupport,
+    EvidenceRecord,
 )
 from backend.app.services.incident_coordination import (
     eligible,
@@ -34,6 +37,7 @@ from backend.app.services.civic_access import (
     fail,
     active_citizen,
     active_citizen_ids,
+    ordinary,
 )
 from backend.app.core.rate_limits import take_quota
 from hashlib import sha256
@@ -43,6 +47,17 @@ from backend.app.agents.active_history import history_rows
 PUBLIC = "civic:community_incident"
 CONSENT = "civic:community_public_consent:"
 SUB = "civic:community_subscription:"
+VERIFY = "civic:community_public_verification:"
+PUBLIC_VERIFICATION_TRANSITIONS = {
+    "pending": {"reviewed", "needs_more_evidence", "not_verified"},
+    "reviewed": {"verified", "needs_more_evidence", "not_verified"},
+    "needs_more_evidence": {"reviewed", "verified", "not_verified"},
+    "not_verified": {"reviewed"},
+    "verified": {"reviewed", "needs_more_evidence"},
+}
+
+def public_verification_transition_allowed(current, target):
+    return target == current or target in PUBLIC_VERIFICATION_TRANSITIONS.get(current, set())
 MAX_SUBSCRIBERS = 200
 UPDATE_EVENTS = frozenset(
     {
@@ -106,7 +121,7 @@ async def group(db, root, c):
     return len((await db.scalars(eligible_users)).all()) == 3
 
 
-async def set_public_consent(db, gid, actor, enabled):
+async def set_public_consent(db, gid, actor, enabled, include_photos=False):
     citizen(actor)
     await take_quota(str(actor.user_id), "community_public_consent", 10)
     async with db.begin():
@@ -123,7 +138,7 @@ async def set_public_consent(db, gid, actor, enabled):
             .with_for_update()
         )
         if enabled:
-            snapshot = {"consented_at": now().isoformat(), "consent_version": 1}
+            snapshot = {"consented_at": now().isoformat(), "consent_version": 2, "photos_consent": bool(include_photos)}
             if row:
                 row.status = "consented"
                 row.response_snapshot = snapshot
@@ -175,7 +190,7 @@ async def consent_list(db, actor):
     for g in rows:
         c = await db.get(GrievanceCategory, g.category_id)
         consent = await db.scalar(
-            select(IdempotencyRecord.id)
+            select(IdempotencyRecord)
             .where(
                 IdempotencyRecord.scope == CONSENT + str(g.id),
                 IdempotencyRecord.resource_id == actor.user_id,
@@ -197,35 +212,77 @@ async def consent_list(db, actor):
                 "status": g.status,
                 "eligible": bool(c and eligible(g, c)),
                 "consented": bool(consent),
+                "photos_consented": bool(consent and isinstance(consent.response_snapshot, dict) and consent.response_snapshot.get("photos_consent") is True),
                 "publication_status": publication or "not_published",
             }
         )
     return result
 
 
-async def public_listing(db, offset, locality=None):
-    rows = (
-        await db.scalars(
-            select(IdempotencyRecord)
-            .where(
-                IdempotencyRecord.scope == PUBLIC,
-                IdempotencyRecord.status == "published",
-                IdempotencyRecord.expires_at > now(),
-            )
-            .order_by(IdempotencyRecord.created_at.desc(), IdempotencyRecord.id)
-            .offset(offset)
-            .limit(30)
-        )
-    ).all()
+async def public_listing(db, offset, locality=None, sort="recent", status="all"):
+    query = select(IdempotencyRecord).join(
+        Grievance, Grievance.id == IdempotencyRecord.resource_id
+    ).where(
+        IdempotencyRecord.scope == PUBLIC,
+        IdempotencyRecord.status == "published",
+        IdempotencyRecord.expires_at > now(),
+        case_filter(),
+    )
+    if locality:
+        digest = sha256(locality_key(locality).encode()).hexdigest()
+        query = query.where(or_(
+            IdempotencyRecord.response_snapshot["locality_digest"].astext == digest,
+            IdempotencyRecord.response_snapshot["area"].astext.ilike("%" + locality + "%"),
+        ))
+    if status == "resolved":
+        query = query.where(Grievance.status == "resolved")
+    if sort == "supported":
+        supporters = select(func.count()).select_from(CommunitySupport).where(
+            CommunitySupport.grievance_id == Grievance.id,
+            CommunitySupport.status == "supported",
+        ).correlate(Grievance).scalar_subquery()
+        query = query.order_by(supporters.desc(), Grievance.created_at.desc(), IdempotencyRecord.id)
+    else:
+        query = query.order_by(Grievance.created_at.desc(), IdempotencyRecord.id)
+    rows = (await db.scalars(query.offset(offset).limit(31))).all()
     result = []
-    for row in rows:
+    for row in rows[:30]:
         view = await projection(db, row)
-        if view and (
-            not locality or (view.get("area") and locality.casefold() in view["area"].casefold())
-        ):
-            view["verification_status"] = "pending"
+        if view:
             result.append(view)
-    return {"incidents": result, "has_more": len(rows) == 30}
+    return {"incidents": result, "has_more": len(rows) > 30}
+
+
+async def _public_verification(db, public_id):
+    return await db.scalar(select(IdempotencyRecord).where(
+        IdempotencyRecord.scope == VERIFY + str(public_id),
+        IdempotencyRecord.idempotency_key == str(public_id),
+    ))
+
+
+async def _verified_public_photos(db, grievance_id):
+    rows = (await db.scalars(select(EvidenceRecord).where(
+        EvidenceRecord.subject_type == "grievance", EvidenceRecord.subject_id == grievance_id,
+        EvidenceRecord.evidence_type.in_(["citizen_photo", "resolution_photo"]),
+        EvidenceRecord.verification_status == "verified",
+    ).order_by(EvidenceRecord.created_at, EvidenceRecord.id).limit(3))).all()
+    photos = []
+    for evidence in rows:
+        provenance = evidence.provenance if isinstance(evidence.provenance, dict) else {}
+        encoded = provenance.get("image_base64")
+        if not isinstance(encoded, str) or len(encoded) > 200000:
+            continue
+        try:
+            raw = base64.b64decode(encoded, validate=True)
+        except (ValueError, binascii.Error):
+            continue
+        if not evidence.content_hash or sha256(raw).hexdigest() != evidence.content_hash:
+            continue
+        phase = provenance.get("phase") if evidence.evidence_type == "resolution_photo" else "reported"
+        if phase not in ("before", "after", "reported"):
+            phase = "reported"
+        photos.append({"data_url": "data:image/jpeg;base64," + encoded, "phase": phase})
+    return photos
 
 
 async def projection(db, row):
@@ -256,7 +313,7 @@ async def projection(db, row):
     )
     if not consent:
         return None
-    if not c or not await group(db, root, c):
+    if not c or not eligible(root, c) or not ordinary(root, c) or not await group(db, root, c):
         return None
     d = await db.get(Department, c.responsible_department_id)
     if not d or not d.is_active:
@@ -276,6 +333,18 @@ async def projection(db, row):
         == sha256(locality_key(root.locality_code).encode()).hexdigest()
         else None
     )
+    verification = await _public_verification(db, row.id)
+    issue_status = verification.status if verification and verification.status in {"reviewed", "verified", "needs_more_evidence", "not_verified"} else "pending"
+    consent_row = await db.scalar(select(IdempotencyRecord).where(
+        IdempotencyRecord.scope == CONSENT + str(root.id),
+        IdempotencyRecord.resource_id == owner,
+        IdempotencyRecord.status == "consented",
+    ))
+    photos_consent = bool(consent_row and isinstance(consent_row.response_snapshot, dict)
+        and consent_row.response_snapshot.get("photos_consent") is True)
+    photos = await _verified_public_photos(db, root.id) if photos_consent else []
+    public_status = "resolved" if root.status == "resolved" else (
+        "in_progress" if root.status in {"assigned", "in_progress", "work_order_created", "execution"} else "open")
     support_count = await db.scalar(
         select(func.count())
         .select_from(CommunitySupport)
@@ -286,9 +355,12 @@ async def projection(db, row):
         "category": c.name,
         "department": d.name,
         "area": area if isinstance(area, str) and len(area) <= 100 else None,
-        "status": "active",
+        "status": public_status,
         "published_at": row.updated_at,
+        "reported_at": root.created_at,
         "support_count": int(support_count or 0),
+        "verification_status": issue_status,
+        "photos": photos,
     }
 
 
@@ -683,3 +755,101 @@ async def dispatch_update(db, event):
     ):
         raise ValueError("Invalid community event")
     await notify_subscribers(db, source)
+
+
+async def public_review_queue(db, actor):
+    rows = (await db.scalars(select(IdempotencyRecord).where(
+        IdempotencyRecord.scope == PUBLIC, IdempotencyRecord.status == "published",
+        IdempotencyRecord.expires_at > now(),
+    ).order_by(IdempotencyRecord.created_at.desc()).limit(100))).all()
+    result = []
+    for publication in rows:
+        if not publication.resource_id:
+            continue
+        root = await db.get(Grievance, publication.resource_id)
+        if not root:
+            continue
+        category = await db.get(GrievanceCategory, root.category_id)
+        if not category or not eligible(root, category) or not ordinary(root, category):
+            continue
+        department = await db.get(Department, category.responsible_department_id)
+        if not department or not department.is_active:
+            continue
+        try:
+            reviewer(actor, department.id)
+        except Exception:
+            continue
+        view = await projection(db, publication)
+        if not view:
+            continue
+        evidence_rows = (await db.scalars(select(EvidenceRecord).where(
+            EvidenceRecord.subject_type == "grievance", EvidenceRecord.subject_id == root.id,
+            EvidenceRecord.evidence_type.in_(["citizen_photo", "resolution_photo"]),
+        ).order_by(EvidenceRecord.created_at, EvidenceRecord.id).limit(12))).all()
+        photos = []
+        for evidence in evidence_rows:
+            provenance = evidence.provenance if isinstance(evidence.provenance, dict) else {}
+            encoded = provenance.get("image_base64")
+            if not isinstance(encoded, str) or len(encoded) > 200000:
+                continue
+            try:
+                raw = base64.b64decode(encoded, validate=True)
+            except (ValueError, binascii.Error):
+                continue
+            if not evidence.content_hash or sha256(raw).hexdigest() != evidence.content_hash:
+                continue
+            photos.append({"id": str(evidence.id), "phase": provenance.get("phase", "reported"),
+                "status": evidence.verification_status, "data_url": "data:image/jpeg;base64," + encoded})
+        result.append({**view, "grievance_id": str(root.id), "photos": photos})
+    return {"incidents": result}
+
+
+async def set_public_verification(db, public_id, actor, issue_status, photo_decisions, note=None):
+    async with db.begin():
+        publication = await db.scalar(select(IdempotencyRecord).where(
+            IdempotencyRecord.scope == PUBLIC, IdempotencyRecord.idempotency_key == str(public_id),
+            IdempotencyRecord.status == "published").with_for_update())
+        if not publication or not publication.resource_id:
+            fail(404, "Public community item unavailable")
+        root, category, department_id = await context(db, publication.resource_id)
+        reviewer(actor, department_id)
+        if not eligible(root, category) or not ordinary(root, category):
+            fail(409, "This grievance is not eligible for public verification")
+        owner = await db.scalar(select(Citizen.user_id).where(Citizen.id == root.citizen_id))
+        consent = await db.scalar(select(IdempotencyRecord.id).where(
+            IdempotencyRecord.scope == CONSENT + str(root.id), IdempotencyRecord.resource_id == owner,
+            IdempotencyRecord.status == "consented").limit(1))
+        if not consent:
+            fail(409, "Public-sharing consent is no longer active")
+        current = await _public_verification(db, public_id)
+        current_status = current.status if current else "pending"
+        if issue_status is not None and not public_verification_transition_allowed(current_status, issue_status):
+            fail(409, "Invalid public verification state transition")
+        changed_photos = []
+        for decision in photo_decisions:
+            evidence = await db.scalar(select(EvidenceRecord).where(
+                EvidenceRecord.id == decision.evidence_id, EvidenceRecord.subject_type == "grievance",
+                EvidenceRecord.subject_id == root.id,
+                EvidenceRecord.evidence_type.in_(["citizen_photo", "resolution_photo"])).with_for_update())
+            if not evidence:
+                fail(404, "Evidence unavailable")
+            evidence.verification_status = decision.status
+            evidence.verified_by_user_id = actor.user_id if decision.status == "verified" else None
+            evidence.verified_at = now() if decision.status == "verified" else None
+            changed_photos.append({"id": str(evidence.id), "status": decision.status})
+        if issue_status is not None:
+            snapshot = dict(current.response_snapshot or {}) if current and isinstance(current.response_snapshot, dict) else {}
+            snapshot.update({"issue_status": issue_status, "reviewed_at": now().isoformat(),
+                "reviewed_by": str(actor.user_id), "review_note": (note or "")[:1000]})
+            if current:
+                current.status = issue_status
+                current.response_snapshot = snapshot
+            else:
+                db.add(IdempotencyRecord(scope=VERIFY + str(public_id), idempotency_key=str(public_id),
+                    request_hash=sha256((str(public_id) + ":public-verification").encode()).hexdigest(),
+                    resource_type="public_community_incident", resource_id=publication.resource_id,
+                    status=issue_status, response_snapshot=snapshot))
+        audit(db, actor, "community.public_verification_updated", "grievance", root.id,
+            after={"public_id": str(public_id), "issue_status": issue_status or current_status, "photos": changed_photos})
+        await db.flush()
+        return {"status": issue_status or current_status, "photos": changed_photos}

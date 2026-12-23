@@ -320,3 +320,13 @@ body .civic-workspace .civic-header-tools .m45-account-menu summary{white-space:
 .community-locality-filter{display:flex;flex-wrap:wrap;align-items:flex-end;gap:.75rem;margin:1.25rem 0;padding:1rem;border:1px solid var(--line,#d7dfdc);border-radius:1rem}
 .community-locality-filter label{display:grid;gap:.35rem;flex:1;min-width:min(100%,220px)}
 .community-locality-filter input{min-height:2.75rem;border:1px solid var(--line,#d7dfdc);border-radius:.6rem;padding:.6rem}
+
+/* JanSahayak Community feed and reviewer evidence surfaces */
+.public-community-feed .community-feed-filters{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}
+.public-community-feed .community-feed-filters button[aria-pressed=true]{border-color:var(--civic-accent,#176b56);background:var(--civic-soft,#edf7f2);font-weight:700}
+.public-community-feed .community-evidence-gallery,.community-review-photos{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin:12px 0}
+.public-community-feed .community-evidence-gallery figure,.community-review-photos figure{margin:0;min-width:0}
+.public-community-feed .community-evidence-gallery img,.community-review-photos img{display:block;width:100%;max-height:240px;aspect-ratio:4/3;object-fit:cover;border-radius:10px;background:#f1f3f5}
+.public-community-feed .community-evidence-gallery figcaption,.community-review-photos figcaption{font-size:.82rem;margin-top:5px}
+.community-review-photos select{width:100%;margin-top:6px}
+@media(max-width:600px){.public-community-feed .community-feed-filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.public-community-feed .community-feed-filters button{min-height:42px}}
