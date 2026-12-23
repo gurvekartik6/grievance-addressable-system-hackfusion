@@ -38,7 +38,9 @@ async def notify(db,event):
         capabilities={'execution:write'} if event.event_type in ('execution.officer_designated','execution.officer_reassigned') else {'department:manage'}
     elif event.event_type in ('execution.assignment_acknowledged','lifecycle.dispute_reviewed'):
         capabilities={'department:manage'}
-    elif event.event_type in ('execution.sla_alert','execution.assignment_unavailable'):
+    elif event.event_type=='execution.assignment_unavailable':
+        capabilities={'review:decide','department:manage','intelligence:admin'}
+    elif event.event_type=='execution.sla_alert':
         capabilities={'review:decide','execution:write','intelligence:admin'}
     else: return
     departments={d}
@@ -80,7 +82,7 @@ async def notify(db,event):
         if any(code=='field:assigned_only' for code,_ in permissions) and uid not in assigned:continue
         if event.event_type in ('execution.officer_designated','execution.officer_reassigned') and uid not in assigned:continue
         if any(target.allows(cap,department) and (not protected or target.allows('review:sensitive',department)) for cap in capabilities for department in departments):
-            await in_app(user_id=uid,template='staff.queue_updated',payload={})
+            await in_app(user_id=uid,template='execution.assignment_unavailable' if event.event_type=='execution.assignment_unavailable' else 'staff.queue_updated',payload={})
             if not protected and settings.live_channels:
                 await enqueue_live(db,event,g,c,user_id=uid)
             if not protected and (settings.isolated_demo_mode or settings.simulated_channels):
