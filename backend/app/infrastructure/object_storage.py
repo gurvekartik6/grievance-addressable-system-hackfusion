@@ -96,6 +96,7 @@ def read_object(key: str) -> bytes:
         response["Body"].close()
 
 
-def replace_with_sanitized_image(key: str, body: bytes) -> None:
+def replace_with_sanitized_image(key: str, body: bytes, original_hash: str, sanitized_hash: str) -> None:
     client().put_object(Bucket=bucket(), Key=key, Body=body,
-                        ContentType="image/jpeg", ServerSideEncryption="AES256")
+                        ContentType="image/jpeg", ServerSideEncryption="AES256",
+                        Metadata={"sha256": sanitized_hash, "original-sha256": original_hash})
