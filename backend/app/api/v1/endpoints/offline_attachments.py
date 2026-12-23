@@ -8,7 +8,7 @@ from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 
 from backend.app.core.auth import principal
 from backend.app.core.rate_limits import take_quota
@@ -72,7 +72,7 @@ async def initiate(data: Initiate, response: Response,
     await take_quota(str(actor.user_id), "offline_attachment_initiate", 10)
     async with db.begin():
         await db.execute(
-            __import__("sqlalchemy").text("SELECT pg_advisory_xact_lock(hashtext(:key))"),
+            text("SELECT pg_advisory_xact_lock(hashtext(:key))"),
             {"key": "offline-evidence:" + str(data.grievance_id)},
         )
         existing = await db.scalar(select(OfflineAttachmentUpload).where(
@@ -109,7 +109,21 @@ async def initiate(data: Initiate, response: Response,
     attachment_id = data.attachment_id
     try:
         async with db.begin():
+            await db.execute(text("SELECT pg_advisory_xact_lock(hashtext(:key))"),
+                             {"key": "offline-evidence:" + str(data.grievance_id)})
             await evidence_case(db, data.grievance_id, actor, True)
+            photo_count = await db.scalar(select(func.count()).select_from(EvidenceRecord).where(
+                EvidenceRecord.subject_type == "grievance",
+                EvidenceRecord.subject_id == data.grievance_id,
+                EvidenceRecord.evidence_type == "citizen_photo",
+                EvidenceRecord.source_type == "CITIZEN_UPLOAD",
+            ))
+            attachment_count = await db.scalar(select(func.count()).select_from(GrievanceAttachment).where(
+                GrievanceAttachment.grievance_id == data.grievance_id,
+                GrievanceAttachment.processing_status.in_(["uploading", "pending", "available"]),
+            ))
+            if (photo_count or 0) + (attachment_count or 0) >= 3:
+                _fail(409, "Citizen evidence limit reached")
             existing = await db.scalar(select(OfflineAttachmentUpload).where(
                 OfflineAttachmentUpload.attachment_id == attachment_id))
             if existing:
