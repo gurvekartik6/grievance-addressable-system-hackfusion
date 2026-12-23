@@ -531,3 +531,41 @@ html[data-service-theme="dark"] .civic-workspace{
   max-height:none;
   overflow:visible;
 }
+
+
+/* Officer desk: the single completion metric must span the queue, not a KPI column. */
+.civic-workspace .case-browser .m45-kpis:has(>article:only-child){
+  display:flex;
+  width:100%;
+  margin:0 0 14px;
+}
+.civic-workspace .case-browser .m45-kpis>article:only-child{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:18px;
+  width:100%;
+  min-height:58px;
+  padding:11px 15px;
+  text-align:left;
+}
+.civic-workspace .case-browser .m45-kpis>article:only-child small{
+  display:block;
+  max-width:none;
+  overflow-wrap:normal;
+  word-break:normal;
+  font-size:.78rem;
+  line-height:1.35;
+}
+.civic-workspace .case-browser .m45-kpis>article:only-child strong{
+  flex:0 0 auto;
+  margin:0;
+  font-size:1.65rem;
+  line-height:1;
+}
+@media(max-width:420px){
+  .civic-workspace .case-browser .m45-kpis>article:only-child{
+    min-height:54px;
+    padding:10px 12px;
+  }
+}
