@@ -16,6 +16,7 @@ import '../styles/signature-experience.css';
 import '../styles/workspace-experience.css';
 import '../styles/citizen-portal.css';
 import '../styles/workspace-hardening.css';
+import '../styles/workspace-quality.css';
 import {SessionProvider} from './session';
 import {ToastProvider} from './toast';
 import {PwaProvider} from './pwa-provider';
