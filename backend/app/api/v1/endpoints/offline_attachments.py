@@ -92,6 +92,7 @@ async def initiate(data: Initiate, response: Response,
             EvidenceRecord.subject_id == data.grievance_id,
             EvidenceRecord.evidence_type == "citizen_photo",
             EvidenceRecord.source_type == "CITIZEN_UPLOAD",
+            EvidenceRecord.provenance["attachment_id"].astext.is_(None),
         ))
         attachment_count = await db.scalar(select(func.count()).select_from(GrievanceAttachment).where(
             GrievanceAttachment.grievance_id == data.grievance_id,
