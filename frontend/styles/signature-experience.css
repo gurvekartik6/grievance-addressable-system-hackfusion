@@ -175,16 +175,26 @@ html[data-service-theme="dark"] .civic-service .public-footer{background:var(--s
 @media(prefers-reduced-motion:reduce){.civic-service *, .civic-service *:before,.civic-service *:after,.civic-workspace *, .civic-workspace *:before,.civic-workspace *:after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 
 
-/* Keep the public masthead anchored at its natural page position while scrolling. */
+
+/* Keep the masthead fixed in the viewport; the page (not the header) scrolls. */
+.civic-service{
+  padding-top:108px;
+}
 .civic-service .public-header{
-  position:sticky !important;
-  top:0;
-  z-index:1200;
+  position:fixed !important;
+  inset:0 0 auto !important;
   width:100%;
+  z-index:1200;
+  overflow:visible !important;
   isolation:isolate;
 }
-.civic-service .public-main{padding-top:26px}
+.civic-service .public-header nav{
+  max-height:none;
+  overflow:visible;
+}
 @media(max-width:760px){
-  .civic-service .public-header{position:sticky !important;top:0}
-  .civic-service .public-main{padding-top:20px}
+  .civic-service{padding-top:170px}
+}
+@media(max-width:420px){
+  .civic-service{padding-top:205px}
 }
