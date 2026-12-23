@@ -77,6 +77,9 @@ export default function CaseActions({
         (o.department_id === g.primary_department_id && o.status === 'in_progress'),
     );
   const eligible = g.people.filter((p) => p.available && p.email !== g.assignee_email);
+  const matchesOfficer = (p: Officer) => [p.name, p.email].some(v => (v || '').toLowerCase().includes(officerQuery.trim().toLowerCase()));
+  const matchingEligible = eligible.filter(matchesOfficer);
+  const validOfficer = eligible.some(p => p.id === officer);
   const reassign = !!assignment?.designated;
   const waiting = !!life?.dispute || status === 'disputed';
   return (
@@ -129,7 +132,7 @@ export default function CaseActions({
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
-                  if (officer && reason.trim())
+                  if (validOfficer && reason.trim())
                     void act(
                       '/assign-officer',
                       { version, assignee_user_id: officer, reason: reason.trim() },
@@ -144,7 +147,8 @@ export default function CaseActions({
                     {t('No eligible officer. Check availability and clearance in Officers.')}
                   </p>
                 )}
-                <div className="officer-picks">{eligible.filter(p=>[p.name,p.email].some(v=>v?.toLowerCase().includes(officerQuery.trim().toLowerCase()))).sort((a,b)=>a.active_workload/Math.max(1,a.capacity)-b.active_workload/Math.max(1,b.capacity)).slice(0,3).map(p=><button type="button" className="secondary" key={p.id} aria-pressed={officer===p.id} onClick={()=>setOfficer(p.id)}><strong>{p.name||p.email}</strong><span>{t('Available')} · {p.active_workload}/{p.capacity}</span><meter aria-label={t('Active assignments')} min={0} max={Math.max(1,p.capacity)} value={p.active_workload}/></button>)}</div>
+                <div className="officer-picks">{matchingEligible.sort((a,b)=>a.active_workload/Math.max(1,a.capacity)-b.active_workload/Math.max(1,b.capacity)).slice(0,officerQuery.trim()?matchingEligible.length:3).map(p=><button type="button" className="secondary" key={p.id} aria-pressed={officer===p.id} onClick={()=>setOfficer(p.id)}><strong>{p.name||p.email}</strong><span>{t('Available')} · {p.active_workload}/{p.capacity}</span><meter aria-label={t('Active assignments')} min={0} max={Math.max(1,p.capacity)} value={p.active_workload}/></button>)}</div>
+                {officerQuery.trim() && eligible.length > 0 && !matchingEligible.length && <p role="status">{t('No records.')}</p>}
                 <label>{t('Search officers')}<input type="search" value={officerQuery} onChange={e=>setOfficerQuery(e.target.value)}/></label>
                 <label>
                   {t('Assigned officer')}
@@ -172,7 +176,7 @@ export default function CaseActions({
                     onChange={(e) => setReason(e.target.value)}
                   />
                 </label>
-                <button disabled={!officer || !reason.trim()}>
+                <button disabled={!validOfficer || !reason.trim()}>
                   {t(reassign ? 'Reassign officer' : 'Approve and assign')}
                 </button>
               </form>
