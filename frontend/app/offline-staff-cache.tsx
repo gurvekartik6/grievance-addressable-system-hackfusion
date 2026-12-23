@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { draftSlot } from '../lib/private-draft';
 import { readOfflineSnapshot, saveOfflineSnapshot } from '../lib/offline-snapshots';
 import { synchronizeOfflineOperations } from '../lib/offline-sync';
+import { hasOfflineDeviceEncryption, initializeOfflineDevice, unlockOfflineDevice } from '../lib/offline-crypto';
 import { createJanSahayakSyncTransport } from '../lib/offline-api-transport';
 import { tr } from '../lib/i18n';
 
@@ -46,6 +47,8 @@ export default function OfflineStaffCache<T>({
     if (secret.length < 12 || !accountBinding) return;
     Busy(true); Message('');
     try {
+      if (await hasOfflineDeviceEncryption()) await unlockOfflineDevice(secret);
+      else await initializeOfflineDevice(secret);
       const snapshot = await readOfflineSnapshot<T>({
         accountBinding, role, resource: 'staff-queue-v1', passphrase: secret,
       });
