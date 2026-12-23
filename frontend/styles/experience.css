@@ -121,20 +121,3 @@ html[data-service-theme=dark] .civic-service .primary-link{color:#fff}
 
 
 
-/* Pin the complete public masthead to the viewport, independent of page scrolling. */
-.civic-service .public-header{
-  position:fixed;
-  inset:0 0 auto;
-  width:100%;
-  z-index:1100;
-  isolation:isolate;
-  background:var(--service-surface,#fff);
-  box-shadow:0 8px 22px rgba(18,59,68,.08);
-}
-.civic-service .public-main{padding-top:116px}
-html[data-service-theme=dark] .civic-service .public-header{
-  background:var(--service-surface,#1b2b27);
-  box-shadow:0 8px 22px rgba(0,0,0,.28);
-}
-@media(max-width:760px){.civic-service .public-main{padding-top:170px}}
-@media(max-width:420px){.civic-service .public-main{padding-top:205px}}
