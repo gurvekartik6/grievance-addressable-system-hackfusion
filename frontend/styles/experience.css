@@ -118,3 +118,18 @@ html[data-service-theme=dark] .civic-service .primary-link{color:#fff}
 /* Keep long multilingual strings and evidence within the workspace viewport. */
 .agent-intelligence,.agent-intelligence article,.hotspot-map,.evidence-pair>div{min-width:0;overflow-wrap:anywhere}.agent-intelligence pre,.agent-intelligence code{max-width:100%;white-space:pre-wrap;overflow-wrap:anywhere}.hotspot-map select{max-width:100%}.evidence-pair input[type=file]{display:block;width:100%;box-sizing:border-box}.agent-intelligence .table-scroll{max-width:100%;overflow-x:auto}.hotspot-area-list button{white-space:normal}
 @media(max-width:480px){.agent-intelligence .metric-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.agent-intelligence button,.hotspot-map button{max-width:100%;white-space:normal}.evidence-pair{grid-template-columns:minmax(0,1fr)}}
+
+
+/* Keep the public-site masthead visible while the page content scrolls. */
+.civic-service .public-header{
+  position:sticky;
+  top:0;
+  z-index:1000;
+  isolation:isolate;
+  background:var(--service-surface,#fff);
+  box-shadow:0 8px 22px rgba(18,59,68,.08);
+}
+html[data-service-theme=dark] .civic-service .public-header{
+  background:var(--service-surface,#1b2b27);
+  box-shadow:0 8px 22px rgba(0,0,0,.28);
+}
