@@ -12,6 +12,7 @@ import {EmptyState,Skeleton} from './service-ui';
 import {WorkspaceFrame,useWorkspaceController,Panel,ResultDetails,downloadReceipt,downloadResolution,empty,type WorkspaceProps,type Lifecycle} from './workspace-shared';
 import CitizenConversation from './citizen-conversation';
 import {usePwa} from './pwa-provider';
+import OfflineCitizenCache from './offline-citizen-cache';
 import {AssistedConsent,CommunityIncidents,SiteEvidence} from './civic-access';
 import VoiceInput from './voice-input';
 import {CitizenAssistant,CitizenProgress} from './agent-experience';
@@ -100,7 +101,7 @@ export default function CitizenWorkspace(props:WorkspaceProps){
  <div hidden={!show('chat')} className="pwa-conversation-container"><Panel title={w[4]}><CitizenConversation token={token} lang={lang} categories={categories} profileName={name} logout={logout} onForm={()=>{Telephone(false);View('register')}} onEvidence={()=>{View('siteEvidence');void run(async()=>{CS(await api<Case[]>('/citizen/grievances'));CaseOffset(0)},true)}} onTrack={()=>{View('tracking');void run(async()=>{CS(await api<Case[]>('/citizen/grievances'));CaseOffset(0)},true)}} onReloadCategories={()=>void run(async()=>C(await loadCategories()),true)}/></Panel></div>
  {show('assistance')&&<AssistedConsent {...props} onRecover={()=>View('register')}/>} {show('community')&&<CommunityIncidents {...props} onStart={()=>View('chat')}/>} {show('siteEvidence')&&<SiteEvidence {...props} owner online={online} cases={cases.map(c=>({id:c.grievance_id,reference:c.tracking_reference}))} onRefresh={()=>void run(async()=>{CS(await api<Case[]>('/citizen/grievances'));CaseOffset(0)},true)}/>} {show('profile')&&<Panel title={w[11]}><form onSubmit={submit(async()=>{await api('/citizen/profile','PUT',{full_name:name,preferred_language:lang})})}><label>{w[11]}<input required maxLength={180} value={name} onChange={e=>N(e.target.value)}/></label><button>{w[12]}</button></form><CitizenContact token={token} lang={lang} logout={logout}/></Panel>}
  {show('register')&&!telephone&&<Panel title={w[4]}><GuidedCall lang={lang} apply={(description,locality_reference)=>{D(null);CF(false);R(null);setDevice(null);VoiceTranscript(description);F({...empty,description,locality_reference})}}/>
- <OfflineTransfer cases={cases} apply={recover}/>
+ <OfflineTransfer cases={cases} apply={recover}/><OfflineCitizenCache token={token} lang={lang} online={online} value={cases} restore={CS}/>
  {device&&(device.photo||device.landmark)&&<aside>
  <p>Device evidence · {device.landmark} · Attach separately after registration.</p>
  {device.photo&&<img src={device.photo} alt="Saved evidence" style={{maxWidth:'100%',maxHeight:'14rem'}}/>}
