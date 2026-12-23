@@ -9,11 +9,12 @@ import { createJanSahayakSyncTransport } from '../lib/offline-api-transport';
 import { tr } from '../lib/i18n';
 
 export default function OfflineStaffCache<T>({
-  token, lang, role, value, restore, onUnlock,
+  token, lang, role, value, restore, onUnlock, onSynced,
 }: {
   token: string; lang: string; role: 'department' | 'officer';
   value: T; restore: (value: T) => void;
   onUnlock?: (context: { accountBinding: string; passphrase: string }) => void;
+  onSynced?: () => void;
 }) {
   const t = (key: string) => tr(lang, key);
   const [secret, Secret] = useState('');
@@ -79,6 +80,7 @@ export default function OfflineStaffCache<T>({
         transport: createJanSahayakSyncTransport(token), batchSize: 20,
       });
       Message('Sync finished: ' + summary.acknowledged + ' acknowledged, ' + summary.conflicts + ' conflicts, ' + summary.rejected + ' rejected, ' + summary.deferred + ' deferred.');
+      if (summary.acknowledged) onSynced?.();
     } catch {
       Message('Sync outcome is unknown. The same operation IDs will be retried safely.');
     } finally { Busy(false); }
