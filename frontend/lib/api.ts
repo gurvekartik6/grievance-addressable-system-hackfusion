@@ -70,7 +70,7 @@ async function send<T>(token:string,path:string,method:string,body:unknown,key:s
  const headers:Record<string,string>={Authorization:`Bearer ${token}`};
  if(body!==undefined)headers['Content-Type']='application/json';
  if(key)headers['Idempotency-Key']=key;
- const deadline=AbortSignal.timeout(Math.min(75000,Math.max(1000,timeoutMs)));
+ const deadline=AbortSignal.timeout(Math.trunc(Math.min(75000,Math.max(1000,Number.isFinite(timeoutMs)?timeoutMs:20000))));
  let response:Response;
  try{response=await fetch(url,{method,headers,body:body===undefined?undefined:JSON.stringify(body),cache:'no-store',redirect:'error',credentials:'omit',signal:signal?AbortSignal.any([signal,deadline]):deadline})}catch(e){throw new Error(e instanceof Error&&['AbortError','TimeoutError'].includes(e.name)?'Request timed out. Refresh the record before retrying.':'Network unavailable. Check your connection and try again.')}
  if(!response.ok){
