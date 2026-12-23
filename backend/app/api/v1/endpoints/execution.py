@@ -78,16 +78,18 @@ async def cancel_support(gid:UUID,data:SupportDepartment,actor=Depends(principal
 
 
 @router.post('/{gid}/assign-officer')
-async def assign_officer(gid:UUID,data:OfficerDesignation,actor=Depends(principal),db=Depends(get_db_session)):
-    """One explicit human approval. Any failure rolls back the entire decision."""
+async def assign_officer(gid:UUID,data:OfficerDesignation,key:str=Header(alias='Idempotency-Key',min_length=1,max_length=200),actor=Depends(principal),db=Depends(get_db_session)):
+    """One explicit human approval; replay returns the original committed result."""
     from fastapi import HTTPException
     from sqlalchemy import select
     from backend.app.api.v1.endpoints.reviews import Decision
     from backend.app.models.registry import Assignment, HumanReview
     from backend.app.services import governance
+    from backend.app.services.idempotency import execute_idempotent
     from backend.app.services.staff_roles import department_scope
-    scope=department_scope(actor)
-    async with db.begin():
+
+    async def apply():
+        scope=department_scope(actor)
         g,c,d=await governance.context(db,gid)
         if d!=scope:
             raise HTTPException(403,'Department administrator required')
@@ -113,6 +115,9 @@ async def assign_officer(gid:UUID,data:OfficerDesignation,actor=Depends(principa
             Assignment.grievance_id==gid,Assignment.department_id==d,Assignment.status=='assigned'))
         return await execution.designate(db,gid,data.model_copy(update={'version':g.version}),
             actor,reassign=previous is not None,transaction=False)
+
+    return await execute_idempotent(db,actor_id=actor.user_id,scope='department.assign_officer',
+        key=key,request_value={'grievance_id':str(gid),'body':data.model_dump(mode='json')},operation=apply)
 
 
 async def ensure_primary_order(db,gid,actor,version):
