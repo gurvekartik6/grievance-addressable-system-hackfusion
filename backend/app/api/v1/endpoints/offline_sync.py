@@ -67,9 +67,11 @@ async def synchronize(data: OfflineBatch, response: Response,
                     raise HTTPException(403, "Citizen permission required")
                 from backend.app.schemas.citizen import Profile
                 from backend.app.services.citizen_service import CitizenService
-                result = await CitizenService(db, actor.user_id).save_profile(
+                profile = await CitizenService(db, actor.user_id).save_profile(
                     Profile.model_validate(payload)
                 )
+                result = {"full_name": profile.full_name,
+                          "preferred_language": profile.preferred_language}
             elif item.command_type == "CITIZEN_CREATE_DRAFT":
                 from backend.app.schemas.citizen import DraftCreate
                 from backend.app.services.citizen_service import CitizenService
