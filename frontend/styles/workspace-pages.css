@@ -1823,3 +1823,56 @@ html[data-service-theme="dark"] .civic-workspace :where(.workspace-main button[a
 @media(prefers-reduced-motion:reduce){.civic-workspace *,.civic-service *{scroll-behavior:auto!important;animation:none!important;transition:none!important}}
 
 
+
+/* Citizen registration: keep the workflow hierarchy clear and avoid repeated headings. */
+.civic-workspace .workspace-layout[data-portal="0"] .citizen-intake-options{
+  display:grid;
+  grid-template-columns:repeat(3,minmax(0,1fr));
+  gap:10px;
+  padding:2px 0 12px;
+}
+.civic-workspace .workspace-layout[data-portal="0"] .citizen-intake-options>button{
+  min-width:0;
+  min-height:48px;
+  padding:10px 14px;
+  border-radius:11px;
+  font-size:.9rem;
+  line-height:1.35;
+  overflow-wrap:normal;
+  word-break:normal;
+}
+.civic-workspace .workspace-layout[data-portal="0"] .citizen-intake-secondary{
+  display:flex;
+  justify-content:flex-end;
+  align-items:center;
+  margin-top:0;
+  padding-top:10px;
+  border-top:1px solid var(--jq-line);
+}
+.civic-workspace .workspace-layout[data-portal="0"] .citizen-intake-secondary>button{
+  min-height:36px;
+  padding:7px 12px;
+  font-size:.84rem;
+}
+.civic-workspace .workspace-layout[data-portal="0"] .workspace-main>fieldset:has(>legend){min-width:0}
+.civic-workspace .workspace-layout[data-portal="0"] .workspace-main details{
+  margin:0;
+  border:1px solid var(--jq-line);
+  border-radius:11px;
+  background:var(--jq-surface-raised);
+  color:var(--jq-ink);
+}
+.civic-workspace .workspace-layout[data-portal="0"] .workspace-main details>summary{
+  padding:11px 14px;
+  color:var(--jq-ink);
+  font-weight:650;
+  cursor:pointer;
+  line-height:1.4;
+}
+.civic-workspace .workspace-layout[data-portal="0"] .workspace-main details[open]{padding-bottom:12px}
+.civic-workspace .workspace-layout[data-portal="0"] .workspace-main details[open]>:not(summary){margin-left:14px;margin-right:14px;max-width:calc(100% - 28px)}
+.civic-workspace .workspace-layout[data-portal="0"] .workspace-main details[open]>summary{margin-bottom:8px;border-bottom:1px solid var(--jq-line)}
+@media(max-width:760px){
+ .civic-workspace .workspace-layout[data-portal="0"] .citizen-intake-options{grid-template-columns:minmax(0,1fr);gap:7px}
+ .civic-workspace .workspace-layout[data-portal="0"] .citizen-intake-options>button{justify-content:flex-start;min-height:44px}
+}
