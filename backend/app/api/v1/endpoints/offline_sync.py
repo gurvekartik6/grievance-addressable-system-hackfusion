@@ -62,7 +62,15 @@ async def synchronize(data: OfflineBatch, response: Response,
         try:
             payload = item.payload
             key = "offline:" + str(item.operation_id)
-            if item.command_type == "CITIZEN_CREATE_DRAFT":
+            if item.command_type == "CITIZEN_SAVE_PROFILE":
+                if not actor.allows("citizen:self"):
+                    raise HTTPException(403, "Citizen permission required")
+                from backend.app.schemas.citizen import Profile
+                from backend.app.services.citizen_service import CitizenService
+                result = await CitizenService(db, actor.user_id).save_profile(
+                    Profile.model_validate(payload)
+                )
+            elif item.command_type == "CITIZEN_CREATE_DRAFT":
                 from backend.app.core.auth import Principal
                 from backend.app.schemas.citizen import DraftCreate
                 from backend.app.services.citizen_service import CitizenService
