@@ -178,44 +178,55 @@ async def complete(attachment_id: UUID, data: Complete, response: Response,
         expected_size = session.size_bytes
         expected_hash = session.sha256_hash
         key, upload_id = session.object_key, session.multipart_upload_id
-    actual = await asyncio.to_thread(object_storage.list_parts, key, upload_id)
-    supplied = sorted(data.parts, key=lambda item: item.get("part_number", 0))
-    actual = sorted(actual, key=lambda item: item["part_number"])
-    if len(actual) != _part_count(expected_size) or len(supplied) != len(actual):
-        _fail(409, "Upload is incomplete; resume missing parts")
-    total = 0
-    canonical = []
-    for index, (client_part, server_part) in enumerate(zip(supplied, actual), start=1):
-        if set(client_part) != {"part_number", "etag"}:
-            _fail(422, "Invalid multipart manifest")
-        if client_part["part_number"] != index or server_part["part_number"] != index:
-            _fail(409, "Multipart part sequence is invalid")
-        if client_part["etag"].strip('"') != server_part["etag"].strip('"'):
-            _fail(409, "Uploaded part checksum does not match storage")
-        expected_part_size = min(CHUNK_SIZE, expected_size - (index - 1) * CHUNK_SIZE)
-        if server_part["size"] != expected_part_size:
-            _fail(409, "Uploaded part size does not match expected size")
-        total += server_part["size"]
-        canonical.append({"part_number": index, "etag": server_part["etag"]})
-    if total != expected_size:
-        _fail(409, "Uploaded object size does not match declaration")
-    await asyncio.to_thread(object_storage.complete_multipart, key, upload_id, canonical)
-    head = await asyncio.to_thread(object_storage.head_object, key)
-    metadata = head.get("Metadata", {})
-    if head.get("ContentLength") != expected_size or metadata.get("sha256") != expected_hash:
-        _fail(422, "Stored evidence metadata failed integrity verification")
-    raw = await asyncio.to_thread(object_storage.read_object, key)
-    if len(raw) != expected_size or sha256(raw).hexdigest() != expected_hash:
-        _fail(422, "Uploaded evidence checksum mismatch")
-    try:
-        from backend.app.services.photo_evidence import sanitize_photo
-        encoded, sanitized_hash = await asyncio.to_thread(
-            sanitize_photo, base64.b64encode(raw).decode("ascii"), max_input=20 * 1024 * 1024
+    head = await asyncio.to_thread(object_storage.head_if_exists, key)
+    sanitized = None
+    if head and head.get("Metadata", {}).get("original-sha256") == expected_hash:
+        # S3 completion and sanitization already succeeded; only the DB commit was lost.
+        sanitized_hash = head.get("Metadata", {}).get("sha256")
+        sanitized = await asyncio.to_thread(object_storage.read_object, key)
+        if sha256(sanitized).hexdigest() != sanitized_hash:
+            _fail(422, "Previously completed evidence failed integrity verification")
+    else:
+        actual = await asyncio.to_thread(object_storage.list_parts, key, upload_id)
+        supplied = sorted(data.parts, key=lambda item: item.get("part_number", 0))
+        actual = sorted(actual, key=lambda item: item["part_number"])
+        if len(actual) != _part_count(expected_size) or len(supplied) != len(actual):
+            _fail(409, "Upload is incomplete; resume missing parts")
+        total = 0
+        canonical = []
+        for index, (client_part, server_part) in enumerate(zip(supplied, actual), start=1):
+            if set(client_part) != {"part_number", "etag"}:
+                _fail(422, "Invalid multipart manifest")
+            if client_part["part_number"] != index or server_part["part_number"] != index:
+                _fail(409, "Multipart part sequence is invalid")
+            if client_part["etag"].strip('"') != server_part["etag"].strip('"'):
+                _fail(409, "Uploaded part checksum does not match storage")
+            expected_part_size = min(CHUNK_SIZE, expected_size - (index - 1) * CHUNK_SIZE)
+            if server_part["size"] != expected_part_size:
+                _fail(409, "Uploaded part size does not match expected size")
+            total += server_part["size"]
+            canonical.append({"part_number": index, "etag": server_part["etag"]})
+        if total != expected_size:
+            _fail(409, "Uploaded object size does not match declaration")
+        await asyncio.to_thread(object_storage.complete_multipart, key, upload_id, canonical)
+        head = await asyncio.to_thread(object_storage.head_object, key)
+        metadata = head.get("Metadata", {})
+        if head.get("ContentLength") != expected_size or metadata.get("sha256") != expected_hash:
+            _fail(422, "Stored evidence metadata failed integrity verification")
+        raw = await asyncio.to_thread(object_storage.read_object, key)
+        if len(raw) != expected_size or sha256(raw).hexdigest() != expected_hash:
+            _fail(422, "Uploaded evidence checksum mismatch")
+        try:
+            from backend.app.services.photo_evidence import sanitize_photo
+            encoded, sanitized_hash = await asyncio.to_thread(
+                sanitize_photo, base64.b64encode(raw).decode("ascii"), max_input=20 * 1024 * 1024
+            )
+            sanitized = base64.b64decode(encoded, validate=True)
+        except (ValueError, TypeError):
+            _fail(422, "Evidence image is invalid or exceeds safe image limits")
+        await asyncio.to_thread(
+            object_storage.replace_with_sanitized_image, key, sanitized, expected_hash, sanitized_hash
         )
-        sanitized = base64.b64decode(encoded, validate=True)
-    except (ValueError, TypeError):
-        _fail(422, "Evidence image is invalid or exceeds safe image limits")
-    await asyncio.to_thread(object_storage.replace_with_sanitized_image, key, sanitized)
     async with db.begin():
         session = await db.scalar(select(OfflineAttachmentUpload).where(
             OfflineAttachmentUpload.attachment_id == attachment_id,
