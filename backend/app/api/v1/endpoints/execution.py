@@ -26,7 +26,9 @@ async def assign(gid:UUID,data:Version,actor=Depends(principal),db=Depends(get_d
 async def create(gid:UUID,data:Order,actor=Depends(principal),db=Depends(get_db_session)):
     return await execution.create_order(db,gid,data,actor)
 @router.patch('/{gid}/work-orders/{oid}')
-async def update(gid:UUID,oid:UUID,data:Update,key:str=Header(alias='Idempotency-Key',min_length=1,max_length=200),actor=Depends(principal),db=Depends(get_db_session)):
+async def update(gid:UUID,oid:UUID,data:Update,key:str|None=Header(default=None,alias='Idempotency-Key',min_length=1,max_length=200),actor=Depends(principal),db=Depends(get_db_session)):
+    if not key:
+        return await execution.update_order(db,gid,oid,data,actor)
     from backend.app.services.idempotency import execute_idempotent
     return await execute_idempotent(db,actor_id=actor.user_id,scope='officer.work_order.update',
         key=key,request_value={'grievance_id':str(gid),'work_order_id':str(oid),'body':data.model_dump(mode='json')},
@@ -45,7 +47,9 @@ async def support(gid:UUID,data:SupportDepartment,actor=Depends(principal),db=De
     return await execution.coordinate(db,gid,data,actor)
 
 @router.post('/{gid}/assignment/designate')
-async def designate(gid:UUID,data:OfficerDesignation,key:str=Header(alias='Idempotency-Key',min_length=1,max_length=200),actor=Depends(principal),db=Depends(get_db_session)):
+async def designate(gid:UUID,data:OfficerDesignation,key:str|None=Header(default=None,alias='Idempotency-Key',min_length=1,max_length=200),actor=Depends(principal),db=Depends(get_db_session)):
+    if not key:
+        return await execution.designate(db,gid,data,actor)
     from backend.app.services.idempotency import execute_idempotent
     return await execute_idempotent(db,actor_id=actor.user_id,scope='department.officer.designate',
         key=key,request_value={'grievance_id':str(gid),'body':data.model_dump(mode='json')},
@@ -78,7 +82,7 @@ async def cancel_support(gid:UUID,data:SupportDepartment,actor=Depends(principal
 
 
 @router.post('/{gid}/assign-officer')
-async def assign_officer(gid:UUID,data:OfficerDesignation,key:str=Header(alias='Idempotency-Key',min_length=1,max_length=200),actor=Depends(principal),db=Depends(get_db_session)):
+async def assign_officer(gid:UUID,data:OfficerDesignation,key:str|None=Header(default=None,alias='Idempotency-Key',min_length=1,max_length=200),actor=Depends(principal),db=Depends(get_db_session)):
     """One explicit human approval; replay returns the original committed result."""
     from fastapi import HTTPException
     from sqlalchemy import select
@@ -116,8 +120,11 @@ async def assign_officer(gid:UUID,data:OfficerDesignation,key:str=Header(alias='
         return await execution.designate(db,gid,data.model_copy(update={'version':g.version}),
             actor,reassign=previous is not None,transaction=False)
 
-    return await execute_idempotent(db,actor_id=actor.user_id,scope='department.assign_officer',
-        key=key,request_value={'grievance_id':str(gid),'body':data.model_dump(mode='json')},operation=apply)
+    if key:
+        return await execute_idempotent(db,actor_id=actor.user_id,scope='department.assign_officer',
+            key=key,request_value={'grievance_id':str(gid),'body':data.model_dump(mode='json')},operation=apply)
+    async with db.begin():
+        return await apply()
 
 
 async def ensure_primary_order(db,gid,actor,version):
