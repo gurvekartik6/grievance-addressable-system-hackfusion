@@ -30,3 +30,28 @@ test('concurrent reads share only within one identity and never span writes',asy
   assert.equal(count,5);
  }finally{global.fetch=old;if(win===undefined)delete global.window;else global.window=win}
 });
+
+
+test('deduplicated callers receive independently mutable nested responses',async()=>{
+ const old=global.fetch, win=global.window;
+ global.window={};let count=0;
+ global.fetch=async()=>{count++;return Response.json({nested:{value:1}})};
+ try{
+  const first=request('a','/cases').then(value=>{value.nested.value=2;return value});
+  const second=request('a','/cases');
+  const [one,two]=await Promise.all([first,second]);
+  assert.equal(count,1);assert.equal(one.nested.value,2);assert.equal(two.nested.value,1);
+ }finally{global.fetch=old;if(win===undefined)delete global.window;else global.window=win}
+});
+test('JSON content type is sent only with a request body',async()=>{
+ const old=global.fetch;const seen=[];
+ global.fetch=async(_url,options)=>{seen.push(new Headers(options.headers));return Response.json({ok:true})};
+ try{
+  await request('a','/cases');
+  await request('a','/cases','POST',{value:1},'test-key');
+  assert.equal(seen[0].get('content-type'),null);
+  assert.equal(seen[0].get('authorization'),'Bearer a');
+  assert.equal(seen[1].get('content-type'),'application/json');
+  assert.equal(seen[1].get('idempotency-key'),'test-key');
+ }finally{global.fetch=old}
+});
