@@ -112,6 +112,10 @@ async def initiate(data: Initiate, response: Response,
             await db.execute(text("SELECT pg_advisory_xact_lock(hashtext(:key))"),
                              {"key": "offline-evidence:" + str(data.grievance_id)})
             await evidence_case(db, data.grievance_id, actor, True)
+            existing = await db.scalar(select(OfflineAttachmentUpload).where(
+                OfflineAttachmentUpload.attachment_id == attachment_id))
+            if existing:
+                _fail(409, "Attachment ID already exists")
             photo_count = await db.scalar(select(func.count()).select_from(EvidenceRecord).where(
                 EvidenceRecord.subject_type == "grievance",
                 EvidenceRecord.subject_id == data.grievance_id,
@@ -124,10 +128,6 @@ async def initiate(data: Initiate, response: Response,
             ))
             if (photo_count or 0) + (attachment_count or 0) >= 3:
                 _fail(409, "Citizen evidence limit reached")
-            existing = await db.scalar(select(OfflineAttachmentUpload).where(
-                OfflineAttachmentUpload.attachment_id == attachment_id))
-            if existing:
-                _fail(409, "Attachment ID already exists")
             db.add(GrievanceAttachment(
                 id=attachment_id, grievance_id=data.grievance_id,
                 uploaded_by_user_id=actor.user_id, object_key=key,
