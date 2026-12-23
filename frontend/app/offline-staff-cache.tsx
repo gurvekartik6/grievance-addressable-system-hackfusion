@@ -3,13 +3,16 @@
 import { useEffect, useRef, useState } from 'react';
 import { draftSlot } from '../lib/private-draft';
 import { readOfflineSnapshot, saveOfflineSnapshot } from '../lib/offline-snapshots';
+import { synchronizeOfflineOperations } from '../lib/offline-sync';
+import { createJanSahayakSyncTransport } from '../lib/offline-api-transport';
 import { tr } from '../lib/i18n';
 
 export default function OfflineStaffCache<T>({
-  token, lang, role, value, restore,
+  token, lang, role, value, restore, onUnlock,
 }: {
   token: string; lang: string; role: 'department' | 'officer';
   value: T; restore: (value: T) => void;
+  onUnlock?: (context: { accountBinding: string; passphrase: string }) => void;
 }) {
   const t = (key: string) => tr(lang, key);
   const [secret, Secret] = useState('');
@@ -48,16 +51,33 @@ export default function OfflineStaffCache<T>({
       });
       if (!snapshot) {
         setUnlocked(true);
+        onUnlock?.({ accountBinding, passphrase: secret });
         Message('Offline workspace encryption enabled. The current authorized worklist will be saved.');
       } else {
         restore(snapshot.value);
         setUnlocked(true);
+        onUnlock?.({ accountBinding, passphrase: secret });
         Message(snapshot.expired
           ? 'Restored an expired snapshot. Refresh authorization when online before acting.'
           : 'Encrypted offline worklist restored. Verify every action online before it is applied.');
       }
     } catch {
       Message('Could not unlock this offline worklist. Check the passphrase.');
+    } finally { Busy(false); }
+  }
+
+
+  async function syncQueued() {
+    if (!accountBinding || secret.length < 12) return;
+    Busy(true); Message('');
+    try {
+      const summary = await synchronizeOfflineOperations({
+        accountBinding, passphrase: secret,
+        transport: createJanSahayakSyncTransport(token), batchSize: 20,
+      });
+      Message('Sync finished: ' + summary.acknowledged + ' acknowledged, ' + summary.conflicts + ' conflicts, ' + summary.rejected + ' rejected, ' + summary.deferred + ' deferred.');
+    } catch {
+      Message('Sync outcome is unknown. The same operation IDs will be retried safely.');
     } finally { Busy(false); }
   }
 
@@ -70,7 +90,7 @@ export default function OfflineStaffCache<T>({
     </label>
     <button type="button" disabled={busy || secret.length < 12 || !accountBinding}
       onClick={() => void unlockAndRestore()}>{t('Unlock or restore offline worklist')}</button>
-    {unlocked && <p>{t('Automatic encrypted snapshot updates are enabled for this session.')}</p>}
+    {unlocked && <><p>{t('Automatic encrypted snapshot updates are enabled for this session.')}</p><button type="button" disabled={busy} onClick={() => void syncQueued()}>{t('Synchronize queued offline work')}</button></>}
     <p role="status">{t(message)}</p>
   </details>;
 }
