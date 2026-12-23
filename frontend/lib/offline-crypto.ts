@@ -49,7 +49,7 @@ function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
 }
 async function derive(passphrase: string, salt: Uint8Array): Promise<CryptoKey> {
   if (passphrase.length < 12) throw new Error('Use a device passphrase of at least 12 characters.');
-  const material = await crypto.subtle.importKey('raw', new TextEncoder().encode(passphrase), 'PBKDF2', false, ['deriveKey']);
+  const material = await crypto.subtle.importKey('raw', toArrayBuffer(new TextEncoder().encode(passphrase)), 'PBKDF2', false, ['deriveKey']);
   return crypto.subtle.deriveKey(
     { name: 'PBKDF2', salt: toArrayBuffer(salt), iterations: ITERATIONS, hash: 'SHA-256' },
     material,
@@ -91,7 +91,7 @@ export async function initializeOfflineDevice(passphrase: string): Promise<void>
   if (!salt) throw new Error('Could not initialize device encryption.');
   const key = await derive(passphrase, salt);
   const iv = crypto.getRandomValues(new Uint8Array(12));
-  const verifier = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode('jansahayak-offline-device-v1'));
+  const verifier = await crypto.subtle.encrypt({ name: 'AES-GCM', iv: toArrayBuffer(iv) }, key, toArrayBuffer(new TextEncoder().encode('jansahayak-offline-device-v1')));
   const db = await openMeta();
   await new Promise<void>((resolve, reject) => {
     const tx = db.transaction(STORE, 'readwrite');
@@ -116,7 +116,7 @@ export async function unlockOfflineDevice(passphrase: string): Promise<void> {
   });
   if (!verifier) throw new Error('Offline device verifier is missing; recovery is required.');
   try {
-    const clear = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromBase64(verifier.iv) }, key, fromBase64(verifier.data));
+    const clear = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: toArrayBuffer(fromBase64(verifier.iv)) }, key, toArrayBuffer(fromBase64(verifier.data)));
     if (new TextDecoder().decode(clear) !== 'jansahayak-offline-device-v1') throw new Error('Invalid verifier');
   } catch {
     throw new Error('Incorrect offline device passphrase.');
@@ -129,7 +129,7 @@ export async function encryptOfflineValue(value: unknown, passphrase: string): P
   const key = await derive(passphrase, salt);
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const plaintext = new TextEncoder().encode(JSON.stringify(value));
-  const ciphertext = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, plaintext);
+  const ciphertext = await crypto.subtle.encrypt({ name: 'AES-GCM', iv: toArrayBuffer(iv) }, key, toArrayBuffer(plaintext));
   return JSON.stringify({ v: 1, alg: 'A256GCM', iv: toBase64(iv), data: toBase64(new Uint8Array(ciphertext)) });
 }
 
@@ -164,7 +164,7 @@ export async function encryptOfflineBlob(file: Blob, passphrase: string): Promis
   const key = await derive(passphrase, salt);
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const clear = await file.arrayBuffer();
-  const cipher = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, clear);
+  const cipher = await crypto.subtle.encrypt({ name: 'AES-GCM', iv: toArrayBuffer(iv) }, key, clear);
   const envelope = new Uint8Array(12 + cipher.byteLength);
   envelope.set(iv, 0);
   envelope.set(new Uint8Array(cipher), 12);
@@ -178,7 +178,7 @@ export async function decryptOfflineBlob(envelope: Blob, passphrase: string, med
   const key = await derive(passphrase, salt);
   const bytes = new Uint8Array(await envelope.arrayBuffer());
   try {
-    const clear = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: bytes.slice(0, 12) }, key, bytes.slice(12));
+    const clear = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: toArrayBuffer(bytes.slice(0, 12)) }, key, toArrayBuffer(bytes.slice(12)));
     return new Blob([clear], { type: mediaType });
   } catch {
     throw new Error('Could not decrypt offline evidence.');
