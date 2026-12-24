@@ -1687,3 +1687,155 @@
     padding-inline: 0 !important;
   }
 }
+
+
+/* Actual rendered portal shell: flatten the shared service-workspace root.
+   The shell and dashboard are the two white layers visible around every role. */
+.civic-workspace .service-workspace.workspace-layout[data-portal] {
+  background: transparent !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  gap: clamp(24px, 3vw, 42px) !important;
+  align-items: start;
+  padding: 0 0 42px !important;
+}
+
+.civic-workspace .service-workspace.workspace-layout[data-portal] > .workspace-sidebar,
+.civic-workspace .service-workspace.workspace-layout[data-portal] > .dashboard-content {
+  min-width: 0;
+  background: transparent !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+
+.civic-workspace .service-workspace.workspace-layout[data-portal] > .workspace-sidebar {
+  padding: 14px 0 0 !important;
+}
+
+.civic-workspace .service-workspace.workspace-layout[data-portal] > .dashboard-content {
+  padding: 18px 0 0 !important;
+}
+
+.civic-workspace .service-workspace.workspace-layout[data-portal] .workspace-sidebar-heading {
+  padding-inline: 0;
+  background: transparent;
+}
+
+.civic-workspace .service-workspace.workspace-layout[data-portal] .workspace-nav {
+  padding-top: 12px;
+}
+
+.civic-workspace .service-workspace.workspace-layout[data-portal] .workspace-main,
+.civic-workspace .service-workspace.workspace-layout[data-portal] .dashboard-content > fieldset {
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+
+.civic-workspace .service-workspace.workspace-layout[data-portal] .dashboard-content > fieldset > .experience-card,
+.civic-workspace .service-workspace.workspace-layout[data-portal] .dashboard-content > .experience-card,
+.civic-workspace .service-workspace.workspace-layout[data-portal] .workspace-quickstart,
+.civic-workspace .service-workspace.workspace-layout[data-portal] .dashboard-content .experience-card {
+  background: transparent !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  padding: 0 !important;
+  margin-inline: 0 !important;
+}
+
+.civic-workspace .service-workspace.workspace-layout[data-portal] .service-task-heading {
+  padding: 0 !important;
+  margin: 0 0 16px !important;
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+
+.civic-workspace .service-workspace.workspace-layout[data-portal] .m45-sync {
+  display: block;
+  margin: 0 0 16px;
+  padding: 0 0 12px;
+  border-bottom: 1px solid var(--service-line);
+}
+
+.civic-workspace .service-workspace.workspace-layout[data-portal] .workspace-detail,
+.civic-workspace .service-workspace.workspace-layout[data-portal] details.workspace-detail {
+  display: block;
+  margin: 14px 0;
+  padding: 13px 0 !important;
+  border: 0 !important;
+  border-block: 1px solid var(--service-line) !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+.civic-workspace .service-workspace.workspace-layout[data-portal] details.workspace-detail > summary {
+  padding: 2px 0;
+  color: var(--service-ink);
+  font-weight: 680;
+  cursor: pointer;
+}
+
+.civic-workspace .service-workspace.workspace-layout[data-portal="0"] .citizen-intake-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 0 22px;
+  border-bottom: 1px solid var(--service-line);
+}
+
+.civic-workspace .service-workspace.workspace-layout[data-portal="0"] .citizen-intake-options > button {
+  flex: 1 1 150px;
+  min-height: 46px;
+  padding: 9px 4px !important;
+  border: 0 !important;
+  border-bottom: 2px solid transparent !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: var(--service-muted);
+  font-weight: 650;
+}
+
+.civic-workspace .service-workspace.workspace-layout[data-portal="0"] .citizen-intake-options > button[aria-pressed="true"] {
+  border-bottom-color: var(--service-brand) !important;
+  background: transparent !important;
+  color: var(--service-brand);
+  box-shadow: none !important;
+}
+
+.civic-workspace .service-workspace.workspace-layout[data-portal="0"] .citizen-intake-secondary {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 0;
+}
+
+@media (max-width: 900px) {
+  .civic-workspace .service-workspace.workspace-layout[data-portal] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px !important;
+    padding-bottom: 100px !important;
+  }
+  .civic-workspace .service-workspace.workspace-layout[data-portal] > .workspace-sidebar {
+    padding: 8px 0 !important;
+  }
+  .civic-workspace .service-workspace.workspace-layout[data-portal] > .dashboard-content {
+    padding-top: 8px !important;
+  }
+}
+
+@media (max-width: 600px) {
+  .civic-workspace .service-workspace.workspace-layout[data-portal="0"] .citizen-intake-options {
+    gap: 0 12px;
+  }
+  .civic-workspace .service-workspace.workspace-layout[data-portal="0"] .citizen-intake-options > button {
+    flex-basis: 100%;
+    justify-content: flex-start;
+    text-align: left;
+  }
+}
