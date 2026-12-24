@@ -1559,3 +1559,131 @@
     transition: none;
   }
 }
+
+
+/* Flat workspace direction: remove nested card surfaces across all four roles.
+   This is a visual-only override; preserve content, controls, interactions and data. */
+.civic-workspace .workspace-sidebar,
+.civic-workspace .workspace-main > fieldset > section,
+.civic-workspace .workspace-quickstart,
+.civic-workspace .workspace-layout[data-portal] :is(
+  .desk.inbox,
+  .desk-card,
+  .case-reader,
+  .case-brief,
+  .service-case,
+  .service-case-details,
+  .district-board,
+  .district-insights,
+  .civic-access-panel,
+  .workspace-detail,
+  .civic-technical,
+  .decision-note,
+  .graph-edges,
+  .metric-grid > article,
+  .m45-kpis > article,
+  .m45-kpis > button,
+  .district-grid > article,
+  .ranked-list > article,
+  .ranked-list details,
+  .desk-row,
+  .inbox-rows > *,
+  [class*="card"],
+  [class*="-panel"],
+  [class*="-tile"]
+) {
+  border-color: transparent !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+.civic-workspace .workspace-sidebar {
+  padding-inline: 0;
+}
+
+.civic-workspace .workspace-main > fieldset > section,
+.civic-workspace .workspace-quickstart,
+.civic-workspace .workspace-layout[data-portal] :is(
+  .desk.inbox,
+  .case-reader,
+  .district-board,
+  .district-insights,
+  .civic-access-panel,
+  .workspace-detail,
+  .civic-technical
+) {
+  padding-inline: 0;
+}
+
+.civic-workspace .workspace-layout[data-portal] :is(
+  .service-case,
+  .desk-row,
+  .inbox-rows > *,
+  .district-grid > article,
+  .ranked-list > article,
+  .ranked-list details,
+  .metric-grid > article,
+  .m45-kpis > article
+) {
+  border-bottom: 1px solid var(--service-line) !important;
+  padding-inline: 0;
+}
+
+.civic-workspace .workspace-layout[data-portal] :is(
+  .desk-filter,
+  .insight-filters,
+  .case-facts,
+  .ranked-list .details > div
+) {
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+.civic-workspace .workspace-layout[data-portal] .m45-kpis {
+  gap: 0;
+}
+
+.civic-workspace .workspace-layout[data-portal] .m45-kpis > :is(article, button) {
+  min-height: 0;
+  padding: 12px 14px 12px 0;
+  border-bottom: 1px solid var(--service-line) !important;
+}
+
+.civic-workspace .workspace-layout[data-portal] .workspace-nav-item {
+  border-radius: 7px;
+  box-shadow: none;
+}
+
+.civic-workspace .workspace-layout[data-portal] .workspace-nav-item[aria-current="page"] {
+  box-shadow: inset 3px 0 0 rgba(255,255,255,.85);
+}
+
+.civic-workspace .workspace-layout[data-portal] :is(
+  .service-case,
+  .desk-row,
+  .ranked-list details,
+  .district-grid > article
+) + :is(
+  .service-case,
+  .desk-row,
+  .ranked-list details,
+  .district-grid > article
+) {
+  margin-top: 0;
+}
+
+@media (max-width: 640px) {
+  .civic-workspace .workspace-main > fieldset > section,
+  .civic-workspace .workspace-layout[data-portal] :is(
+    .desk.inbox,
+    .case-reader,
+    .district-board,
+    .district-insights,
+    .civic-access-panel
+  ) {
+    padding-inline: 0 !important;
+  }
+}
