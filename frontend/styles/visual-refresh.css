@@ -926,3 +926,89 @@ html:not([data-service-theme="dark"]) body .civic-service .public-header .action
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+
+/* Home page layout refinement: full-width hero, balanced directory columns and compact steps. */
+.civic-service .public-main.experience-home {
+  display:block!important;width:min(1320px,calc(100% - 64px))!important;max-width:1320px!important;
+  margin-inline:auto!important;padding:clamp(28px,3.5vw,48px) 0 64px!important;
+}
+.civic-service .experience-home .service-landing {
+  display:grid!important;grid-template-columns:minmax(0,.92fr) minmax(0,1.08fr)!important;
+  align-items:stretch!important;min-height:440px!important;max-height:none!important;width:100%!important;
+  margin:0!important;overflow:hidden;border-radius:22px!important;
+}
+.civic-service .experience-home .service-landing .service-intro {
+  min-width:0;padding:clamp(30px,4vw,58px)!important;align-self:center;
+}
+.civic-service .experience-home .service-intro h1 {
+  max-width:12ch;font-size:clamp(2.5rem,4vw,4.2rem)!important;line-height:1.05!important;color:#fff!important;
+}
+.civic-service .experience-home .service-intro>p {max-width:52ch;color:#e2eee5!important;line-height:1.7}
+.civic-service .experience-home .town-scene {min-width:0;min-height:440px;height:100%;overflow:hidden}
+.civic-service .experience-home .town-scene img {width:100%;height:100%;object-fit:cover}
+.civic-service .experience-home .public-directory {
+  display:grid!important;grid-template-columns:minmax(0,1.08fr) minmax(0,.92fr)!important;
+  align-items:start!important;gap:clamp(32px,4vw,64px)!important;width:100%!important;
+  margin:clamp(42px,5vw,64px) 0 0!important;padding:0!important;
+}
+.civic-service .experience-home .public-directory>section {
+  min-width:0;margin:0!important;padding:0!important;border:0!important;background:transparent!important;box-shadow:none!important;
+}
+.civic-service .experience-home .public-directory .civic-section-heading {
+  display:block!important;margin:0 0 18px!important;text-align:left!important;
+}
+.civic-service .experience-home .public-directory .civic-section-heading h2 {
+  margin:0 0 6px!important;color:#173b32!important;font-size:clamp(1.45rem,2vw,2rem)!important;line-height:1.2!important;
+}
+.civic-service .experience-home .public-directory .civic-section-heading p {
+  margin:0!important;color:#52645d!important;line-height:1.55;
+}
+.civic-service .experience-home .public-directory .civic-categories {
+  display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:10px!important;margin:0!important;
+}
+.civic-service .experience-home .public-directory .civic-service-card {
+  display:flex!important;align-items:center!important;gap:12px!important;min-width:0;min-height:76px!important;
+  padding:12px 14px!important;border:1px solid #e0e8e2!important;border-radius:12px!important;
+  background:#fff!important;color:#173b32!important;box-shadow:0 2px 8px rgb(20 45 32 / 4%)!important;
+}
+.civic-service .experience-home .public-directory .civic-service-card strong {
+  min-width:0;color:#173b32!important;font-size:.94rem!important;line-height:1.4!important;
+}
+.civic-service .experience-home .public-directory .civic-service-icon {flex:0 0 38px;width:38px;height:38px}
+.civic-service .experience-home .public-directory .civic-steps {
+  display:grid!important;grid-template-columns:minmax(0,1fr)!important;gap:0!important;margin:0!important;
+}
+.civic-service .experience-home .public-directory .civic-steps article {
+  display:grid!important;grid-template-columns:40px minmax(0,1fr)!important;align-items:center!important;
+  column-gap:14px!important;min-height:0!important;padding:14px 0!important;border:0!important;
+  border-bottom:1px solid #e1e8e2!important;border-radius:0!important;background:transparent!important;box-shadow:none!important;
+}
+.civic-service .experience-home .public-directory .civic-steps article:first-child {padding-top:2px!important}
+.civic-service .experience-home .public-directory .civic-steps article:before {display:none!important}
+.civic-service .experience-home .public-directory .civic-step-number {
+  grid-column:1!important;grid-row:1/span 2!important;width:38px!important;height:38px!important;margin:0!important;
+  background:#eaf2ec!important;color:#17634f!important;font-weight:750;
+}
+.civic-service .experience-home .public-directory .civic-steps h3 {
+  grid-column:2!important;margin:0 0 3px!important;color:#173b32!important;font-size:.98rem!important;line-height:1.35;
+}
+.civic-service .experience-home .public-directory .civic-steps p {
+  grid-column:2!important;margin:0!important;color:#52645d!important;font-size:.9rem!important;line-height:1.55!important;
+}
+.civic-service .experience-home .guide-link {display:inline-flex;margin:16px 0 0 52px!important;color:#075c59!important;font-weight:650}
+@media(max-width:900px) {
+ .civic-service .experience-home .service-landing {grid-template-columns:minmax(0,1fr) minmax(0,.9fr)!important;min-height:360px!important}
+ .civic-service .experience-home .town-scene {min-height:360px}
+ .civic-service .experience-home .public-directory {gap:28px!important}
+}
+@media(max-width:700px) {
+ .civic-service .public-main.experience-home {width:calc(100% - 32px)!important;padding-top:22px!important}
+ .civic-service .experience-home .service-landing {grid-template-columns:minmax(0,1fr)!important;min-height:0!important}
+ .civic-service .experience-home .service-landing .service-intro {padding:30px 24px!important}
+ .civic-service .experience-home .town-scene {min-height:220px;height:240px}
+ .civic-service .experience-home .public-directory {grid-template-columns:minmax(0,1fr)!important;gap:36px!important;margin-top:36px!important}
+}
+@media(max-width:480px) {
+ .civic-service .experience-home .public-directory .civic-categories {grid-template-columns:minmax(0,1fr)!important}
+}
