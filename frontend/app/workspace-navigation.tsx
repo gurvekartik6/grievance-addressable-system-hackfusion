@@ -34,7 +34,7 @@ export default function WorkspaceNavigation({lang,menus,view,busy,onChange,route
    <div className="workspace-nav">
     {ordered.map(k=><button className="workspace-nav-item" type="button" key={k} disabled={busy} aria-current={view===k?'page':undefined} onClick={()=>choose(k)} title={taskLabel(lang,k)}>
      <span className="workspace-nav-icon"><TaskIcon name={k}/></span>
-     <span className="workspace-nav-copy"><strong>{k==='queue'&&route===2?tr(lang,'Department inbox'):taskLabel(lang,k)}</strong><small>{taskDescription(lang,k)}</small></span>
+     <span className="workspace-nav-copy"><strong>{k==='queue'&&route===2?tr(lang,'Department inbox'):taskLabel(lang,k)}</strong></span>
     </button>)}
    </div>
    <div className="workspace-sidebar-footer"><span>{tr(lang,'JanSahayak AI')}</span></div>
