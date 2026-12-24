@@ -3730,3 +3730,60 @@
     font-size: .79rem;
   }
 }
+
+
+/* Contribution profile visibility checkbox alignment.
+   Keep the native control beside its label copy even when broad form-label rules apply. */
+.civic-access-panel label.civic-access-check {
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: flex-start !important;
+  justify-content: flex-start !important;
+  gap: 11px !important;
+  width: 100%;
+  min-width: 0;
+  min-height: 42px;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--service-line);
+  border-radius: 10px;
+  background: var(--service-bg);
+  color: var(--service-ink);
+  font-size: .84rem;
+  font-weight: 600;
+  line-height: 1.5;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.civic-access-panel label.civic-access-check > input[type="checkbox"] {
+  display: block !important;
+  position: static !important;
+  flex: 0 0 18px !important;
+  width: 18px !important;
+  min-width: 18px !important;
+  max-width: 18px !important;
+  height: 18px !important;
+  min-height: 18px !important;
+  margin: 2px 0 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  accent-color: var(--service-brand);
+}
+.civic-access-panel label.civic-access-check > span {
+  display: block;
+  flex: 1 1 auto;
+  min-width: 0;
+  color: inherit;
+}
+.civic-access-panel label.civic-access-check + label.civic-access-check {
+  margin-top: 7px;
+}
+@media (max-width: 560px) {
+  .civic-access-panel label.civic-access-check {
+    gap: 9px !important;
+    padding: 10px;
+    font-size: .8rem;
+  }
+}
