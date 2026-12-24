@@ -92,6 +92,20 @@ export function EarlyWarning(props:Props) {
   </section>;
 }
 
+export function OverviewHotspots(props:Props){
+  const {lang}=props;
+  const {data,error,retry}=useInsights<Historical>(props,'explore');
+  return <>
+    <div className="district-panel-heading district-hotspot-heading">
+      <p>{tr(lang,'Historical geographic summary')}</p>
+      <button type="button" className="civic-outline" disabled={!data&&!error} onClick={retry}>{tr(lang,'Refresh')}</button>
+    </div>
+    <Feedback busy={!data&&!error} error message={error} lang={lang}/>
+    {data&&data.hotspots.length>0&&<HotspotMap key="district-overview-hotspots" lang={lang} hotspots={data.hotspots}/>}
+    {data&&!data.hotspots.length&&<p className="district-empty">{tr(lang,'No qualifying historical hotspot groups.')}</p>}
+  </>;
+}
+
 export function HistoryExplorer(props:Props){
   const {lang}=props;
   const [query,setQuery]=useState('');

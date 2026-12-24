@@ -338,6 +338,10 @@ const assert = require('node:assert/strict');
      if(path.endsWith('/workspace/role-context'))return route.fulfill({json:{department_role:portal,workflow_version:43}});
      if(path.endsWith('/workspace/grievances'))return route.fulfill({json:new URL(route.request().url()).searchParams.get('search')==='not-a-case'?[]:[{id:'synthetic-case',reference:'TEST-STAFF-001',status:portal==='department'?'triage':'assigned',category:'Road',locality:'Market',designated:portal==='officer',version:2,department_id:'synthetic-dept',department_name:'Synthetic department'}]});
      if(path.endsWith('/action-plan'))return route.fulfill({json:{reference:'TEST-STAFF-001',version:2,status:'assignment_pending',sla:'within_sla',steps:['Confirm approved assignment'],total:0,completed:0,support_blocked:false,proposal:null}});
+     if(path.endsWith('/admin/civic-intelligence/explore'))return route.fulfill({json:{
+      hotspots:[{area:'Nanded',count:12,start:'2026-01-01',end:'2026-01-30',category:'Road',recurrence_candidate:false,recurring_categories:[],departments:[],late:null}],
+      departments:[],categories:[],statuses:[],sample:12,dated_resolutions:5,median_days:4,late:0,feedback:{}
+     }});
      if(path.endsWith('/admin/civic-intelligence/early-warning'))return route.fulfill({json:{start:'2026-01-01',end:'2026-02-05',warnings:[],confirmed:null,disputed:null,reopened:null}});
      if(path.endsWith('/admin/service-health'))return route.fulfill({json:{gemini_configured:true,langfuse_configured:true,worker_status:'recent_activity',worker_last_success:null,worker_last_error:null,oldest_due_event:null}});
      if(path.endsWith('/department-detail'))return route.fulfill({json:{version:2,primary_department_id:'synthetic-dept',reference:'TEST-STAFF-001',category:'Road',description:'Repair the road',order_summaries:[],status:portal==='officer'?'assigned':'triage',assignment:portal==='officer'?{assigned_to_me:true,designated:true,acknowledged:false}:null}});
@@ -399,6 +403,10 @@ const assert = require('node:assert/strict');
       await rankedDepartments.nth(0).locator('summary').click();
       await board.getByText('40%',{exact:true}).waitFor();
       await board.getByText('50%',{exact:true}).waitFor();
+      // Overview must reuse the same historical hotspot feed and map as Admin analytics.
+      await board.getByRole('heading',{name:'Geographic hotspot overview'}).waitFor();
+      await board.locator('.hotspot-map svg').waitFor();
+      await board.locator('.hotspot-map').getByRole('button',{name:'Nanded · 12'}).waitFor();
       const download=staffPage.waitForEvent('download');
       await board.getByRole('button',{name:'Export CSV'}).click();
       assert.equal((await download).suggestedFilename(),'district-2026-01-30.csv');

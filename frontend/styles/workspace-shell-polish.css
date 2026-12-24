@@ -3994,3 +3994,42 @@
     min-height: 46px;
   }
 }
+
+
+/* Reuse the admin historical hotspot map in the district overview without
+   changing its source, privacy threshold, or approximate taluka semantics. */
+.civic-workspace .workspace-layout[data-portal="3"] .district-hotspot-heading {
+  align-items: center;
+  margin: 0;
+}
+.civic-workspace .workspace-layout[data-portal="3"] .district-hotspot-heading p {
+  margin: 0;
+  color: var(--service-muted);
+  font-size: .74rem;
+  line-height: 1.4;
+}
+.civic-workspace .workspace-layout[data-portal="3"] .hotspot-panel .hotspot-map {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.civic-workspace .workspace-layout[data-portal="3"] .hotspot-panel .hotspot-map svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.civic-workspace .workspace-layout[data-portal="3"] .hotspot-panel .hotspot-map label,
+.civic-workspace .workspace-layout[data-portal="3"] .hotspot-panel .hotspot-map select {
+  min-width: 0;
+  max-width: 100%;
+}
+.civic-workspace .workspace-layout[data-portal="3"] .district-live-hotspots {
+  border-top: 1px solid var(--service-line);
+  padding-top: 10px;
+}
+.civic-workspace .workspace-layout[data-portal="3"] .district-live-hotspots > summary {
+  color: var(--service-muted);
+  font-size: .75rem;
+  font-weight: 700;
+  cursor: pointer;
+}

@@ -4,6 +4,7 @@ import {tr} from '../lib/i18n';
 import {request,errorMessage,ApiError} from '../lib/api';
 import {Feedback} from './feedback';
 import {Skeleton} from './service-ui';
+import {OverviewHotspots} from './district-insights';
 import type {WorkspaceProps} from './workspace-shared';
 
 type Row={department:string;total:number|null;pending:number|null;resolved:number|null;overdue:number|null};
@@ -91,7 +92,10 @@ export default function DistrictOverview({token,lang,logout,onChange}:WorkspaceP
   <div className="district-side-panels"><article className="sla-panel"><div className="district-panel-heading"><div><h3>{t('SLA compliance')}</h3><p>{t('Resolved by deadline, by month')}</p></div></div>
   {!data.months.length&&<p className="district-empty">{t('No publishable data yet.')}</p>}
   {data.months.map(m=><div className="month-bar" key={m.month}><div className="month-bar-heading"><span>{m.month}</span><strong>{pct(m.on_time,m.total)}</strong></div>{m.on_time!==null&&<progress max={Math.max(1,m.total)} value={m.on_time} aria-label={m.month+' · '+m.on_time+' of '+m.total+' resolved on time'}/>}<small>{m.on_time===null?t('On-time count suppressed for small samples'):m.on_time+' / '+m.total+' '+t('resolved complaints on time')}</small></div>)}</article>
-  <article className="hotspot-panel"><h3>{t('Geographic hotspots')}</h3><Heatmap key={data.as_of} cells={data.cells} lang={lang}/></article></div></div>}</>}
+  <article className="hotspot-panel"><h3>{t('Geographic hotspots')}</h3>
+    <OverviewHotspots key={token} lang={lang} token={token} logout={logout}/>
+    {data.cells.length>0&&<details className="district-live-hotspots"><summary>{t('Live publishable location cells')}</summary><Heatmap key={data.as_of} cells={data.cells} lang={lang}/></details>}
+  </article></div></div>}</>}
   <div className="district-links">{[['Analytics','analytics'],['Disputes','disputes'],['Staff accounts','invitations']].map(([label,target])=><button type="button" key={target} onClick={()=>onChange(target)}>{t(label)} →</button>)}</div>
  </section>
 }
