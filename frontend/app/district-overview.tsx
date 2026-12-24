@@ -38,9 +38,9 @@ function Heatmap({cells,lang}:{cells:Cell[];lang:string}){
  const left=Math.min(...xs),top=Math.max(...ys);
  const width=Math.max(...xs)-left,height=top-Math.min(...ys);
  const max=Math.max(...cells.map(c=>c.count));
- return <><p>{t('Approximate areas only. At least five citizens per cell.')}</p>
+ return <><p>{t('Approximate 0.1° location cells from grievance evidence. Each published cell represents at least five distinct citizens; these are not exact complaint addresses.')}</p>
  <div className="area-grid" role="group" aria-label={t('Geographic hotspots')}>
- {cells.map((c,i)=><button key={c.lat+':'+c.lon} type="button" aria-pressed={current===c} aria-label={c.lat+'°, '+c.lon+'° · '+c.count}
+ {cells.map((c,i)=><button key={c.lat+':'+c.lon} type="button" aria-pressed={current===c} aria-label={c.lat.toFixed(2)+'° N, '+c.lon.toFixed(2)+'° E · '+c.count+' reports from a qualifying group'} title={c.lat.toFixed(2)+'° N, '+c.lon.toFixed(2)+'° E · '+c.count+' reports'}
  style={{left:(width?6+88*(c.lon-left)/width:50)+'%',top:(height?12+76*(top-c.lat)/height:50)+'%',backgroundColor:'hsl(173 76% '+(34-18*c.count/max)+'%)'}} onClick={()=>select(i)}>{c.count}</button>)}</div>
  <label>{t('Approximate location')}<select value={cells.indexOf(current)} onChange={e=>select(Number(e.target.value))}>{cells.map((c,i)=><option key={i} value={i}>{c.lat.toFixed(2)}°, {c.lon.toFixed(2)}° · {c.count}</option>)}</select></label>
  <a target="_blank" rel="noopener noreferrer" href={'https://www.openstreetmap.org/#map=11/'+current.lat+'/'+current.lon}>{t('Open map')}</a></>
@@ -87,7 +87,7 @@ export default function DistrictOverview({token,lang,logout,onChange}:WorkspaceP
   </details>)}</div></article>
   <div className="district-side-panels"><article className="sla-panel"><div className="district-panel-heading"><div><h3>{t('SLA compliance')}</h3><p>{t('Resolved by deadline, by month')}</p></div></div>
   {!data.months.length&&<p className="district-empty">{t('No publishable data yet.')}</p>}
-  {data.months.map(m=><div className="month-bar" key={m.month}><span>{m.month}</span>{m.on_time!==null&&<progress max={Math.max(1,m.total)} value={m.on_time} aria-label={m.month}/>}<strong>{pct(m.on_time,m.total)}</strong></div>)}</article>
+  {data.months.map(m=><div className="month-bar" key={m.month}><div className="month-bar-heading"><span>{m.month}</span><strong>{pct(m.on_time,m.total)}</strong></div>{m.on_time!==null&&<progress max={Math.max(1,m.total)} value={m.on_time} aria-label={m.month+' · '+m.on_time+' of '+m.total+' resolved on time'}/>}<small>{m.on_time===null?t('On-time count suppressed for small samples'):m.on_time+' / '+m.total+' '+t('resolved complaints on time')}</small></div>)}</article>
   <article className="hotspot-panel"><h3>{t('Geographic hotspots')}</h3><Heatmap key={data.as_of} cells={data.cells} lang={lang}/></article></div></div>}</>}
   <div className="district-links">{[['Analytics','analytics'],['Disputes','disputes'],['Staff accounts','invitations']].map(([label,target])=><button type="button" key={target} onClick={()=>onChange(target)}>{t(label)} →</button>)}</div>
  </section>
