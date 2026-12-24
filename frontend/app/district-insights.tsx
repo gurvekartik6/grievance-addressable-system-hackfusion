@@ -78,7 +78,7 @@ export function EarlyWarning(props:Props) {
             <div><dt>{tr(lang,'All-time reports')}</dt><dd>{item.count.toLocaleString(lang)}</dd></div>
             <div><dt>{tr(lang,'Reports in last 7 days')}</dt><dd>{item.recent_count?.toLocaleString(lang)??'—'}</dd></div>
           </dl>
-          <progress value={item.count} max={Math.max(1,...data.category_trends.map(row=>row.count))} aria-label={tr(lang,item.category)+' · '+item.count+' '+tr(lang,'All-time reports')}/>
+          <progress value={item.count} max={Math.max(1,...(data.category_trends??[]).map(row=>row.count))} aria-label={tr(lang,item.category)+' · '+item.count+' '+tr(lang,'All-time reports')}/>
         </article>)}
       </div>}
       <h3>{tr(lang,'All department complaint totals')}</h3>
