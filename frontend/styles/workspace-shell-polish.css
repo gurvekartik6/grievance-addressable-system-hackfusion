@@ -2086,3 +2086,35 @@
     gap: 12px;
   }
 }
+
+
+/* Fix top-menu group sizing: inherited 100% widths were pushing later groups
+   to the far edge and creating large empty gaps between navigation items. */
+.civic-workspace .workspace-top-navigation .workspace-nav {
+  display: flex !important;
+  justify-content: flex-start !important;
+  align-items: center !important;
+  gap: 6px !important;
+  width: 100% !important;
+}
+.civic-workspace .workspace-top-navigation .workspace-nav-group {
+  display: flex !important;
+  flex: 0 0 auto !important;
+  width: max-content !important;
+  max-width: max-content !important;
+  min-width: 0 !important;
+  justify-content: flex-start !important;
+  align-items: center !important;
+  gap: 4px !important;
+  margin: 0 !important;
+}
+.civic-workspace .workspace-top-navigation .workspace-nav-group + .workspace-nav-group {
+  margin-inline-start: 8px !important;
+  padding-inline-start: 10px !important;
+}
+.civic-workspace .workspace-top-navigation .workspace-nav-item {
+  flex: 0 0 auto !important;
+  width: auto !important;
+  min-width: max-content !important;
+  margin: 0 !important;
+}
