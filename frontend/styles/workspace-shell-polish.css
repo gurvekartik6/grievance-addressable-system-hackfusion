@@ -3674,3 +3674,59 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+
+/* Citizen draft review consent rows: keep checkbox and its copy on one line. */
+.civic-workspace .workspace-layout[data-portal="0"] label.civic-access-check {
+  display: flex !important;
+  flex-direction: row;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--service-line);
+  border-radius: 10px;
+  background: var(--service-surface);
+  color: var(--service-ink);
+  font-size: .82rem;
+  font-weight: 560;
+  line-height: 1.55;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.civic-workspace .workspace-layout[data-portal="0"] label.civic-access-check > input[type="checkbox"] {
+  display: block;
+  flex: 0 0 18px;
+  width: 18px !important;
+  min-width: 18px;
+  height: 18px;
+  min-height: 18px;
+  margin: 2px 0 0;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  box-shadow: none;
+  accent-color: var(--service-brand);
+}
+.civic-workspace .workspace-layout[data-portal="0"] label.civic-access-check > span {
+  display: block;
+  flex: 1 1 auto;
+  min-width: 0;
+  color: inherit;
+}
+.civic-workspace .workspace-layout[data-portal="0"] label.civic-access-check:has(input:disabled) {
+  opacity: .62;
+}
+.civic-workspace .workspace-layout[data-portal="0"] label.civic-access-check + label.civic-access-check {
+  margin-top: 8px;
+}
+@media (max-width: 560px) {
+  .civic-workspace .workspace-layout[data-portal="0"] label.civic-access-check {
+    gap: 9px;
+    padding: 10px;
+    font-size: .79rem;
+  }
+}
