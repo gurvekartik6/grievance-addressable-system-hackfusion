@@ -3382,3 +3382,162 @@
 @media(max-width:1050px){.civic-workspace .workspace-layout[data-portal="3"] .district-grid{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:720px){.civic-workspace .workspace-layout[data-portal="3"] .district-board>.m45-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.civic-workspace .workspace-layout[data-portal="3"] .district-grid .ranked-list summary{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:420px){.civic-workspace .workspace-layout[data-portal="3"] .district-board>.m45-kpis,.civic-workspace .workspace-layout[data-portal="3"] .district-grid .ranked-list .details{grid-template-columns:minmax(0,1fr)}}
+
+
+/* District overview: compact, aligned analytics panels. */
+.civic-workspace .workspace-layout[data-portal="3"] .district-board {
+  display: grid;
+  gap: 16px;
+}
+.civic-workspace .workspace-layout[data-portal="3"] .district-performance-grid {
+  grid-template-columns: minmax(0, 1.35fr) minmax(280px, .9fr);
+  align-items: stretch;
+  gap: 16px;
+}
+.civic-workspace .workspace-layout[data-portal="3"] .district-performance-panel,
+.civic-workspace .workspace-layout[data-portal="3"] .district-side-panels > article {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  padding: 17px;
+  border: 1px solid var(--service-line);
+  border-radius: 14px;
+  background: var(--service-surface);
+}
+.civic-workspace .workspace-layout[data-portal="3"] .district-panel-heading {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.civic-workspace .workspace-layout[data-portal="3"] .district-panel-heading h3,
+.civic-workspace .workspace-layout[data-portal="3"] .hotspot-panel h3 {
+  margin: 0;
+  color: var(--service-ink);
+  font-size: .98rem;
+  font-weight: 780;
+}
+.civic-workspace .workspace-layout[data-portal="3"] .district-panel-heading p {
+  margin: 4px 0 0;
+  color: var(--service-muted);
+  font-size: .76rem;
+}
+.civic-workspace .workspace-layout[data-portal="3"] .district-search {
+  display: grid;
+  gap: 5px;
+  min-width: min(100%, 190px);
+  color: var(--service-muted);
+  font-size: .72rem;
+  font-weight: 700;
+}
+.civic-workspace .workspace-layout[data-portal="3"] .district-search input {
+  width: 100%;
+  min-height: 38px;
+  padding: 8px 11px;
+  border: 1px solid var(--service-line);
+  border-radius: 9px;
+  background: var(--service-bg);
+  color: var(--service-ink);
+}
+.civic-workspace .workspace-layout[data-portal="3"] .district-metric-label {
+  margin: 0;
+  padding-bottom: 9px;
+  border-bottom: 1px solid var(--service-line);
+  color: var(--service-muted);
+  font-size: .75rem;
+}
+.civic-workspace .workspace-layout[data-portal="3"] .department-performance-list {
+  gap: 7px;
+  margin: 0;
+}
+.civic-workspace .workspace-layout[data-portal="3"] .department-performance-row {
+  display: block;
+  min-width: 0;
+  padding: 0;
+  border: 1px solid var(--service-line);
+  border-radius: 10px;
+  background: var(--service-bg);
+}
+.civic-workspace .workspace-layout[data-portal="3"] .department-performance-row > summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 5px 12px;
+  min-height: 54px;
+  padding: 10px 12px;
+  list-style: none;
+}
+.civic-workspace .workspace-layout[data-portal="3"] .department-performance-row > summary::-webkit-details-marker { display: none; }
+.civic-workspace .workspace-layout[data-portal="3"] .department-performance-name {
+  min-width: 0;
+  color: var(--service-ink);
+  font-size: .79rem;
+  font-weight: 720;
+  overflow-wrap: anywhere;
+}
+.civic-workspace .workspace-layout[data-portal="3"] .department-performance-row > summary > strong {
+  color: var(--service-ink);
+  font-size: .8rem;
+  font-variant-numeric: tabular-nums;
+}
+.civic-workspace .workspace-layout[data-portal="3"] .department-performance-row > summary > progress {
+  grid-column: 1 / -1;
+  width: 100%;
+  height: 6px;
+  accent-color: var(--service-brand);
+}
+.civic-workspace .workspace-layout[data-portal="3"] .department-performance-row .details {
+  margin: 0;
+  padding: 0 12px 12px;
+}
+.civic-workspace .workspace-layout[data-portal="3"] .district-side-panels {
+  display: grid;
+  align-content: start;
+  gap: 14px;
+  min-width: 0;
+}
+.civic-workspace .workspace-layout[data-portal="3"] .sla-panel .month-bar {
+  grid-template-columns: minmax(65px, .55fr) minmax(70px, 1fr) auto;
+  gap: 9px;
+  margin: 0;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--service-line);
+}
+.civic-workspace .workspace-layout[data-portal="3"] .sla-panel .month-bar:last-child { border-bottom: 0; }
+.civic-workspace .workspace-layout[data-portal="3"] .sla-panel .month-bar progress { width: 100%; }
+.civic-workspace .workspace-layout[data-portal="3"] .hotspot-panel { gap: 9px; }
+.civic-workspace .workspace-layout[data-portal="3"] .district-empty {
+  margin: 0;
+  padding: 13px;
+  border: 1px dashed var(--service-line);
+  border-radius: 10px;
+  background: var(--service-bg);
+  color: var(--service-muted);
+  font-size: .78rem;
+}
+.civic-workspace .workspace-layout[data-portal="3"] .district-links {
+  margin-top: 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--service-line);
+}
+@media (max-width: 920px) {
+  .civic-workspace .workspace-layout[data-portal="3"] .district-performance-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .civic-workspace .workspace-layout[data-portal="3"] .district-side-panels {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 620px) {
+  .civic-workspace .workspace-layout[data-portal="3"] .district-side-panels {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .civic-workspace .workspace-layout[data-portal="3"] .district-panel-heading {
+    align-items: stretch;
+  }
+  .civic-workspace .workspace-layout[data-portal="3"] .district-search {
+    min-width: 100%;
+  }
+}

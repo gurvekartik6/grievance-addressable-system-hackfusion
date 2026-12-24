@@ -77,18 +77,18 @@ export default function DistrictOverview({token,lang,logout,onChange}:WorkspaceP
   {data&&<><small>{t('Last updated')} · {new Date(data.as_of).toLocaleString(lang)}</small>
   <div className="m45-kpis">{metrics.map(k=><button type="button" aria-pressed={metric===k} key={k} onClick={()=>pick(k)}><small>{t(labels[k])}</small><strong>{data.totals[k]?.toLocaleString(lang)??'—'}</strong></button>)}</div>
   <p className="metric-note">{t('Operational data; protected cases excluded from civic metrics.')} {t('Small samples are hidden.')}</p>
-  {legacy?<p>{t('Analytics')} · {t('No publishable data yet.')}</p>:<div className="district-grid"><article><h3>{t('Department performance')}</h3>
-  <label>{t('Search')}<input type="search" value={query} onChange={e=>Q(e.target.value)}/></label>
-  <h4 aria-live="polite">{t(labels[metric])}</h4>
-  {!rows.length&&<p>{t('No records.')}</p>}
-  <div className="ranked-list">{rows.map(row=><details key={row.department}><summary>{t(row.department)} · {row[metric]?.toLocaleString(lang)??'—'}
+  {legacy?<p>{t('Analytics')} · {t('No publishable data yet.')}</p>:<div className="district-grid district-performance-grid">
+  <article className="district-performance-panel"><div className="district-panel-heading"><div><h3>{t('Department performance')}</h3><p>{t('Pending complaints')}</p></div><label className="district-search">{t('Search')}<input type="search" value={query} onChange={e=>Q(e.target.value)} placeholder={t('Search departments')}/></label></div>
+  <h4 className="district-metric-label" aria-live="polite">{t(labels[metric])}</h4>
+  {!rows.length&&<p className="district-empty">{t('No records.')}</p>}
+  <div className="ranked-list department-performance-list">{rows.map(row=><details className="department-performance-row" key={row.department}><summary><span className="department-performance-name">{t(row.department)}</span><strong>{row[metric]?.toLocaleString(lang)??'—'}</strong>
   {row[metric]!==null&&<progress max={max} value={row[metric]??0} aria-label={t(row.department)+' · '+t(labels[metric])}/>}</summary>
   <dl className="details">{metrics.map(k=><div key={k}><dt>{t(labels[k])}</dt><dd>{row[k]??'—'}</dd></div>)}<div><dt>{t('Resolution rate')}</dt><dd>{pct(row.resolved,row.total)}</dd></div></dl>
   </details>)}</div></article>
-  <article><h3>{t('SLA compliance')}</h3><p>{t('Resolved by deadline, by month')}</p>
-  {!data.months.length&&<p>{t('No publishable data yet.')}</p>}
-  {data.months.map(m=><div className="month-bar" key={m.month}><span>{m.month}</span>{m.on_time!==null&&<progress max={m.total} value={m.on_time} aria-label={m.month}/>}<strong>{pct(m.on_time,m.total)}</strong></div>)}
-  <h3>{t('Geographic hotspots')}</h3><Heatmap key={data.as_of} cells={data.cells} lang={lang}/></article></div>}</>}
+  <div className="district-side-panels"><article className="sla-panel"><div className="district-panel-heading"><div><h3>{t('SLA compliance')}</h3><p>{t('Resolved by deadline, by month')}</p></div></div>
+  {!data.months.length&&<p className="district-empty">{t('No publishable data yet.')}</p>}
+  {data.months.map(m=><div className="month-bar" key={m.month}><span>{m.month}</span>{m.on_time!==null&&<progress max={Math.max(1,m.total)} value={m.on_time} aria-label={m.month}/>}<strong>{pct(m.on_time,m.total)}</strong></div>)}</article>
+  <article className="hotspot-panel"><h3>{t('Geographic hotspots')}</h3><Heatmap key={data.as_of} cells={data.cells} lang={lang}/></article></div></div>}</>}
   <div className="district-links">{[['Analytics','analytics'],['Disputes','disputes'],['Staff accounts','invitations']].map(([label,target])=><button type="button" key={target} onClick={()=>onChange(target)}>{t(label)} →</button>)}</div>
  </section>
 }
