@@ -85,6 +85,16 @@ class PublicVerification(BaseModel):
         return self
 
 
+@router.get("/department/community-public-incidents/publication-queue")
+async def public_publication_queue(actor=Depends(principal), db=Depends(get_db_session)):
+    return await svc.public_publication_queue(db, actor)
+
+
+@router.put("/department/community-public-incidents/{gid}/publication")
+async def public_publication(gid: UUID, data: Publish, actor=Depends(principal), db=Depends(get_db_session)):
+    return await svc.publish(db, gid, actor, data.enabled)
+
+
 @router.get("/department/community-public-incidents/review")
 async def public_review_queue(actor=Depends(principal), db=Depends(get_db_session)):
     return await svc.public_review_queue(db, actor)

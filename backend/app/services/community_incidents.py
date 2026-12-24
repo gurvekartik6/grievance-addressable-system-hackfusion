@@ -230,9 +230,11 @@ async def public_listing(db, offset, locality=None, sort="recent", status="all")
     )
     if locality:
         digest = sha256(locality_key(locality).encode()).hexdigest()
+        term = "%" + locality.strip().replace("%", "\\%").replace("_", "\\_") + "%"
         query = query.where(or_(
             IdempotencyRecord.response_snapshot["locality_digest"].astext == digest,
-            IdempotencyRecord.response_snapshot["area"].astext.ilike("%" + locality + "%"),
+            IdempotencyRecord.response_snapshot["area"].astext.ilike(term, escape="\\"),
+            Grievance.locality_code.ilike(term, escape="\\"),
         ))
     if status == "resolved":
         query = query.where(Grievance.status == "resolved")
@@ -313,7 +315,7 @@ async def projection(db, row):
     )
     if not consent:
         return None
-    if not c or not eligible(root, c) or not ordinary(root, c) or not await group(db, root, c):
+    if not c or not eligible(root, c) or not ordinary(root, c):
         return None
     d = await db.get(Department, c.responsible_department_id)
     if not d or not d.is_active:
@@ -369,6 +371,8 @@ async def publish(db, gid, actor, enabled):
     async with db.begin():
         g, c, d = await context(db, gid)
         reviewer(actor, d)
+        if enabled and (not eligible(g, c) or not ordinary(g, c)):
+            fail(409, "This grievance is not eligible for public community publication")
         row = await db.scalar(
             select(IdempotencyRecord)
             .where(IdempotencyRecord.scope == PUBLIC, IdempotencyRecord.idempotency_key == str(gid))
@@ -416,8 +420,6 @@ async def publish(db, gid, actor, enabled):
         )
         if not consent:
             fail(409, "Citizen public-sharing consent is required")
-        if not await group(db, g, c):
-            fail(409, "Three distinct confirmed citizens are required for publication")
         dep = await db.get(Department, d)
         if not dep or not dep.is_active:
             fail(409, "Department unavailable")
@@ -755,6 +757,43 @@ async def dispatch_update(db, event):
     ):
         raise ValueError("Invalid community event")
     await notify_subscribers(db, source)
+
+
+async def public_publication_queue(db, actor):
+    """Return only consented, eligible, unpublished grievances for the actor's department."""
+    rows = (await db.scalars(select(Grievance).where(case_filter()).order_by(Grievance.created_at.desc()).limit(500))).all()
+    result = []
+    for grievance in rows:
+        category = await db.get(GrievanceCategory, grievance.category_id)
+        if not category or not eligible(grievance, category) or not ordinary(grievance, category):
+            continue
+        department = await db.get(Department, category.responsible_department_id)
+        if not department or not department.is_active:
+            continue
+        try:
+            reviewer(actor, department.id)
+        except Exception:
+            continue
+        owner = await db.scalar(select(Citizen.user_id).where(Citizen.id == grievance.citizen_id))
+        if not owner:
+            continue
+        consent = await db.scalar(select(IdempotencyRecord.id).where(
+            IdempotencyRecord.scope == CONSENT + str(grievance.id),
+            IdempotencyRecord.resource_id == owner,
+            IdempotencyRecord.status == "consented").limit(1))
+        if not consent:
+            continue
+        publication = await db.scalar(select(IdempotencyRecord).where(
+            IdempotencyRecord.scope == PUBLIC,
+            IdempotencyRecord.idempotency_key == str(grievance.id)).limit(1))
+        if publication and publication.status in {"published", "withdrawn"}:
+            continue
+        result.append({"grievance_id": str(grievance.id), "category": category.name,
+            "department": department.name, "status": grievance.status,
+            "created_at": grievance.created_at.isoformat() if grievance.created_at else None})
+        if len(result) >= 100:
+            break
+    return {"incidents": result}
 
 
 async def public_review_queue(db, actor):
