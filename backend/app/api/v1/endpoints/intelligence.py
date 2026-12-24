@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 from backend.app.services.action_audit import provider_audit
 from time import monotonic
 from uuid import UUID
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 from backend.app.core.auth import principal
 from backend.app.infrastructure.database.session import get_db_session
@@ -135,6 +135,64 @@ async def case_demo(case_id:UUID,data:CaseDemoRequest,response:Response,actor=De
     await db.commit()
     response.headers['Cache-Control']='no-store'
     return {**result,'case_version':preview_result['version'],'case_id':str(case_id)}
+
+
+@router.get('/admin/grievances')
+async def admin_all_grievances(
+    response: Response,
+    offset: int = Query(0, ge=0, le=1000000),
+    limit: int = Query(50, ge=1, le=100),
+    actor=Depends(principal),
+    db=Depends(get_db_session),
+):
+    """Return a paginated, district-wide grievance register without citizen identifiers."""
+    if not actor.user_id or not actor.allows('intelligence:admin'):
+        raise HTTPException(403, 'Administrator permission required')
+
+    from sqlalchemy import func, select
+    from backend.app.models.registry import Department
+    from backend.app.services.worker_isolation import case_filter
+
+    scope = case_filter()
+    total = await db.scalar(select(func.count(Grievance.id)).where(scope))
+    rows = (await db.execute(
+        select(
+            Grievance,
+            GrievanceCategory.name,
+            Department.name,
+            GrievanceCategory.sensitive,
+            GrievanceCategory.identity_hiding,
+        )
+        .join(GrievanceCategory, GrievanceCategory.id == Grievance.category_id)
+        .outerjoin(Department, Department.id == GrievanceCategory.responsible_department_id)
+        .where(scope)
+        .order_by(Grievance.submitted_at.desc(), Grievance.id.desc())
+        .offset(offset)
+        .limit(limit)
+    )).all()
+
+    items = []
+    for grievance, category_name, department_name, category_sensitive, category_identity_hiding in rows:
+        protected = bool(
+            grievance.is_sensitive
+            or grievance.identity_hidden
+            or category_sensitive
+            or category_identity_hiding
+        )
+        items.append({
+            'reference': grievance.public_reference,
+            'title': None if protected else grievance.title,
+            'category': category_name,
+            'department': department_name,
+            'status': grievance.status,
+            'priority': grievance.priority,
+            'submitted_at': grievance.submitted_at,
+            'due_at': grievance.due_at,
+            'protected': protected,
+        })
+
+    response.headers['Cache-Control'] = 'no-store'
+    return {'items': items, 'total': int(total or 0), 'limit': limit, 'offset': offset}
 
 
 @router.get('/admin/grievances/{reference}/decision-passport')
