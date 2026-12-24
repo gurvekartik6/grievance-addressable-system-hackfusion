@@ -130,6 +130,7 @@ export default function CaseActions({
             (['triage', 'reopened', 'human_review', 'assignment_pending'].includes(status) ||
               active) && (
               <form
+                className="department-assignment-form"
                 onSubmit={(e) => {
                   e.preventDefault();
                   if (validOfficer && reason.trim())
@@ -152,33 +153,35 @@ export default function CaseActions({
                 )}
                 <div className="officer-picks">{matchingEligible.sort((a,b)=>a.active_workload/Math.max(1,a.capacity)-b.active_workload/Math.max(1,b.capacity)).slice(0,officerQuery.trim()?matchingEligible.length:3).map(p=><button type="button" className="secondary" key={p.id} aria-pressed={officer===p.id} onClick={()=>setOfficer(p.id)}><strong>{p.name||p.email}</strong><span>{t('Available')} · {p.active_workload}/{p.capacity}</span><meter aria-label={t('Active assignments')} min={0} max={Math.max(1,p.capacity)} value={p.active_workload}/></button>)}</div>
                 {officerQuery.trim() && eligible.length > 0 && !matchingEligible.length && <p role="status">{t('No records.')}</p>}
-                <label>{t('Search officers')}<input type="search" value={officerQuery} onChange={e=>setOfficerQuery(e.target.value)}/></label>
-                <label>
-                  {t('Assigned officer')}
-                  <select required value={officer} disabled={!g.people.length} onChange={(e) => setOfficer(e.target.value)}>
-                    <option value="">{t('Choose officer')}</option>
-                    {g.people.filter(p=>p.id===officer||[p.name,p.email].some(v=>(v||"").toLowerCase().includes(officerQuery.trim().toLowerCase()))).map((p) => (
-                      <option
-                        key={p.id}
-                        disabled={!p.available || p.email === g.assignee_email}
-                        value={p.id}
-                      >
-                        {p.name || p.email} {p.name&&p.email?' · '+p.email:''} ·{' '}
-                        {t(!p.active ? 'Inactive' : !p.available ? 'Unavailable' : 'Active')} ·{' '}
-                        {p.active_workload}/{p.capacity}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  {t('Assignment reason')}
-                  <input
-                    maxLength={1000}
-                    required
-                    value={reason}
-                    onChange={(e) => setReason(e.target.value)}
-                  />
-                </label>
+                <div className="assignment-fields">
+                  <label>{t('Search officers')}<input type="search" value={officerQuery} onChange={e=>setOfficerQuery(e.target.value)}/></label>
+                  <label>
+                    {t('Assigned officer')}
+                    <select required value={officer} disabled={!g.people.length} onChange={(e) => setOfficer(e.target.value)}>
+                      <option value="">{t('Choose officer')}</option>
+                      {g.people.filter(p=>p.id===officer||[p.name,p.email].some(v=>(v||"").toLowerCase().includes(officerQuery.trim().toLowerCase()))).map((p) => (
+                        <option
+                          key={p.id}
+                          disabled={!p.available || p.email === g.assignee_email}
+                          value={p.id}
+                        >
+                          {p.name || p.email} {p.name&&p.email?' · '+p.email:''} ·{' '}
+                          {t(!p.active ? 'Inactive' : !p.available ? 'Unavailable' : 'Active')} ·{' '}
+                          {p.active_workload}/{p.capacity}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    {t('Assignment reason')}
+                    <input
+                      maxLength={1000}
+                      required
+                      value={reason}
+                      onChange={(e) => setReason(e.target.value)}
+                    />
+                  </label>
+                </div>
                 <button disabled={!validOfficer || !reason.trim()}>
                   {t(reassign ? 'Reassign officer' : 'Approve and assign')}
                 </button>

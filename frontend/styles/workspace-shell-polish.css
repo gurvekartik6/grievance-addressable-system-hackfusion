@@ -3113,3 +3113,98 @@
     width: calc(100% - 24px) !important;
   }
 }
+
+
+/* Department case detail: keep assignment choices and controls in a clear,
+   full-width flow instead of allowing the search field to drift beside cards. */
+.civic-workspace .workspace-layout[data-portal="2"] .case-reader,
+.civic-workspace .workspace-layout[data-portal="2"] .case-reader>.desk-card,
+.civic-workspace .workspace-layout[data-portal="2"] .case-reader .case-brief,
+.civic-workspace .workspace-layout[data-portal="2"] .case-reader .department-assignment-form {
+  width: 100%;
+  min-width: 0;
+  max-width: none;
+  box-sizing: border-box;
+}
+
+.civic-workspace .workspace-layout[data-portal="2"] .case-reader .case-brief .desk-report {
+  width: 100%;
+  max-width: none;
+}
+
+.civic-workspace .workspace-layout[data-portal="2"] .case-reader .department-assignment-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: stretch;
+  justify-items: stretch;
+  gap: 16px;
+}
+
+.civic-workspace .workspace-layout[data-portal="2"] .case-reader .department-assignment-form>.officer-picks {
+  display: grid;
+  width: 100%;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
+  align-items: stretch;
+  gap: 12px;
+}
+
+.civic-workspace .workspace-layout[data-portal="2"] .case-reader .department-assignment-form>.officer-picks>button {
+  width: 100%;
+  min-height: 112px;
+  align-content: start;
+  justify-items: stretch;
+  padding: 14px;
+}
+
+.civic-workspace .workspace-layout[data-portal="2"] .case-reader .department-assignment-form>.officer-picks>button meter {
+  width: 100%;
+  max-width: none;
+}
+
+.civic-workspace .workspace-layout[data-portal="2"] .case-reader .assignment-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  width: 100%;
+  min-width: 0;
+}
+
+.civic-workspace .workspace-layout[data-portal="2"] .case-reader .assignment-fields>label {
+  display: grid;
+  align-content: start;
+  gap: 7px;
+  min-width: 0;
+  width: 100%;
+  color: var(--service-ink);
+  font-size: .8rem;
+  font-weight: 680;
+}
+
+.civic-workspace .workspace-layout[data-portal="2"] .case-reader .assignment-fields>label:first-child {
+  grid-column: 1 / -1;
+}
+
+.civic-workspace .workspace-layout[data-portal="2"] .case-reader .assignment-fields :is(input, select) {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+}
+
+.civic-workspace .workspace-layout[data-portal="2"] .case-reader .department-assignment-form>button[type="submit"] {
+  justify-self: start;
+  min-width: 190px;
+}
+
+@media (max-width: 760px) {
+  .civic-workspace .workspace-layout[data-portal="2"] .case-reader .assignment-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .civic-workspace .workspace-layout[data-portal="2"] .case-reader .assignment-fields>label:first-child {
+    grid-column: auto;
+  }
+
+  .civic-workspace .workspace-layout[data-portal="2"] .case-reader .department-assignment-form>button[type="submit"] {
+    width: 100%;
+  }
+}
