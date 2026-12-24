@@ -1,4 +1,5 @@
 'use client';
+import {useState} from 'react';
 import {tr} from '../lib/i18n';
 
 const labels:Record<string,string>={team:'Officers',disputes:'Disputes',overview:'Overview',chat:'Report a problem',tracking:'My complaints',register:'Register complaint',profile:'Profile',notifications:'Notifications',guide:'User guide',queue:'My work',reviews:'Reviews',lifecycle:'Lifecycle',execution:'Execution',coordination:'Coordination',invitations:'Staff accounts',analytics:'Analytics',helpdesk:'Assisted registration',assistance:'Helpdesk consent',community:'Community',communityActivities:'Community activities',siteEvidence:'Site evidence',jurisdiction:'Jurisdiction transfers'};
@@ -16,17 +17,33 @@ function groupMenus(menus:string[],route:number){
  return {primary,work,support};
 }
 export default function WorkspaceNavigation({lang,menus,view,busy,onChange,route}:{lang:string;menus:string[];view:string;busy:boolean;onChange:(key:string)=>void;route:number}){
+ const [open,setOpen]=useState(false);
  const groups=groupMenus(menus,route);
  const ordered=[...groups.primary,...groups.work,...groups.support];
  return <nav className="workspace-top-navigation" aria-label={tr(lang,'Workspace navigation')}>
-  <div className="workspace-nav" role="group">
-   {ordered.map(k=><button className="workspace-nav-item" type="button" key={k} disabled={busy} aria-current={view===k?'page':undefined} aria-pressed={view===k} onClick={()=>onChange(k)} title={taskDescription(lang,k)}>
-    <span className="workspace-nav-icon"><TaskIcon name={k}/></span>
-    <span className="workspace-nav-copy"><strong>{k==='queue'&&route===2?tr(lang,'Department inbox'):taskLabel(lang,k)}</strong></span>
-   </button>)}
+  <div className="workspace-menu-bar">
+   <div className="workspace-menu-context">
+    <span className="workspace-menu-mark" aria-hidden="true"><TaskIcon name="overview"/></span>
+    <span><strong>{tr(lang,['Citizen services','Officer workspace','Department workspace','District workspace'][route]||'Workspace')}</strong><small>{tr(lang,'Choose a workspace section')}</small></span>
+   </div>
+   <button className="workspace-menu-toggle" type="button" aria-expanded={open} aria-controls="workspace-menu-panel" onClick={()=>setOpen(value=>!value)}>
+    <span className="workspace-menu-toggle-icon" aria-hidden="true"><i></i><i></i><i></i></span>
+    {tr(lang,open?'Close menu':'Menu')}
+   </button>
   </div>
+  {open&&<div className="workspace-menu-panel" id="workspace-menu-panel">
+   <div className="workspace-menu-panel-heading"><strong>{tr(lang,'Navigation')}</strong><span>{tr(lang,'Select a section')}</span></div>
+   <div className="workspace-menu-grid">
+    {ordered.map(k=><button className="workspace-menu-link" type="button" key={k} disabled={busy} aria-current={view===k?'page':undefined} onClick={()=>{onChange(k);setOpen(false)}} title={taskDescription(lang,k)}>
+     <span className="workspace-menu-link-icon"><TaskIcon name={k}/></span>
+     <span className="workspace-menu-link-copy"><strong>{k==='queue'&&route===2?tr(lang,'Department inbox'):taskLabel(lang,k)}</strong><small>{taskDescription(lang,k)}</small></span>
+     <span className="workspace-menu-link-arrow" aria-hidden="true">›</span>
+    </button>)}
+   </div>
+  </div>}
  </nav>
 }
+
 export function WorkspaceOverview({lang,menus,route,onChange}:{lang:string;menus:string[];route:number;onChange:(key:string)=>void}){
  const heading=['How can we help?','Your assigned work','Department operations','District overview'][route];
  const {primary}=groupMenus(menus,route);
