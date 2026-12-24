@@ -96,42 +96,19 @@ export default function AdminWorkspace(props:WorkspaceProps){
  <div className="insight-heading">
   <h2>{tr(lang,'AI Decision Passport')}</h2>
   <button type="button" onClick={()=>void run(async()=>{
-   const page=await api<AdminGrievancePage>('/admin/grievances?offset=0&limit=50');
+   const page=await api<AdminGrievancePage>('/admin/grievances');
    AllGrievances(page);
   })}>View all grievances</button>
  </div>
  {allGrievances!==null&&<section className="district-insights" aria-live="polite">
-  <div className="insight-heading">
-   <h3>All registered grievances</h3>
-   <strong>{allGrievances.total.toLocaleString(lang)} total</strong>
-  </div>
-  <p>All grievance statuses are included. Protected complaint titles are withheld; citizen identity and complaint descriptions are not exposed in this register.</p>
+  <div className="insight-heading"><h3>All registered grievances</h3><strong>{allGrievances.total.toLocaleString(lang)} total</strong></div>
+  <p>All grievances in the authorized database scope are included, regardless of status. Protected complaint titles are withheld; citizen identity and complaint descriptions are not exposed in this register.</p>
   {!allGrievances.items.length?<p>No grievances are currently stored in the database.</p>:<div className="table-scroll" tabIndex={0} role="region" aria-label="All registered grievances">
-   <table>
-    <caption>Grievances {allGrievances.offset+1}–{Math.min(allGrievances.offset+allGrievances.items.length,allGrievances.total)} of {allGrievances.total}</caption>
+   <table><caption>Showing all {allGrievances.items.length.toLocaleString(lang)} registered grievances</caption>
     <thead><tr><th scope="col">Tracking reference</th><th scope="col">Complaint</th><th scope="col">Category</th><th scope="col">Department</th><th scope="col">Status</th><th scope="col">Priority</th><th scope="col">Submitted</th></tr></thead>
-    <tbody>{allGrievances.items.map(item=><tr key={item.reference}>
-     <th scope="row">{item.reference}</th>
-     <td>{item.protected?'Protected complaint':(item.title||'—')}</td>
-     <td>{item.category||'—'}</td>
-     <td>{item.department||'—'}</td>
-     <td>{tr(lang,item.status.replaceAll('_',' '))}</td>
-     <td>{tr(lang,item.priority)}</td>
-     <td>{item.submitted_at?new Date(item.submitted_at).toLocaleString(lang):'—'}</td>
-    </tr>)}</tbody>
-   </table>
-  </div>}
-  {allGrievances.total>allGrievances.limit&&<div className="insight-heading">
-   <button type="button" disabled={allGrievances.offset===0} onClick={()=>void run(async()=>{
-    const page=await api<AdminGrievancePage>('/admin/grievances?offset='+Math.max(0,allGrievances.offset-allGrievances.limit)+'&limit='+allGrievances.limit);
-    AllGrievances(page);
-   })}>Previous</button>
-   <small>Page {Math.floor(allGrievances.offset/allGrievances.limit)+1} of {Math.ceil(allGrievances.total/allGrievances.limit)}</small>
-   <button type="button" disabled={allGrievances.offset+allGrievances.limit>=allGrievances.total} onClick={()=>void run(async()=>{
-    const page=await api<AdminGrievancePage>('/admin/grievances?offset='+(allGrievances.offset+allGrievances.limit)+'&limit='+allGrievances.limit);
-    AllGrievances(page);
-   })}>Next</button>
-  </div>}
+    <tbody>{allGrievances.items.map((item,index)=><tr key={item.reference==='Reference unavailable'?index:item.reference}>
+     <th scope="row">{item.reference}</th><td>{item.protected?'Protected complaint':(item.title||'—')}</td><td>{item.category||'—'}</td><td>{item.department||'—'}</td><td>{tr(lang,item.status.replaceAll('_',' '))}</td><td>{tr(lang,item.priority)}</td><td>{item.submitted_at?new Date(item.submitted_at).toLocaleString(lang):'—'}</td>
+    </tr>)}</tbody></table></div>}
  </section>}
  <form onSubmit={controller.submit(async()=>{Passport(null);Passport(await api<unknown>('/admin/grievances/'+encodeURIComponent(passportRef.trim())+'/decision-passport'))})}>
   <label>{tr(lang,'Tracking reference')}<input required maxLength={100} value={passportRef} onChange={e=>{PassportRef(e.target.value);Passport(null)}}/></label>
