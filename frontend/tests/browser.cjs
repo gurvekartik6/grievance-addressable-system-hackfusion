@@ -357,7 +357,9 @@ const assert = require('node:assert/strict');
      if(path.endsWith('/admin/staff-invitations')&&route.request().method()==='POST'){const body=route.request().postDataJSON();assert.equal(body.department_id,'synthetic-department');assert.equal(body.portal,'officer');assert.match(body.email,/^staff\d*@staff\.local\.org$/);const invitation={id:'synthetic-invitation-'+issuedStaffInvitations.length,email:body.email,portal:'officer',department_id:'synthetic-department',status:'pending',model:43,expires_at:new Date(Date.now()+3600000).toISOString()};issuedStaffInvitations.push(invitation);return route.fulfill({status:201,json:{id:invitation.id,invitation:'synthetic-generated-invitation-'+issuedStaffInvitations.length,portal:'officer',expires_at:new Date(Date.now()+3600000).toISOString()}})}
      if(path.endsWith('/admin/service-performance')){
       const row={department:'Water Supply',total:25,pending:15,resolved:10,overdue:5};
-      return route.fulfill({json:{as_of:'2026-01-30T00:00:00Z',totals:{...row,department:''},departments:[row],months:[{month:'2026-01',total:10,on_time:5}],cells:[{lat:19.15,lon:77.35,count:10}]}});
+      const zero={department:'Zero Complaint Department',total:0,pending:0,resolved:0,overdue:0};
+      const suppressed={department:'Small Sample Department',total:null,pending:null,resolved:null,overdue:null};
+      return route.fulfill({json:{as_of:'2026-01-30T00:00:00Z',totals:{...row,department:''},departments:[row,zero,suppressed],months:[{month:'2026-01',total:10,on_time:5}],cells:[{lat:19.15,lon:77.35,count:10}]}});
      }
      if(path.endsWith('/admin/operations'))return route.fulfill({json:{period_start:'2026-01-01T00:00:00Z',period_end:'2026-01-30T00:00:00Z',minimum_sample:5,grievance_statuses:{},sla_statuses:{},work_orders:{},workflow_health:{completed:1},outbox_health:{published:1},audit_activity:{},stage_durations:[],policies:[],limitations:[]}});
      return route.fulfill({json:[]});
@@ -389,6 +391,11 @@ const assert = require('node:assert/strict');
       await board.getByText('Water Supply · 5',{exact:true}).click();
       await board.getByText('40%',{exact:true}).waitFor();
       await board.getByText('50%',{exact:true}).waitFor();
+      const zeroDepartment=board.locator('.department-performance-row').filter({hasText:'Zero Complaint Department'});
+      const smallDepartment=board.locator('.department-performance-row').filter({hasText:'Small Sample Department'});
+      await zeroDepartment.waitFor();
+      await smallDepartment.waitFor();
+      await zeroDepartment.locator('summary strong').getByText('0',{exact:true}).waitFor();
       const download=staffPage.waitForEvent('download');
       await board.getByRole('button',{name:'Export CSV'}).click();
       assert.equal((await download).suggestedFilename(),'district-2026-01-30.csv');

@@ -78,10 +78,11 @@ export default function DistrictOverview({token,lang,logout,onChange}:WorkspaceP
   <div className="m45-kpis">{metrics.map(k=><button type="button" aria-pressed={metric===k} key={k} onClick={()=>pick(k)}><small>{t(labels[k])}</small><strong>{data.totals[k]?.toLocaleString(lang)??'—'}</strong></button>)}</div>
   <p className="metric-note">{t('Operational data; protected cases excluded from civic metrics.')} {t('Small samples are hidden.')}</p>
   {legacy?<p>{t('Analytics')} · {t('No publishable data yet.')}</p>:<div className="district-grid district-performance-grid">
-  <article className="district-performance-panel"><div className="district-panel-heading"><div><h3>{t('Department performance')}</h3><p>{t('Pending complaints')}</p></div><label className="district-search">{t('Search')}<input type="search" value={query} onChange={e=>Q(e.target.value)} placeholder={t('Search departments')}/></label></div>
+  <article className="district-performance-panel"><div className="district-panel-heading"><div><h3>{t('Department performance')}</h3><p>{t('All departments')} · {data.departments.length.toLocaleString(lang)}</p></div><label className="district-search">{t('Search')}<input type="search" value={query} onChange={e=>Q(e.target.value)} placeholder={t('Search departments')}/></label></div>
+  <p className="department-coverage-note">{t('Every department is listed, including departments with no eligible complaints. Small complaint samples remain hidden to protect privacy.')}</p>
   <h4 className="district-metric-label" aria-live="polite">{t(labels[metric])}</h4>
-  {!rows.length&&<p className="district-empty">{t('No records.')}</p>}
-  <div className="ranked-list department-performance-list">{rows.map(row=><details className="department-performance-row" key={row.department}><summary><span className="department-performance-name">{t(row.department)}</span><strong>{row[metric]?.toLocaleString(lang)??'—'}</strong>
+  {!rows.length&&<p className="district-empty">{data.departments.length?t('No departments match your search.'):t('No departments are available.')}</p>}
+  <div className="ranked-list department-performance-list">{rows.map(row=><details className="department-performance-row" key={row.department}><summary><span className="department-performance-name">{t(row.department)}{row.total===0&&<small className="department-performance-status">{t('No eligible complaints')}</small>}{row.total===null&&<small className="department-performance-status">{t('Small sample withheld')}</small>}</span><strong>{row[metric]?.toLocaleString(lang)??'—'}</strong>
   {row[metric]!==null&&<progress max={max} value={row[metric]??0} aria-label={t(row.department)+' · '+t(labels[metric])}/>}</summary>
   <dl className="details">{metrics.map(k=><div key={k}><dt>{t(labels[k])}</dt><dd>{row[k]??'—'}</dd></div>)}<div><dt>{t('Resolution rate')}</dt><dd>{pct(row.resolved,row.total)}</dd></div></dl>
   </details>)}</div></article>

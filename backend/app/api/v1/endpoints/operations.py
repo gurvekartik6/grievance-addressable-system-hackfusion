@@ -150,10 +150,14 @@ async def service_performance(actor=Depends(principal),db=Depends(get_db_session
         c.sensitive.is_(False),c.identity_hiding.is_(False))
     finished=g.status.in_(['resolved','closed'])
     overdue=(~finished) & (g.due_at<now)
-    counts=(await db.execute(select(Department.name,func.count(),func.count().filter(finished),
-        func.count().filter(overdue)).select_from(g).join(c,g.category_id==c.id)
-        .join(Department,Department.id==c.responsible_department_id)
-        .where(g.id.in_(eligible)).group_by(Department.name).order_by(Department.name))).all()
+    # Start from the department master so departments with no eligible grievances
+    # remain visible. Keep protected-case filtering in the grievance JOIN condition:
+    # moving it to WHERE would turn the LEFT JOIN back into an INNER JOIN.
+    counts=(await db.execute(select(Department.name,func.count(g.id),func.count(g.id).filter(finished),
+        func.count(g.id).filter(overdue)).select_from(Department)
+        .outerjoin(c,c.responsible_department_id==Department.id)
+        .outerjoin(g,(g.category_id==c.id)&(g.id.in_(eligible)))
+        .group_by(Department.id,Department.name).order_by(Department.name))).all()
     def disclose(value):
         return value if value>=5 or value==0 else None
     def summary(name,total,done,late):
@@ -177,7 +181,7 @@ async def service_performance(actor=Depends(principal),db=Depends(get_db_session
     cells=(await db.execute(select(grid.c.y,grid.c.x,func.count()).where(
         grid.c.y.between(-900,899),grid.c.x.between(-1800,1799)).group_by(grid.c.y,grid.c.x)
         .having(func.count(func.distinct(grid.c.owner))>=5).order_by(func.count().desc(),grid.c.y,grid.c.x).limit(100))).all()
-    return {'totals':totals,'departments':[summary(*row) for row in counts if row[1]>=5],
+    return {'totals':totals,'departments':[summary(*row) for row in counts],
             'months':[{'month':m.strftime('%Y-%m'),'total':n,'on_time':disclose(k)}
                       for m,n,k in reversed(history) if n>=5 and disclose(n-k) is not None],
             'cells':[{'lat':(y+.5)/10,'lon':(x+.5)/10,'count':n} for y,x,n in cells],

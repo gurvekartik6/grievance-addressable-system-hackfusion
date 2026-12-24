@@ -335,6 +335,16 @@ def test_signed_identity_multi_role_grievance_lifecycle(monkeypatch):
                 await call("citizen","GET","/admin/service-performance",status=403)
                 perf=await call("admin","GET","/admin/service-performance")
                 assert set(perf)=={"totals","departments","months","cells","as_of"}
+                by_department={row["department"]:row for row in perf["departments"]}
+                assert f"Synthetic primary {d.hex}" in by_department
+                assert f"Synthetic support {s.hex}" in by_department
+                assert by_department[f"Synthetic support {s.hex}"]=={
+                    "department":f"Synthetic support {s.hex}",
+                    "total":0,"resolved":0,"pending":0,"overdue":0}
+                # A department with fewer than five eligible records remains listed,
+                # while its small-cohort metrics are suppressed.
+                assert by_department[f"Synthetic primary {d.hex}"]["total"] is None
+                assert by_department[f"Synthetic primary {d.hex}"]["pending"] is None
                 assert all(row["count"]>=5 for row in perf["cells"])
                 await call("admin","GET","/admin/service-health")
                 await call("admin","GET","/admin/operations/failures")
