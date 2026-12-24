@@ -17,13 +17,13 @@ function groupMenus(menus:string[],route:number){
 }
 export default function WorkspaceNavigation({lang,menus,view,busy,onChange,route}:{lang:string;menus:string[];view:string;busy:boolean;onChange:(key:string)=>void;route:number}){
  const groups=groupMenus(menus,route);
- const names=[tr(lang,'Workspace'),tr(lang,'Operations'),tr(lang,'Support')];
- const render=(keys:string[])=>keys.map(k=><button className="workspace-nav-item" type="button" key={k} disabled={busy} aria-current={view===k?'page':undefined} aria-pressed={view===k} onClick={()=>onChange(k)}><span className="workspace-nav-icon"><TaskIcon name={k}/></span><span className="workspace-nav-copy"><strong>{k==='queue'&&route===2?tr(lang,'Department inbox'):taskLabel(lang,k)}</strong><small>{taskDescription(lang,k)}</small></span><span className="workspace-nav-active" aria-hidden="true"/></button>);
+ const ordered=[...groups.primary,...groups.work,...groups.support];
  return <nav className="workspace-top-navigation" aria-label={tr(lang,'Workspace navigation')}>
-  <div className="workspace-nav">
-   <div className="workspace-nav-group" role="group" aria-label={names[0]}>{render(groups.primary)}</div>
-   {groups.work.length>0&&<div className="workspace-nav-group" role="group" aria-label={names[1]}>{render(groups.work)}</div>}
-   {groups.support.length>0&&<div className="workspace-nav-group" role="group" aria-label={names[2]}>{render(groups.support)}</div>}
+  <div className="workspace-nav" role="group">
+   {ordered.map(k=><button className="workspace-nav-item" type="button" key={k} disabled={busy} aria-current={view===k?'page':undefined} aria-pressed={view===k} onClick={()=>onChange(k)} title={taskDescription(lang,k)}>
+    <span className="workspace-nav-icon"><TaskIcon name={k}/></span>
+    <span className="workspace-nav-copy"><strong>{k==='queue'&&route===2?tr(lang,'Department inbox'):taskLabel(lang,k)}</strong></span>
+   </button>)}
   </div>
  </nav>
 }
