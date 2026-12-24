@@ -4127,3 +4127,64 @@
     min-height: 0;
   }
 }
+
+
+/* Restore visible, aligned KPI cards after the flat-workspace reset above.
+   Scoped to administrator analytics so other workspaces keep their own layout. */
+.civic-workspace .workspace-layout[data-portal="3"] .district-insights .metric-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 185px), 1fr));
+  align-items: stretch;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+}
+.civic-workspace .workspace-layout[data-portal="3"] .district-insights .metric-grid > article {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 9px;
+  min-width: 0;
+  min-height: 112px;
+  padding: 15px !important;
+  border: 1px solid var(--service-line) !important;
+  border-radius: 12px !important;
+  border-bottom: 1px solid var(--service-line) !important;
+  background: var(--service-bg) !important;
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--service-ink) 5%, transparent) !important;
+  text-align: left;
+}
+.civic-workspace .workspace-layout[data-portal="3"] .district-insights .metric-grid > article strong {
+  display: block;
+  color: var(--service-ink);
+  font-size: clamp(1.45rem, 2vw, 1.85rem);
+  font-variant-numeric: tabular-nums lining-nums;
+  font-weight: 800;
+  letter-spacing: -.035em;
+  line-height: 1.1;
+}
+.civic-workspace .workspace-layout[data-portal="3"] .district-insights .metric-grid > article span {
+  display: block;
+  min-height: 2.6em;
+  color: var(--service-muted);
+  font-size: .78rem;
+  font-weight: 680;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 640px) {
+  .civic-workspace .workspace-layout[data-portal="3"] .district-insights .metric-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 9px;
+  }
+  .civic-workspace .workspace-layout[data-portal="3"] .district-insights .metric-grid > article {
+    min-height: 100px;
+    padding: 12px !important;
+  }
+}
+@media (max-width: 360px) {
+  .civic-workspace .workspace-layout[data-portal="3"] .district-insights .metric-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

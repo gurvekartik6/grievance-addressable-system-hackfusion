@@ -426,7 +426,25 @@ const assert = require('node:assert/strict');
       await categoryCards.nth(2).getByText('Missed waste collection',{exact:true}).waitFor();
       assert.equal(await analytics.locator('.category-trend-grid').count(),1);
       assert.equal(await analytics.locator('.category-trend-card progress').count(),3);
-      await assertResponsive(staffPage,'Admin analytics category cards');
+      const history=staffPage.locator('.district-insights').filter({hasText:'Historical trends'});
+      const metricGroups=history.locator('.metric-grid');
+      await metricGroups.nth(0).waitFor();
+      assert.equal(await metricGroups.count(),2,'Historical analytics must show both KPI groups');
+      assert.equal(await metricGroups.nth(0).locator(':scope > article').count(),4,'Historical summary must show four KPI cards');
+      assert.equal(await metricGroups.nth(1).locator(':scope > article').count(),3,'Citizen feedback must show three KPI cards');
+      const metricStyle=await metricGroups.nth(0).locator(':scope > article').first().evaluate(el=>({
+       border:getComputedStyle(el).borderTopWidth,
+       radius:getComputedStyle(el).borderRadius,
+       background:getComputedStyle(el).backgroundColor,
+       padding:getComputedStyle(el).padding,
+       direction:getComputedStyle(el).flexDirection
+      }));
+      assert.notEqual(metricStyle.border,'0px','KPI cards must have visible borders');
+      assert.notEqual(metricStyle.radius,'0px','KPI cards must have rounded corners');
+      assert.notEqual(metricStyle.background,'rgba(0, 0, 0, 0)','KPI cards must have a visible surface');
+      assert.notEqual(metricStyle.padding,'0px','KPI card content must have internal spacing');
+      assert.equal(metricStyle.direction,'column','KPI number and label must align vertically');
+      await assertResponsive(staffPage,'Admin analytics category and KPI cards');
       await staffPage.setViewportSize({width:1280,height:844});
       await navTo(staffPage,'Overview');
       const download=staffPage.waitForEvent('download');
