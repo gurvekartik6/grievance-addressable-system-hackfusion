@@ -3361,3 +3361,24 @@
     overflow: visible;
   }
 }
+/* Admin overview contrast and responsive layout repair */
+.civic-workspace .workspace-layout[data-portal="3"] .district-board>.m45-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;width:100%;margin:0;padding:0;overflow:visible;background:transparent}
+.civic-workspace .workspace-layout[data-portal="3"] .district-board .m45-kpis>button{display:grid;align-content:space-between;justify-items:start;gap:10px;min-width:0;min-height:112px;padding:17px;border:1px solid #dce7e2;border-radius:13px;background:#fff;color:#18312c;text-align:left}
+.civic-workspace .workspace-layout[data-portal="3"] .district-board .m45-kpis>button[aria-pressed="true"]{border-color:#176653;background:#eaf4f0;color:#173d33}
+.civic-workspace .workspace-layout[data-portal="3"] .district-board .m45-kpis>button small{color:#52665f;font-size:.78rem;font-weight:700}
+.civic-workspace .workspace-layout[data-portal="3"] .district-board .m45-kpis>button strong{color:#173d33;font-size:clamp(1.55rem,2.4vw,2rem);font-weight:800;line-height:1}
+.civic-workspace .workspace-layout[data-portal="3"] .district-grid{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(300px,.85fr);gap:24px;width:100%;min-width:0;overflow:visible}
+.civic-workspace .workspace-layout[data-portal="3"] .district-grid>article,.civic-workspace .workspace-layout[data-portal="3"] .district-grid .ranked-list,.civic-workspace .workspace-layout[data-portal="3"] .district-grid .ranked-list>article{min-width:0;width:100%;max-height:none;overflow:visible}
+.civic-workspace .workspace-layout[data-portal="3"] .district-grid .ranked-list summary{display:grid;grid-template-columns:minmax(0,1fr) minmax(80px,180px);gap:12px;padding:12px 10px;border-bottom:1px solid #e3ebe7;color:#203b33;overflow-wrap:anywhere}
+.civic-workspace .workspace-layout[data-portal="3"] .district-grid .ranked-list summary progress{width:100%;min-width:0}
+.civic-workspace .workspace-layout[data-portal="3"] .district-grid .ranked-list .details{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding:10px}
+.civic-workspace .workspace-layout[data-portal="3"] .district-grid .ranked-list .details>div{min-width:0;padding:10px;border:1px solid #e3ebe7;border-radius:9px;background:#f7faf8}
+.civic-workspace .workspace-layout[data-portal="3"] .district-grid .ranked-list .details :is(dt,dd){color:#52665f;overflow-wrap:anywhere}
+.civic-workspace .workspace-layout[data-portal="3"] .district-board input:not([type="checkbox"]){width:100%;min-width:0;min-height:42px;border:1px solid #d5e1dc;border-radius:9px;background:#fff;color:#18312c}
+:root[data-theme="dark"] .civic-workspace .workspace-layout[data-portal="3"] .district-board .m45-kpis>button{border-color:#354a43;background:#1d2d27;color:#e8f2ed}
+:root[data-theme="dark"] .civic-workspace .workspace-layout[data-portal="3"] .district-board .m45-kpis>button :is(small,strong),:root[data-theme="dark"] .civic-workspace .workspace-layout[data-portal="3"] .district-grid .ranked-list summary,:root[data-theme="dark"] .civic-workspace .workspace-layout[data-portal="3"] .district-grid .ranked-list .details :is(dt,dd){color:#e3eee8}
+:root[data-theme="dark"] .civic-workspace .workspace-layout[data-portal="3"] .district-grid .ranked-list .details>div{border-color:#354a43;background:#1d2d27}
+:root[data-theme="dark"] .civic-workspace .workspace-layout[data-portal="3"] .district-board input:not([type="checkbox"]){border-color:#455c52;background:#17251f;color:#f0f7f3}
+@media(max-width:1050px){.civic-workspace .workspace-layout[data-portal="3"] .district-grid{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:720px){.civic-workspace .workspace-layout[data-portal="3"] .district-board>.m45-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.civic-workspace .workspace-layout[data-portal="3"] .district-grid .ranked-list summary{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:420px){.civic-workspace .workspace-layout[data-portal="3"] .district-board>.m45-kpis,.civic-workspace .workspace-layout[data-portal="3"] .district-grid .ranked-list .details{grid-template-columns:minmax(0,1fr)}}
