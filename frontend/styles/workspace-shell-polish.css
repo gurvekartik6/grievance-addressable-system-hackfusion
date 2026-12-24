@@ -3541,3 +3541,136 @@
     min-width: 100%;
   }
 }
+
+
+/* District overview final layout correction.
+   Keep SLA metadata outside the progress track: the legacy .month-bar rule
+   sets height:10px and clips every child, not just the progress indicator. */
+.civic-workspace .workspace-layout[data-portal="3"] .sla-panel .month-bar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 7px 12px;
+  height: auto;
+  min-height: 0;
+  margin: 0;
+  padding: 11px 0;
+  overflow: visible;
+  border: 0;
+  border-bottom: 1px solid var(--service-line);
+  border-radius: 0;
+  background: transparent;
+}
+.civic-workspace .workspace-layout[data-portal="3"] .sla-panel .month-bar > * {
+  height: auto;
+  min-width: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.civic-workspace .workspace-layout[data-portal="3"] .sla-panel .month-bar-heading {
+  display: flex;
+  grid-column: 1 / -1;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--service-ink);
+  font-size: .78rem;
+  line-height: 1.4;
+}
+.civic-workspace .workspace-layout[data-portal="3"] .sla-panel .month-bar-heading strong {
+  color: var(--service-ink);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.civic-workspace .workspace-layout[data-portal="3"] .sla-panel .month-bar progress {
+  grid-column: 1 / -1;
+  display: block;
+  width: 100%;
+  height: 9px;
+  min-height: 9px;
+  accent-color: var(--service-brand);
+}
+.civic-workspace .workspace-layout[data-portal="3"] .sla-panel .month-bar > small {
+  grid-column: 1 / -1;
+  display: block;
+  color: var(--service-muted);
+  font-size: .72rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.civic-workspace .workspace-layout[data-portal="3"] .sla-panel .month-bar:last-child {
+  border-bottom: 0;
+}
+
+/* Department ranking: compact, full-width rows with no inherited card heights. */
+.civic-workspace .workspace-layout[data-portal="3"] .district-performance-panel {
+  align-self: start;
+  min-height: 0;
+  height: auto;
+}
+.civic-workspace .workspace-layout[data-portal="3"] .department-performance-list {
+  display: grid;
+  grid-auto-rows: max-content;
+  align-content: start;
+  align-items: start;
+  gap: 7px;
+  width: 100%;
+  min-height: 0;
+  height: auto;
+  margin: 0;
+  padding: 0;
+}
+.civic-workspace .workspace-layout[data-portal="3"] .department-performance-row {
+  display: block;
+  align-self: start;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  height: auto;
+  margin: 0;
+  padding: 0;
+  overflow: visible;
+}
+.civic-workspace .workspace-layout[data-portal="3"] .department-performance-row > summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(42px, auto);
+  align-items: center;
+  gap: 7px 14px;
+  min-height: 0;
+  height: auto;
+  margin: 0;
+  padding: 11px 12px;
+  cursor: pointer;
+  list-style: none;
+}
+.civic-workspace .workspace-layout[data-portal="3"] .department-performance-row > summary > strong {
+  justify-self: end;
+  font-size: .88rem;
+  font-weight: 780;
+  font-variant-numeric: tabular-nums;
+}
+.civic-workspace .workspace-layout[data-portal="3"] .department-performance-row > summary > progress {
+  grid-column: 1 / -1;
+  display: block;
+  width: 100%;
+  height: 6px;
+  margin: 0;
+}
+.civic-workspace .workspace-layout[data-portal="3"] .department-performance-row .details {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+  margin: 0;
+  padding: 0 11px 11px;
+}
+.civic-workspace .workspace-layout[data-portal="3"] .department-performance-row .details > div {
+  min-width: 0;
+}
+@media (max-width: 620px) {
+  .civic-workspace .workspace-layout[data-portal="3"] .district-performance-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .civic-workspace .workspace-layout[data-portal="3"] .department-performance-row .details {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
