@@ -1135,3 +1135,23 @@
     transform: none;
   }
 }
+/* Keep the four-field department inbox row aligned; team rows remain three-column. */
+.civic-workspace .workspace-layout[data-portal="2"] .desk.inbox .desk-row {
+  grid-template-columns: minmax(0, 1.45fr) minmax(105px, .65fr) minmax(125px, .8fr) auto;
+}
+@media (max-width: 900px) {
+  .civic-workspace .workspace-layout[data-portal="2"] .desk.inbox .desk-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .civic-workspace .workspace-layout[data-portal="2"] .desk.inbox .desk-row > button {
+    grid-column: 1 / -1;
+  }
+}
+@media (max-width: 680px) {
+  .civic-workspace .workspace-layout[data-portal="2"] .desk.inbox .desk-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .civic-workspace .workspace-layout[data-portal="2"] .desk.inbox .desk-row > button {
+    grid-column: auto;
+  }
+}
