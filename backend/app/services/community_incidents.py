@@ -4,7 +4,7 @@ from uuid import UUID, uuid4, uuid5, NAMESPACE_URL
 import base64
 import binascii
 from datetime import datetime, timedelta
-from sqlalchemy import select, func, or_
+from sqlalchemy import select, func, or_, text
 from sqlalchemy.dialects.postgresql import insert
 from backend.app.models.registry import (
     Grievance,
@@ -381,6 +381,7 @@ async def publish(db, gid, actor, enabled):
         if not enabled:
             if row and row.status == "published":
                 row.status = "withdrawn"
+                await db.execute(text("UPDATE public_grievance_search_documents SET publication_status='withdrawn', withdrawn_at=now(), updated_at=now() WHERE grievance_id=:gid"), {"gid": gid})
                 audit(db, actor, "community.withdrawn", "grievance", gid)
                 subs = (
                     await db.scalars(
@@ -456,8 +457,48 @@ async def publish(db, gid, actor, enabled):
                 expires_at=now() + timedelta(days=7),
             )
             db.add(row)
+        # Index only the approved public projection. Never copy private title,
+        # description, identity, exact address, or coordinates into this table.
+        public_area = snapshot.get("area")
+        if not isinstance(public_area, str) or not public_area.strip():
+            public_area = "District level"
+        safe_summary = f"Public {c.name} issue reported in {public_area}"[:600]
+        await db.execute(text("""
+            INSERT INTO public_grievance_search_documents
+              (id, grievance_id, public_id, category, locality, approved_summary, publication_status, reviewed_at, created_at, updated_at)
+            VALUES (gen_random_uuid(), :gid, :pid, :category, :locality, :summary, 'published', now(), now(), now())
+            ON CONFLICT (grievance_id) DO UPDATE SET public_id=EXCLUDED.public_id,
+              category=EXCLUDED.category, locality=EXCLUDED.locality,
+              approved_summary=EXCLUDED.approved_summary, publication_status='published',
+              reviewed_at=now(), withdrawn_at=NULL, updated_at=now()
+        """), {"gid": gid, "pid": row.id, "category": c.name[:120], "locality": public_area[:160], "summary": safe_summary})
         audit(db, actor, "community.published", "grievance", gid, after={"public_id": str(row.id)})
         return {"status": "published", "id": str(row.id)}
+
+
+async def possible_duplicates(db, actor, description, locality, category):
+    """Find candidate duplicates only among currently published public records.
+
+    The private complaint text is deliberately not persisted or searched. Candidate
+    matching uses the selected category and overlap with the public generalized area.
+    """
+    citizen(actor)
+    if not await active_citizen(db, actor.user_id):
+        fail(403, "Active citizen account required")
+    area = " ".join(locality.casefold().split())
+    rows = (await db.execute(text("""
+        SELECT public_id, category, locality, approved_summary
+        FROM public_grievance_search_documents
+        WHERE publication_status='published'
+          AND lower(category)=lower(:category)
+          AND (
+            lower(:area) = lower(locality)
+            OR lower(:area) LIKE '%' || lower(locality) || '%'
+            OR lower(locality) LIKE '%' || lower(:area) || '%'
+          )
+        ORDER BY reviewed_at DESC LIMIT 5
+    """), {"category": category, "area": area})).mappings().all()
+    return {"matches": [{"public_id": str(r["public_id"]), "category": r["category"], "locality": r["locality"], "summary": r["approved_summary"]} for r in rows], "matching_basis": "published_category_and_generalized_locality", "note": "These are possible matches, not confirmed duplicates. Private, sensitive, unapproved and withdrawn grievances are not searched."}
 
 
 async def listing(db, actor, offset):

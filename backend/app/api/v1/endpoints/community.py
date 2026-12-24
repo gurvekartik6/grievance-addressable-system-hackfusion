@@ -45,6 +45,16 @@ async def public_consent(
     return await svc.set_public_consent(db, gid, actor, data.enabled, data.include_photos)
 
 
+@router.get("/citizen/grievances/possible-duplicates")
+async def possible_duplicates(
+    description: str = Query(..., min_length=12, max_length=10000),
+    locality: str = Query(..., min_length=2, max_length=160),
+    category: str = Query(..., min_length=1, max_length=120),
+    actor=Depends(principal), db=Depends(get_db_session),
+):
+    return await svc.possible_duplicates(db, actor, description, locality, category)
+
+
 @router.get("/community/public-incidents")
 async def public_listing(
     response: Response,

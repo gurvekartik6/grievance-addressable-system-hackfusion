@@ -37,6 +37,7 @@ export default function CitizenConversation({token,lang,categories,profileName,l
  }
  const [stage,Stage]=useState<Stage>('issue'),[fields,Fields]=useState<Fields>(empty),[name,Name]=useState(''),[answer,Answer]=useState(''),[candidates,Candidates]=useState<Candidate[]>([]),[busy,Busy]=useState(false),[message,Message]=useState(''),[saved,Saved]=useState<Draft|null>(null),[receipt,Receipt]=useState<Receipt|null>(null),[voice,Voice]=useState(false);
  const [advisory,AdvisoryState]=useState<Advisory|null>(null),[assistanceUnavailable,AssistanceUnavailable]=useState(false);
+ const [duplicateMatches,DuplicateMatches]=useState<Array<{public_id:string;category:string;locality:string;summary:string}>>([]),[duplicateLoading,DuplicateLoading]=useState(false),[duplicateUnavailable,DuplicateUnavailable]=useState(false);
  const [siteReason,setSiteReason]=useState('');
  const [siteSaved,setSiteSaved]=useState(false);
  const [site,Site]=useState(emptySite),[processing,Processing]=useState(false),[siteFailed,SiteFailed]=useState(false);
@@ -89,6 +90,17 @@ export default function CitizenConversation({token,lang,categories,profileName,l
   try{return await request<T>(used,path,method,body,key,timeout,signal)}
   catch(e){if(e instanceof ApiError&&e.status===401&&method==='GET'&&mounted.current&&used!==latestToken.current){failedToken.current=latestToken.current;return await request<T>(latestToken.current,path,method,body,key,timeout)}throw e}
  }
+ useEffect(()=>{
+  let active=true;
+  if(stage!=='review'||!online||!fields.description.trim()||!fields.locality_reference.trim()||!categories.find(c=>c.id===fields.category_candidate)?.name){DuplicateMatches([]);DuplicateUnavailable(false);return()=>{active=false}}
+  const controller=new AbortController();DuplicateLoading(true);DuplicateUnavailable(false);
+  const params=new URLSearchParams({description:fields.description,locality:fields.locality_reference,category:categories.find(c=>c.id===fields.category_candidate)!.name});
+  server<{matches:Array<{public_id:string;category:string;locality:string;summary:string}>}>(`/citizen/grievances/possible-duplicates?${params}`,'GET',undefined,undefined,15000,controller.signal)
+   .then(result=>{if(active)DuplicateMatches(result.matches||[])})
+   .catch(()=>{if(active)DuplicateUnavailable(true)})
+   .finally(()=>{if(active)DuplicateLoading(false)});
+  return()=>{active=false;controller.abort()}
+ },[stage,online,fields.description,fields.locality_reference,fields.category_candidate,categories]);
  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false}},[]);
  const answerRef=useRef<HTMLInputElement|HTMLTextAreaElement|null>(null);
  const historyRef=useRef<HTMLDivElement|null>(null);
@@ -320,7 +332,14 @@ export default function CitizenConversation({token,lang,categories,profileName,l
    <label>{t('Choose a category yourself')}<select disabled={busy} value={fields.category_candidate} onChange={e=>choose(e.target.value)}><option value="">{t('Select category')}</option>{categories.map(c=><option key={c.id} value={c.id}>{t(c.name)}</option>)}</select></label>
    {!categories.length&&<><p>{t('Category choices require an online catalog. Reconnect to load them.')}</p><button type="button" disabled={busy||!online} onClick={onReloadCategories}>{t('Load categories')}</button></>}
   </div>}
-  {stage==='review'&&<section className="workspace-detail intake-review"><h3>{t('Review your complaint')}</h3><dl className="details"><div><dt>{t('Description')}</dt><dd>{fields.description}</dd></div><div><dt>{t('Locality')}</dt><dd>{fields.locality_reference}</dd></div><div><dt>{t('Category')}</dt><dd>{t(selected?.name||suggestion?.name||'Category')}</dd></div>{(advisory?.department||suggestion?.department)&&<div><dt>{t('Department')}</dt><dd>{t(advisory?.department||suggestion?.department||'')}</dd></div>}{advisory?.sla_days!=null&&<div><dt>{t('SLA')}</dt><dd>{advisory.sla_days} {t('days')}</dd></div>}{advisory?.urgency&&<div><dt>{t('Urgency')}</dt><dd>{t(advisory.urgency.replaceAll('_',' '))}</dd></div>}{advisory?.priority&&<div><dt>{t('Priority')}</dt><dd>{t(advisory.priority)}</dd></div>}{advisory?.affected_population&&<div><dt>{t('Reported affected population')}</dt><dd>{advisory.affected_population.count} {advisory.affected_population.unit_as_reported}</dd></div>}{advisory?.duration_as_reported&&<div><dt>{t('Reported duration')}</dt><dd>{advisory.duration_as_reported}</dd></div>}</dl><p>{t('Extracted details are suggestions. Confirm or correct them before submission.')}</p><div className="actions"><button type="button" disabled={busy||submissionUnknown} onClick={()=>{Answer(fields.locality_reference);Stage('place')}}>{t('Edit locality')}</button><button type="button" disabled={busy||submissionUnknown} onClick={()=>Stage('category')}>{t('Change category')}</button><button type="button" disabled={busy||submissionUnknown} onClick={()=>{Answer(name);Stage('name')}}>{t('Edit name')}</button></div></section>}
+  {stage==='review'&&<section className="workspace-detail intake-review"><h3>{t('Review your complaint')}</h3>
+  <section className="workspace-detail" aria-live="polite"><h4>{t('Check for similar public grievances')}</h4>
+   {duplicateLoading&&<p>{t('Checking already-published public grievances…')}</p>}
+   {duplicateUnavailable&&<p role="status">{t('Duplicate check is temporarily unavailable. You can still submit your complaint.')}</p>}
+   {!duplicateLoading&&!duplicateUnavailable&&!duplicateMatches.length&&<p>{t('No matching published public grievances were found. Private and unapproved grievances are not searched.')}</p>}
+   {duplicateMatches.map(match=><article key={match.public_id} className="workspace-detail"><strong>{match.category}</strong><p>{match.locality}</p><p>{match.summary}</p><button type="button" disabled={busy||processing} onClick={()=>void run(async()=>{await server('/citizen/community-incidents/'+encodeURIComponent(match.public_id)+'/support','PUT',{enabled:true});Message(t('You are now supporting this published grievance.'))})}>{t('Support this existing grievance')}</button></article>)}
+   <p>{t('Only department-approved public summaries are checked. Private, sensitive, unapproved and withdrawn grievances are never searched.')}</p>
+  </section><dl className="details"><div><dt>{t('Description')}</dt><dd>{fields.description}</dd></div><div><dt>{t('Locality')}</dt><dd>{fields.locality_reference}</dd></div><div><dt>{t('Category')}</dt><dd>{t(selected?.name||suggestion?.name||'Category')}</dd></div>{(advisory?.department||suggestion?.department)&&<div><dt>{t('Department')}</dt><dd>{t(advisory?.department||suggestion?.department||'')}</dd></div>}{advisory?.sla_days!=null&&<div><dt>{t('SLA')}</dt><dd>{advisory.sla_days} {t('days')}</dd></div>}{advisory?.urgency&&<div><dt>{t('Urgency')}</dt><dd>{t(advisory.urgency.replaceAll('_',' '))}</dd></div>}{advisory?.priority&&<div><dt>{t('Priority')}</dt><dd>{t(advisory.priority)}</dd></div>}{advisory?.affected_population&&<div><dt>{t('Reported affected population')}</dt><dd>{advisory.affected_population.count} {advisory.affected_population.unit_as_reported}</dd></div>}{advisory?.duration_as_reported&&<div><dt>{t('Reported duration')}</dt><dd>{advisory.duration_as_reported}</dd></div>}</dl><p>{t('Extracted details are suggestions. Confirm or correct them before submission.')}</p><div className="actions"><button type="button" disabled={busy||submissionUnknown} onClick={()=>{Answer(fields.locality_reference);Stage('place')}}>{t('Edit locality')}</button><button type="button" disabled={busy||submissionUnknown} onClick={()=>Stage('category')}>{t('Change category')}</button><button type="button" disabled={busy||submissionUnknown} onClick={()=>{Answer(name);Stage('name')}}>{t('Edit name')}</button></div></section>}
   {(stage!=='done'||siteFailed)&&!submissionUnknown&&<RegistrationEvidence lang={lang} site={site} change={v=>{Site(v);if(!hasSite(v))SiteFailed(false)}} working={Processing} disabled={busy||processing}/>}
   {!validSite(site)&&stage==='review'&&<p role="alert">{t('Check the coordinates and evidence consent.')}</p>}
   {stage==='done'&&siteSaved&&<p role="status">{t('Evidence saved.')}</p>}
