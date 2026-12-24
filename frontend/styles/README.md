@@ -1,6 +1,6 @@
 # JanSahayak CSS architecture
 
-The root layout loads four ordered global bundles. Their order is intentional: later bundles contain role/workspace refinements and must remain later in the cascade.
+The root layout loads six ordered global bundles. Their order is intentional: later bundles contain role/workspace refinements and must remain later in the cascade.
 
 | Bundle | Consolidated source files | Responsibility |
 | --- | --- | --- |
@@ -8,6 +8,8 @@ The root layout loads four ordered global bundles. Their order is intentional: l
 | `workspace-components.css` | `workspace-final.css`, `staff-desk.css`, `insights.css`, `m45.css`, `refinement.css` | Shared workspace components, staff desk, insights and refinements |
 | `civic-components.css` | `civic.css`, `premium-system.css`, `workspace-architecture.css` | Civic visual components and workspace structure |
 | `workspace-pages.css` | `signature-experience.css`, `workspace-experience.css`, `citizen-portal.css`, `workspace-hardening.css`, `workspace-quality.css` | Final workspace/page-specific behavior, citizen portal and shared theme/responsive quality layer |
+| `workspace-shell-polish.css` | — | Final workspace shell, navigation and case-layout refinements |
+| `visual-refresh.css` | — | Shared light/dark theme tokens and final public/workspace shell styling |
 
 Source sections are marked inside each bundle. The original source order is preserved to avoid changing cascade behavior during consolidation.
 
@@ -18,7 +20,7 @@ Source sections are marked inside each bundle. The original source order is pres
 
 ## Theme contract
 
-The preferences UI sets `html[data-service-theme="light|dark"]`. Shared theme tokens and workspace overrides live in the final `workspace-pages.css` bundle (the original `workspace-quality.css` section). New shared colors should use the `--jq-*` tokens there; avoid adding role-specific hard-coded foreground/background pairs when a token exists.
+The preferences UI sets `html[data-service-theme="light|dark"]`. Final shared colors are declared as `--civic-*` tokens in `visual-refresh.css` and mapped to the existing `--service-*` and `--jq-*` contracts. Prefer those tokens over role-specific hard-coded foreground/background pairs.
 
 ## Duplicate-selector policy
 

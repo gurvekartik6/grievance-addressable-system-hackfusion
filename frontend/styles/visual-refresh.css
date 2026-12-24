@@ -1,0 +1,700 @@
+/* Final shared theme layer. Keep this after the consolidated legacy bundles. */
+:root {
+  color-scheme: light;
+  --civic-bg: #f4f7f3;
+  --civic-surface: #ffffff;
+  --civic-surface-raised: #f8faf7;
+  --civic-ink: #1b2c25;
+  --civic-muted: #607168;
+  --civic-line: #dce5de;
+  --civic-green: #176451;
+  --civic-green-deep: #123d32;
+  --civic-green-soft: #e8f1eb;
+  --civic-lime: #d6ed91;
+  --civic-focus: #a56a13;
+}
+
+html[data-service-theme="dark"] {
+  color-scheme: dark;
+  --civic-bg: #111a16;
+  --civic-surface: #19251f;
+  --civic-surface-raised: #202e26;
+  --civic-ink: #edf4ee;
+  --civic-muted: #adbbb1;
+  --civic-line: #33463a;
+  --civic-green: #a9d8bd;
+  --civic-green-deep: #1b3c30;
+  --civic-green-soft: #263b30;
+  --civic-lime: #d6ed91;
+  --civic-focus: #f1c66c;
+}
+
+html,
+body {
+  min-height: 100%;
+  background: var(--civic-bg);
+}
+
+body {
+  color: var(--civic-ink);
+}
+
+:is(.civic-service, .civic-workspace) {
+  --service-bg: var(--civic-bg);
+  --service-surface: var(--civic-surface);
+  --service-ink: var(--civic-ink);
+  --service-muted: var(--civic-muted);
+  --service-brand: var(--civic-green);
+  --service-deep: var(--civic-green-deep);
+  --service-soft: var(--civic-green-soft);
+  --service-line: var(--civic-line);
+  --service-accent: var(--civic-focus);
+  --jq-bg: var(--civic-bg);
+  --jq-surface: var(--civic-surface);
+  --jq-surface-raised: var(--civic-surface-raised);
+  --jq-ink: var(--civic-ink);
+  --jq-muted: var(--civic-muted);
+  --jq-line: var(--civic-line);
+  --jq-accent: var(--civic-green);
+  --jq-soft: var(--civic-green-soft);
+  background: var(--civic-bg);
+  color: var(--civic-ink);
+  font-family: Inter, "Noto Sans Devanagari", "Noto Sans Gujarati",
+    "Noto Sans Telugu", system-ui, sans-serif;
+}
+
+:is(.civic-service, .civic-workspace) :is(a, button, summary, input, select, textarea):focus-visible {
+  outline: 3px solid var(--civic-focus);
+  outline-offset: 3px;
+}
+
+/* Keep the notice and masthead in document order instead of overlapping them. */
+.civic-service {
+  padding-block-start: 0 !important;
+}
+
+.civic-service .public-header {
+  position: sticky !important;
+  inset: auto !important;
+  top: 0 !important;
+  width: 100%;
+  min-height: 74px;
+  border: 0;
+  border-bottom: 1px solid var(--civic-line);
+  border-radius: 0;
+  background: color-mix(in srgb, var(--civic-bg) 94%, transparent);
+  box-shadow: 0 5px 20px rgb(18 45 34 / 6%);
+  backdrop-filter: blur(16px);
+}
+
+.civic-service .civic-top {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 30px;
+  padding: 6px 16px;
+  background: var(--civic-green-deep);
+  color: #fff;
+  text-align: center;
+}
+
+.civic-service .public-header .site-brand,
+.civic-workspace .civic-brand {
+  color: var(--civic-ink);
+}
+
+.civic-service .brand-mark,
+.civic-workspace .civic-emblem {
+  background: var(--civic-green-deep);
+  color: #fff;
+  box-shadow: none;
+}
+
+.civic-service .site-brand b,
+.civic-workspace .brand b {
+  color: var(--civic-green);
+}
+
+.civic-service .public-header select,
+.civic-workspace .civic-header-tools select {
+  min-height: 40px;
+  border: 1px solid var(--civic-line);
+  border-radius: 10px;
+  background: var(--civic-surface);
+  color: var(--civic-ink);
+}
+
+.civic-service .public-shortcuts a,
+.civic-service .m45-public-menu nav a {
+  color: var(--civic-muted);
+  text-decoration: none;
+}
+
+.civic-service .public-shortcuts a:hover,
+.civic-service .public-shortcuts a[aria-current="page"],
+.civic-service .m45-public-menu nav a:hover {
+  color: var(--civic-green);
+}
+
+.civic-service .public-header .actions button,
+.civic-service .public-header > .primary-link {
+  min-height: 42px;
+  margin: 0;
+  border: 1px solid var(--civic-green-deep);
+  border-radius: 10px;
+  background: var(--civic-green-deep);
+  color: #fff;
+  font-weight: 700;
+}
+
+.civic-service .public-header .actions button:first-child {
+  border-color: var(--civic-line);
+  background: var(--civic-surface);
+  color: var(--civic-ink);
+}
+
+.civic-service .public-main.experience-home {
+  width: min(1280px, calc(100% - 48px));
+  max-width: 1280px;
+  margin-inline: auto;
+  padding: clamp(28px, 4vw, 56px) 0 64px;
+}
+
+.civic-service .civic-hero.service-landing {
+  min-height: 470px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 26px;
+  background:
+    radial-gradient(ellipse at 9% 0%, rgb(115 166 122 / 20%), transparent 42%),
+    linear-gradient(125deg, #12372e 0%, #174c3d 58%, #28664d 100%);
+  box-shadow: 0 24px 60px rgb(18 61 50 / 14%);
+}
+
+.civic-service .service-landing .service-intro {
+  padding: clamp(30px, 5vw, 68px);
+}
+
+.civic-service .service-intro h1 {
+  max-width: 11ch;
+  margin: 16px 0;
+  color: #fff;
+  font-size: clamp(2.4rem, 5vw, 4.6rem);
+  line-height: 1.04;
+  letter-spacing: -.045em;
+}
+
+.civic-service .service-intro > p {
+  max-width: 48ch;
+  color: #e2eee5;
+  font-size: clamp(.98rem, 1.3vw, 1.12rem);
+  line-height: 1.7;
+}
+
+.civic-service .hero-label {
+  color: var(--civic-lime);
+}
+
+.civic-service .hero-label span {
+  background: var(--civic-lime);
+}
+
+.civic-service .service-landing .actions {
+  gap: 12px;
+  margin-top: 26px;
+}
+
+.civic-service .service-landing .actions a {
+  min-height: 46px;
+  border-radius: 10px;
+  font-weight: 700;
+}
+
+.civic-service .service-landing .actions a.primary-link {
+  border-color: var(--civic-lime);
+  background: var(--civic-lime);
+  color: #193329;
+  box-shadow: none;
+}
+
+.civic-service .service-landing .actions a.secondary-link {
+  border-color: rgb(255 255 255 / 35%);
+  background: rgb(255 255 255 / 9%);
+  color: #fff;
+}
+
+.civic-service .town-scene {
+  min-width: 0;
+  min-height: 100%;
+  overflow: hidden;
+}
+
+.civic-service .town-scene img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 470px;
+  object-fit: cover;
+  object-position: center;
+}
+
+.civic-service .public-directory {
+  gap: clamp(32px, 5vw, 64px);
+  padding-block: clamp(42px, 6vw, 76px);
+}
+
+.civic-service .civic-section-heading h2,
+.civic-service .public-main > h1,
+.civic-service .experience-information > h1 {
+  color: var(--civic-ink);
+  letter-spacing: -.035em;
+}
+
+.civic-service .civic-service-card,
+.civic-service .civic-steps article,
+.civic-service .service-grid article,
+.civic-service .step-grid article,
+.civic-service .experience-information section,
+.civic-service .faq details,
+.civic-service .public-community-feed {
+  border-color: var(--civic-line);
+  border-radius: 14px;
+  background: var(--civic-surface);
+  color: var(--civic-ink);
+}
+
+.civic-service .civic-service-card {
+  min-height: 82px;
+  padding: 17px;
+  box-shadow: 0 5px 20px rgb(28 54 39 / 4%);
+}
+
+.civic-service .civic-service-card:hover {
+  border-color: color-mix(in srgb, var(--civic-green) 45%, var(--civic-line));
+  background: var(--civic-green-soft);
+}
+
+.civic-service .civic-service-icon {
+  color: var(--civic-green);
+}
+
+.civic-service .civic-steps article {
+  padding: 18px;
+}
+
+.civic-service .civic-step-number {
+  color: var(--civic-green);
+}
+
+.civic-service .public-footer {
+  display: flex;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 30px max(24px, calc((100% - 1280px) / 2));
+  background: var(--civic-green-deep);
+  color: #fff;
+}
+
+.civic-service .public-footer a {
+  color: #e0eee4;
+  text-decoration-color: transparent;
+  text-underline-offset: 4px;
+}
+
+.civic-service .public-footer a:hover {
+  color: var(--civic-lime);
+  text-decoration-color: currentColor;
+}
+
+.civic-service .experience-information {
+  width: min(940px, calc(100% - 40px));
+  max-width: 940px;
+  margin-inline: auto;
+  padding: clamp(32px, 6vw, 72px) 0;
+}
+
+.civic-service .experience-information > h1 {
+  margin: 0 0 18px;
+  font-size: clamp(2rem, 4.4vw, 3.5rem);
+  line-height: 1.12;
+}
+
+.civic-service .experience-information section {
+  margin-block: 18px;
+  padding: clamp(18px, 3vw, 30px);
+}
+
+.civic-service .experience-information :is(p, li) {
+  color: var(--civic-muted);
+  line-height: 1.75;
+}
+
+.civic-service :is(.primary-link, .secondary-link) {
+  border-radius: 10px;
+}
+
+.civic-workspace {
+  min-height: 100dvh;
+  background: var(--civic-bg);
+  color: var(--civic-ink);
+}
+
+.civic-workspace-header {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  min-height: 72px;
+  border: 0;
+  border-bottom: 1px solid var(--civic-line);
+  border-radius: 0;
+  background: color-mix(in srgb, var(--civic-bg) 95%, transparent);
+  color: var(--civic-ink);
+  box-shadow: 0 4px 18px rgb(18 45 34 / 5%);
+  backdrop-filter: blur(16px);
+}
+
+.civic-workspace .civic-pagebar,
+.civic-workspace .workspace-layout {
+  width: min(1500px, calc(100% - 48px));
+  max-width: 1500px;
+}
+
+.civic-workspace .workspace-main {
+  min-width: 0;
+}
+
+.civic-workspace .service-task-heading {
+  border-color: var(--civic-line);
+  color: var(--civic-ink);
+}
+
+.civic-workspace .workspace-nav-item[aria-current="page"],
+.civic-workspace .workspace-nav-item[aria-pressed="true"] {
+  background: var(--civic-green-deep);
+  color: #fff;
+}
+
+.civic-workspace .workspace-nav-item[aria-current="page"] .workspace-nav-copy strong,
+.civic-workspace .workspace-nav-item[aria-pressed="true"] .workspace-nav-copy strong {
+  color: #fff;
+}
+
+.civic-workspace .workspace-main :is(section, article, .workspace-detail, .service-case) {
+  border-color: var(--civic-line);
+}
+
+.civic-workspace .workspace-main :is(input, select, textarea) {
+  border-color: var(--civic-line);
+  border-radius: 9px;
+  background: var(--civic-surface);
+  color: var(--civic-ink);
+}
+
+.civic-workspace .workspace-main :is(input, select, textarea):focus {
+  border-color: var(--civic-green);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--civic-green) 15%, transparent);
+}
+
+@media (max-width: 900px) {
+  .civic-service .civic-hero.service-landing {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .civic-service .town-scene {
+    min-height: 250px;
+    max-height: 360px;
+  }
+
+  .civic-service .town-scene img {
+    min-height: 250px;
+    max-height: 360px;
+  }
+}
+
+@media (max-width: 760px) {
+  .civic-service .public-header {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px 12px;
+    padding: 10px 16px;
+  }
+
+  .civic-service .public-header .site-brand {
+    grid-column: 1;
+    grid-row: 1;
+    min-width: 0;
+  }
+
+  .civic-service .public-shortcuts {
+    display: none;
+  }
+
+  .civic-service .public-header .m45-public-menu {
+    display: block;
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: end;
+  }
+
+  .civic-service .public-header > select {
+    grid-column: 1;
+    grid-row: 2;
+    width: 100%;
+  }
+
+  .civic-service .public-header > .actions,
+  .civic-service .public-header > .primary-link {
+    grid-column: 2;
+    grid-row: 2;
+    justify-self: end;
+    width: auto;
+  }
+
+  .civic-service .public-header .actions button {
+    min-height: 42px;
+    padding-inline: 12px;
+  }
+
+  .civic-service .m45-public-menu[open] {
+    grid-column: 1 / -1;
+    width: 100%;
+  }
+
+  .civic-service .m45-public-menu nav {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+    padding-top: 8px;
+  }
+
+  .civic-service .m45-public-menu nav a {
+    padding: 10px;
+    border: 1px solid var(--civic-line);
+    border-radius: 9px;
+    background: var(--civic-surface);
+  }
+
+  .civic-service .public-main.experience-home {
+    width: calc(100% - 32px);
+    padding-block: 20px 44px;
+  }
+
+  .civic-service .civic-hero.service-landing {
+    border-radius: 18px;
+  }
+
+  .civic-service .service-landing .service-intro {
+    padding: 30px 24px;
+  }
+
+  .civic-service .service-intro h1 {
+    max-width: 13ch;
+    font-size: clamp(2.25rem, 10vw, 3.5rem);
+  }
+
+  .civic-service .public-directory {
+    gap: 28px;
+    padding-block: 36px;
+  }
+
+  .civic-service .public-footer {
+    display: grid;
+    padding: 26px 20px;
+  }
+
+  .civic-service .public-footer > div:last-child {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px 18px;
+  }
+
+  .civic-workspace .civic-pagebar,
+  .civic-workspace .workspace-layout {
+    width: calc(100% - 28px);
+  }
+}
+
+@media (max-width: 420px) {
+  .civic-service .public-header {
+    padding-inline: 12px;
+  }
+
+  .civic-service .public-header .site-brand {
+    font-size: .9rem;
+  }
+
+  .civic-service .public-header .site-brand small {
+    font-size: .58rem;
+  }
+
+  .civic-service .public-header .actions {
+    gap: 5px;
+  }
+
+  .civic-service .public-header .actions button {
+    padding-inline: 8px;
+    font-size: .72rem;
+  }
+
+  .civic-service .public-header > select {
+    min-width: 0;
+  }
+
+  .civic-service .public-main.experience-home {
+    width: calc(100% - 24px);
+  }
+
+  .civic-service .service-landing .actions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :is(.civic-service, .civic-workspace) *,
+  :is(.civic-service, .civic-workspace) *::before,
+  :is(.civic-service, .civic-workspace) *::after {
+    scroll-behavior: auto !important;
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+  }
+}
+
+/* Resolve higher-specificity legacy component rules without changing workflows. */
+html body .civic-service .civic-top {
+  background: var(--civic-green-deep);
+}
+
+html body .civic-service .public-header {
+  background: color-mix(in srgb, var(--civic-bg) 94%, transparent);
+  color: var(--civic-ink);
+  border: 0;
+  border-bottom: 1px solid var(--civic-line);
+  border-radius: 0;
+}
+
+html body .civic-service .experience-home .civic-hero.service-landing {
+  min-height: 480px;
+  max-height: none;
+  border: 0;
+  border-radius: 26px;
+  background:
+    radial-gradient(ellipse at 9% 0%, rgb(115 166 122 / 20%), transparent 42%),
+    linear-gradient(125deg, #12372e 0%, #174c3d 58%, #28664d 100%);
+  box-shadow: 0 24px 60px rgb(18 61 50 / 14%);
+}
+
+html body .civic-service .service-intro h1 {
+  max-width: 13ch;
+  font-size: clamp(2.4rem, 4vw, 3.6rem);
+  color: #fff;
+  line-height: 1.04;
+}
+
+html body .civic-service .service-landing .service-intro {
+  padding: clamp(30px, 3.3vw, 48px);
+}
+
+html body .civic-service .service-landing .service-intro > p {
+  color: #e2eee5;
+}
+
+html body .civic-service .town-scene {
+  height: 480px;
+  min-height: 0;
+}
+
+html body .civic-service .town-scene img {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+}
+
+html:not([data-service-theme="dark"]) body .civic-service .public-header .actions button:last-child {
+  border-color: var(--civic-green-deep);
+  background: var(--civic-green-deep);
+  color: #fff;
+}
+
+html:not([data-service-theme="dark"]) body .civic-service .service-landing .actions a.primary-link {
+  border-color: var(--civic-lime);
+  background: var(--civic-lime);
+  color: #193329;
+  box-shadow: none;
+}
+
+html:not([data-service-theme="dark"]) body .civic-service .service-landing .actions a.secondary-link {
+  border-color: rgb(255 255 255 / 35%);
+  background: rgb(255 255 255 / 9%);
+  color: #fff;
+}
+
+html body .civic-service .public-footer {
+  background: var(--civic-green-deep);
+}
+
+html body .civic-service .public-footer a {
+  color: #e0eee4;
+}
+
+html body .civic-service .public-header .actions button,
+html body .civic-service .public-header > .primary-link {
+  border-color: var(--civic-green-deep);
+  background: var(--civic-green-deep);
+  color: #fff;
+}
+
+html:not([data-service-theme="dark"]) body .civic-service .public-header .actions button:first-child {
+  border-color: var(--civic-line);
+  background: var(--civic-surface);
+  color: var(--civic-ink);
+}
+
+@media (max-width: 900px) {
+  html body .civic-service .experience-home .civic-hero.service-landing {
+    grid-template-columns: minmax(0, 1fr);
+    max-height: none;
+  }
+
+  html body .civic-service .town-scene {
+    height: clamp(250px, 42vw, 360px);
+  }
+
+  html body .civic-service .service-landing .service-intro {
+    padding: 30px 24px;
+  }
+
+  html body .civic-service .service-intro h1 {
+    font-size: clamp(2.25rem, 10vw, 3.5rem);
+  }
+
+  html body .civic-service .town-scene img {
+    height: 100%;
+    min-height: 0;
+  }
+}
+
+@media (max-width: 760px) {
+  html body .civic-service .public-header {
+    display: grid;
+  }
+
+  html body .civic-service .public-header .public-shortcuts {
+    display: none;
+  }
+
+  html body .civic-service .public-header .m45-public-menu {
+    display: block;
+  }
+
+  html body .civic-service .experience-home .civic-hero.service-landing {
+    border-radius: 18px;
+  }
+
+  html body .civic-service .public-header .actions button:last-child {
+    border-color: var(--civic-green-deep);
+    background: var(--civic-green-deep);
+    color: #fff;
+  }
+}
