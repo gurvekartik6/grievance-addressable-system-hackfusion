@@ -140,21 +140,19 @@ async def case_demo(case_id:UUID,data:CaseDemoRequest,response:Response,actor=De
 @router.get('/admin/grievances')
 async def admin_all_grievances(
     response: Response,
-    offset: int = Query(0, ge=0, le=1000000),
-    limit: int = Query(50, ge=1, le=100),
     actor=Depends(principal),
     db=Depends(get_db_session),
 ):
-    """Return a paginated, district-wide grievance register without citizen identifiers."""
+    """Return the complete authorized grievance register without citizen identifiers."""
     if not actor.user_id or not actor.allows('intelligence:admin'):
         raise HTTPException(403, 'Administrator permission required')
 
-    from sqlalchemy import func, select
+    from sqlalchemy import select
     from backend.app.models.registry import Department
     from backend.app.services.worker_isolation import case_filter
 
+    # Preserve deployment/demo isolation while returning every grievance in scope.
     scope = case_filter()
-    total = await db.scalar(select(func.count(Grievance.id)).where(scope))
     rows = (await db.execute(
         select(
             Grievance,
@@ -163,12 +161,10 @@ async def admin_all_grievances(
             GrievanceCategory.sensitive,
             GrievanceCategory.identity_hiding,
         )
-        .join(GrievanceCategory, GrievanceCategory.id == Grievance.category_id)
+        .outerjoin(GrievanceCategory, GrievanceCategory.id == Grievance.category_id)
         .outerjoin(Department, Department.id == GrievanceCategory.responsible_department_id)
         .where(scope)
         .order_by(Grievance.submitted_at.desc(), Grievance.id.desc())
-        .offset(offset)
-        .limit(limit)
     )).all()
 
     items = []
@@ -180,7 +176,7 @@ async def admin_all_grievances(
             or category_identity_hiding
         )
         items.append({
-            'reference': grievance.public_reference,
+            'reference': grievance.public_reference or 'Reference unavailable',
             'title': None if protected else grievance.title,
             'category': category_name,
             'department': department_name,
@@ -192,8 +188,7 @@ async def admin_all_grievances(
         })
 
     response.headers['Cache-Control'] = 'no-store'
-    return {'items': items, 'total': int(total or 0), 'limit': limit, 'offset': offset}
-
+    return {'items': items, 'total': len(items), 'limit': len(items), 'offset': 0}
 
 @router.get('/admin/grievances/{reference}/decision-passport')
 async def decision_passport(reference: str, response: Response, actor=Depends(principal), db=Depends(get_db_session)):
