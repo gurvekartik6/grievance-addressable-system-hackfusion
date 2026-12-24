@@ -6,6 +6,7 @@ import binascii
 from datetime import datetime, timedelta
 from sqlalchemy import select, func, or_, text
 from sqlalchemy.dialects.postgresql import insert
+from backend.app.services.public_summary_embeddings import embed_public_text, MODEL_NAME
 from backend.app.models.registry import (
     Grievance,
     GrievanceCategory,
@@ -366,7 +367,7 @@ async def projection(db, row):
     }
 
 
-async def publish(db, gid, actor, enabled):
+async def publish(db, gid, actor, enabled, public_summary=None):
     await take_quota(str(actor.user_id), "community_publish", 8)
     async with db.begin():
         g, c, d = await context(db, gid)
@@ -381,7 +382,7 @@ async def publish(db, gid, actor, enabled):
         if not enabled:
             if row and row.status == "published":
                 row.status = "withdrawn"
-                await db.execute(text("UPDATE public_grievance_search_documents SET publication_status='withdrawn', withdrawn_at=now(), updated_at=now() WHERE grievance_id=:gid"), {"gid": gid})
+                await db.execute(text("UPDATE public_grievance_search_documents SET publication_status='withdrawn', withdrawn_at=now(), summary_embedding=NULL, updated_at=now() WHERE grievance_id=:gid"), {"gid": gid})
                 audit(db, actor, "community.withdrawn", "grievance", gid)
                 subs = (
                     await db.scalars(
@@ -462,43 +463,36 @@ async def publish(db, gid, actor, enabled):
         public_area = snapshot.get("area")
         if not isinstance(public_area, str) or not public_area.strip():
             public_area = "District level"
-        safe_summary = f"Public {c.name} issue reported in {public_area}"[:600]
+        safe_summary = (public_summary or f"Municipal {c.name} issue reported in {public_area}").strip()
+        if len(safe_summary) < 20 or len(safe_summary) > 600:
+            fail(422, "A privacy-safe public summary between 20 and 600 characters is required")
+        embedding = await embed_public_text(safe_summary)
         await db.execute(text("""
             INSERT INTO public_grievance_search_documents
-              (id, grievance_id, public_id, category, locality, approved_summary, publication_status, reviewed_at, created_at, updated_at)
-            VALUES (gen_random_uuid(), :gid, :pid, :category, :locality, :summary, 'published', now(), now(), now())
-            ON CONFLICT (grievance_id) DO UPDATE SET public_id=EXCLUDED.public_id,
-              category=EXCLUDED.category, locality=EXCLUDED.locality,
-              approved_summary=EXCLUDED.approved_summary, publication_status='published',
-              reviewed_at=now(), withdrawn_at=NULL, updated_at=now()
-        """), {"gid": gid, "pid": row.id, "category": c.name[:120], "locality": public_area[:160], "summary": safe_summary})
+              (id,grievance_id,public_id,category,locality,approved_summary,publication_status,reviewed_at,summary_embedding,embedding_model,summary_reviewed_by,created_at,updated_at)
+            VALUES (gen_random_uuid(),:gid,:pid,:category,:locality,:summary,'published',now(),CAST(:embedding AS jsonb),:model,:reviewer,now(),now())
+            ON CONFLICT (grievance_id) DO UPDATE SET public_id=EXCLUDED.public_id,category=EXCLUDED.category,locality=EXCLUDED.locality,approved_summary=EXCLUDED.approved_summary,publication_status='published',reviewed_at=now(),withdrawn_at=NULL,summary_embedding=EXCLUDED.summary_embedding,embedding_model=EXCLUDED.embedding_model,summary_reviewed_by=EXCLUDED.summary_reviewed_by,updated_at=now()
+        """), {"gid":gid,"pid":row.id,"category":c.name[:120],"locality":public_area[:160],"summary":safe_summary,"embedding":__import__('json').dumps(embedding),"model":MODEL_NAME,"reviewer":actor.user_id})
         audit(db, actor, "community.published", "grievance", gid, after={"public_id": str(row.id)})
         return {"status": "published", "id": str(row.id)}
 
 
 async def possible_duplicates(db, actor, description, locality, category):
-    """Find candidate duplicates only among currently published public records.
-
-    The private complaint text is deliberately not persisted or searched. Candidate
-    matching uses the selected category and overlap with the public generalized area.
-    """
+    """Rank only department-approved public summaries using multilingual embeddings."""
     citizen(actor)
-    if not await active_citizen(db, actor.user_id):
-        fail(403, "Active citizen account required")
+    if not await active_citizen(db, actor.user_id): fail(403, "Active citizen account required")
     area = " ".join(locality.casefold().split())
-    rows = (await db.execute(text("""
-        SELECT public_id, category, locality, approved_summary
-        FROM public_grievance_search_documents
-        WHERE publication_status='published'
-          AND lower(category)=lower(:category)
-          AND (
-            lower(:area) = lower(locality)
-            OR lower(:area) LIKE '%' || lower(locality) || '%'
-            OR lower(locality) LIKE '%' || lower(:area) || '%'
-          )
-        ORDER BY reviewed_at DESC LIMIT 5
-    """), {"category": category, "area": area})).mappings().all()
-    return {"matches": [{"public_id": str(r["public_id"]), "category": r["category"], "locality": r["locality"], "summary": r["approved_summary"]} for r in rows], "matching_basis": "published_category_and_generalized_locality", "note": "These are possible matches, not confirmed duplicates. Private, sensitive, unapproved and withdrawn grievances are not searched."}
+    rows = (await db.execute(text("SELECT public_id,category,locality,approved_summary,summary_embedding FROM public_grievance_search_documents WHERE publication_status='published' AND summary_embedding IS NOT NULL AND lower(category)=lower(:category) AND (lower(:area)=lower(locality) OR lower(:area) LIKE '%'||lower(locality)||'%' OR lower(locality) LIKE '%'||lower(:area)||'%') ORDER BY reviewed_at DESC LIMIT 250"), {"category":category,"area":area})).mappings().all()
+    if not rows: return {"matches":[],"matching_basis":"multilingual_semantic_category_locality","semantic_search":True}
+    query_vector=await embed_public_text(description)
+    ranked=[]
+    for row in rows:
+        vector=row['summary_embedding']
+        if isinstance(vector,list) and len(vector)==len(query_vector):
+            score=sum(float(a)*float(b) for a,b in zip(query_vector,vector))
+            if score>=0.55: ranked.append((score,row))
+    ranked.sort(key=lambda item:item[0],reverse=True)
+    return {"matches":[{"public_id":str(row['public_id']),"category":row['category'],"locality":row['locality'],"summary":row['approved_summary'],"similarity":round(score,3),"match_type":"strong_possible_match" if score>=0.78 else "possible_related_grievance"} for score,row in ranked[:5]],"matching_basis":"multilingual_semantic_category_locality","semantic_search":True,"note":"Possible matches only. Private, sensitive, unapproved and withdrawn grievances are excluded."}
 
 
 async def listing(db, actor, offset):
@@ -831,7 +825,8 @@ async def public_publication_queue(db, actor):
             continue
         result.append({"grievance_id": str(grievance.id), "category": category.name,
             "department": department.name, "status": grievance.status,
-            "created_at": grievance.created_at.isoformat() if grievance.created_at else None})
+            "created_at": grievance.created_at.isoformat() if grievance.created_at else None,
+            "suggested_public_summary": f"Municipal {category.name} issue reported in the approved locality."})
         if len(result) >= 100:
             break
     return {"incidents": result}

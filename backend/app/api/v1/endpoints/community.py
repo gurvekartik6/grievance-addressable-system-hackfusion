@@ -12,8 +12,9 @@ router = APIRouter()
 
 
 class Publish(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     enabled: StrictBool
+    public_summary: str | None = Field(None, min_length=20, max_length=600)
 
 
 class Subscribe(Publish):
@@ -102,7 +103,7 @@ async def public_publication_queue(actor=Depends(principal), db=Depends(get_db_s
 
 @router.put("/department/community-public-incidents/{gid}/publication")
 async def public_publication(gid: UUID, data: Publish, actor=Depends(principal), db=Depends(get_db_session)):
-    return await svc.publish(db, gid, actor, data.enabled)
+    return await svc.publish(db, gid, actor, data.enabled, data.public_summary)
 
 
 @router.get("/department/community-public-incidents/review")
