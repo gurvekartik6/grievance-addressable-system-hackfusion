@@ -2785,3 +2785,90 @@
   }
   .civic-workspace .workspace-menu-link { min-height: 54px !important; }
 }
+
+
+/* Final containment fix: the expandable workspace menu must stay inside the
+   viewport and its own full-width workspace column at every breakpoint. */
+.civic-workspace .service-workspace.workspace-layout[data-portal],
+.civic-workspace .service-workspace.workspace-layout[data-portal] > .workspace-top-navigation,
+.civic-workspace .service-workspace.workspace-layout[data-portal] > .workspace-main {
+  min-width: 0 !important;
+  max-width: 100% !important;
+  width: 100% !important;
+}
+.civic-workspace .workspace-top-navigation {
+  display: block !important;
+  position: relative !important;
+  overflow: visible !important;
+  contain: none !important;
+}
+.civic-workspace .workspace-menu-bar {
+  position: relative !important;
+  display: flex !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
+  box-sizing: border-box !important;
+}
+.civic-workspace .workspace-menu-context {
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+}
+.civic-workspace .workspace-menu-toggle {
+  flex: 0 0 auto !important;
+}
+.civic-workspace .workspace-menu-panel {
+  position: relative !important;
+  inset: auto !important;
+  float: none !important;
+  display: block !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+  margin: 8px 0 0 !important;
+  transform: none !important;
+  box-sizing: border-box !important;
+  overflow: visible !important;
+}
+.civic-workspace .workspace-menu-panel-heading {
+  width: 100% !important;
+  min-width: 0 !important;
+  box-sizing: border-box !important;
+}
+.civic-workspace .workspace-menu-grid {
+  display: grid !important;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  align-items: stretch !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+  margin: 0 !important;
+  box-sizing: border-box !important;
+}
+.civic-workspace .workspace-menu-grid > * {
+  width: 100% !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+  box-sizing: border-box !important;
+}
+.civic-workspace .workspace-menu-link {
+  width: 100% !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+  box-sizing: border-box !important;
+}
+.civic-workspace .workspace-menu-link-copy {
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+  overflow-wrap: anywhere !important;
+}
+@media (max-width: 900px) {
+  .civic-workspace .workspace-menu-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+}
+@media (max-width: 560px) {
+  .civic-workspace .workspace-menu-grid {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+}
