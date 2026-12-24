@@ -1,0 +1,300 @@
+/* Shared workspace shell refinement — intentionally scoped away from public and login pages. */
+.civic-workspace {
+  --workspace-gutter: clamp(18px, 3.2vw, 48px);
+  --workspace-radius: 18px;
+  --workspace-shadow: 0 12px 34px color-mix(in srgb, var(--service-ink) 6%, transparent);
+}
+.civic-workspace .workspace-layout {
+  display: grid;
+  grid-template-columns: minmax(238px, 276px) minmax(0, 1fr);
+  align-items: start;
+  gap: clamp(16px, 2vw, 28px);
+  width: min(1600px, calc(100% - var(--workspace-gutter) * 2));
+  max-width: 1600px;
+  margin-inline: auto;
+  padding: clamp(18px, 2.5vw, 34px) 0 52px;
+}
+.civic-workspace .workspace-sidebar {
+  position: sticky;
+  top: 18px;
+  min-width: 0;
+  padding: 18px 12px 12px;
+  border: 1px solid var(--service-line);
+  border-radius: var(--workspace-radius);
+  background: var(--service-surface);
+  box-shadow: var(--workspace-shadow);
+}
+.civic-workspace .workspace-sidebar-heading {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-height: 54px;
+  padding: 2px 8px 17px;
+  border-bottom: 1px solid var(--service-line);
+}
+.civic-workspace .workspace-sidebar-heading > div { min-width: 0; }
+.civic-workspace .workspace-sidebar-heading strong {
+  display: block;
+  color: var(--service-ink);
+  font-size: .91rem;
+  font-weight: 780;
+  letter-spacing: -.025em;
+}
+.civic-workspace .workspace-sidebar-heading small {
+  display: block;
+  margin-top: 3px;
+  color: var(--service-muted);
+  font-size: .72rem;
+}
+.civic-workspace .workspace-sidebar-mark {
+  display: grid;
+  flex: 0 0 38px;
+  width: 38px;
+  height: 38px;
+  place-items: center;
+  border-radius: 12px;
+  background: var(--js-forest, var(--service-deep));
+  color: #fff;
+  font-size: 1.05rem;
+  font-weight: 850;
+}
+.civic-workspace .workspace-nav {
+  display: grid;
+  gap: 5px;
+  padding-top: 13px;
+}
+.civic-workspace .workspace-nav-group {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  margin: 0;
+}
+.civic-workspace .workspace-nav-group h2,
+.civic-workspace .workspace-nav-copy small,
+.civic-workspace .workspace-sidebar-foot {
+  display: none;
+}
+.civic-workspace .workspace-nav-item {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  min-height: 46px;
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid transparent;
+  border-radius: 11px;
+  background: transparent;
+  color: var(--service-muted);
+  text-align: left;
+  transition: background .18s ease, color .18s ease, border-color .18s ease, transform .18s ease;
+}
+.civic-workspace .workspace-nav-item:hover:not(:disabled) {
+  transform: translateX(2px);
+  border-color: var(--service-line);
+  background: var(--service-soft);
+  color: var(--service-ink);
+}
+.civic-workspace .workspace-nav-item[aria-current="page"] {
+  border-color: transparent;
+  background: var(--js-forest, var(--service-deep));
+  color: #fff;
+  box-shadow: 0 7px 16px color-mix(in srgb, var(--service-deep) 16%, transparent);
+}
+.civic-workspace .workspace-nav-icon {
+  display: grid;
+  flex: 0 0 30px;
+  width: 30px;
+  height: 30px;
+  place-items: center;
+  border-radius: 9px;
+  background: var(--service-soft);
+  color: var(--service-ink);
+}
+.civic-workspace .workspace-nav-icon svg {
+  width: 17px;
+  height: 17px;
+  stroke: currentColor;
+}
+.civic-workspace .workspace-nav-item[aria-current="page"] .workspace-nav-icon {
+  background: rgba(255,255,255,.14);
+  color: #fff;
+}
+.civic-workspace .workspace-nav-copy { min-width: 0; }
+.civic-workspace .workspace-nav-copy strong {
+  display: block;
+  overflow: hidden;
+  color: inherit;
+  font-size: .82rem;
+  font-weight: 690;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+}
+.civic-workspace .workspace-nav-active { display: none; }
+.civic-workspace .workspace-main {
+  min-width: 0;
+  width: 100%;
+}
+.civic-workspace .workspace-main > fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.civic-workspace .workspace-main > fieldset > section,
+.civic-workspace .workspace-quickstart {
+  min-width: 0;
+  border: 1px solid var(--service-line);
+  border-radius: var(--workspace-radius);
+  background: var(--service-surface);
+  box-shadow: var(--workspace-shadow);
+}
+.civic-workspace .workspace-quickstart {
+  display: grid;
+  gap: 22px;
+  padding: clamp(20px, 2.6vw, 30px);
+}
+.civic-workspace .workspace-quickstart h2 {
+  margin: 6px 0 7px;
+  color: var(--service-ink);
+  font-size: clamp(1.35rem, 2vw, 1.8rem);
+  font-weight: 760;
+  letter-spacing: -.055em;
+  line-height: 1.15;
+}
+.civic-workspace .workspace-quickstart p {
+  max-width: 650px;
+  margin: 0;
+  color: var(--service-muted);
+  font-size: .87rem;
+  line-height: 1.65;
+}
+.civic-workspace .workspace-kicker {
+  color: var(--service-muted);
+  font-size: .68rem;
+  font-weight: 760;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+}
+.civic-workspace .workspace-shortcut-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+  gap: 10px;
+}
+.civic-workspace .workspace-shortcut-grid button {
+  position: relative;
+  display: grid;
+  grid-template-columns: 38px minmax(0, 1fr) 18px;
+  align-items: center;
+  gap: 3px 11px;
+  min-width: 0;
+  min-height: 72px;
+  margin: 0;
+  padding: 13px;
+  border: 1px solid var(--service-line);
+  border-radius: 13px;
+  background: var(--service-bg);
+  color: var(--service-ink);
+  text-align: left;
+}
+.civic-workspace .workspace-shortcut-grid button:hover:not(:disabled) {
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--service-brand) 42%, var(--service-line));
+  box-shadow: 0 9px 20px color-mix(in srgb, var(--service-ink) 7%, transparent);
+}
+.civic-workspace .workspace-shortcut-icon {
+  display: grid;
+  grid-row: span 2;
+  width: 38px;
+  height: 38px;
+  place-items: center;
+  border-radius: 11px;
+  background: var(--js-forest, var(--service-deep));
+  color: #fff;
+}
+.civic-workspace .workspace-shortcut-icon svg {
+  width: 18px;
+  height: 18px;
+  stroke: currentColor;
+}
+.civic-workspace .workspace-shortcut-grid button strong {
+  min-width: 0;
+  color: inherit;
+  font-size: .82rem;
+  font-weight: 730;
+  line-height: 1.35;
+}
+.civic-workspace .workspace-shortcut-grid button small {
+  grid-column: 2;
+  overflow: hidden;
+  color: var(--service-muted);
+  font-size: .7rem;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+}
+.civic-workspace .workspace-shortcut-arrow {
+  grid-column: 3;
+  grid-row: 1 / span 2;
+  color: var(--service-muted);
+}
+.civic-workspace :is(input, select, textarea) {
+  min-width: 0;
+  max-width: 100%;
+  border-color: var(--service-line);
+  border-radius: 10px;
+  background: var(--service-surface);
+  color: var(--service-ink);
+}
+.civic-workspace :is(button, a, input, select, textarea, summary):focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--service-brand) 58%, #fff);
+  outline-offset: 3px;
+}
+.civic-workspace .workspace-main .table-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+}
+@media (max-width: 900px) {
+  .civic-workspace .workspace-layout {
+    grid-template-columns: minmax(0, 1fr);
+    width: calc(100% - 32px);
+    gap: 14px;
+    padding-top: 16px;
+  }
+  .civic-workspace .workspace-sidebar {
+    position: static;
+    padding: 10px;
+  }
+  .civic-workspace .workspace-sidebar-heading { min-height: 44px; padding: 0 5px 9px; }
+  .civic-workspace .workspace-sidebar-mark { width: 32px; height: 32px; flex-basis: 32px; }
+  .civic-workspace .workspace-nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding-top: 9px;
+  }
+  .civic-workspace .workspace-nav-group { display: contents; }
+  .civic-workspace .workspace-nav-item {
+    flex: 1 1 150px;
+    width: auto;
+    min-height: 42px;
+    padding: 6px 8px;
+  }
+  .civic-workspace .workspace-nav-item:hover:not(:disabled) { transform: none; }
+}
+@media (max-width: 520px) {
+  .civic-workspace .workspace-layout { width: calc(100% - 22px); gap: 10px; }
+  .civic-workspace .workspace-nav-item { flex-basis: calc(50% - 6px); }
+  .civic-workspace .workspace-nav-copy strong { font-size: .75rem; }
+  .civic-workspace .workspace-quickstart { padding: 17px; }
+  .civic-workspace .workspace-shortcut-grid { grid-template-columns: minmax(0, 1fr); }
+  .civic-workspace .workspace-main > fieldset > section { padding: 14px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .civic-workspace :is(.workspace-nav-item, .workspace-shortcut-grid button) {
+    transition: none;
+  }
+  .civic-workspace :is(.workspace-nav-item, .workspace-shortcut-grid button):hover {
+    transform: none;
+  }
+}
