@@ -3114,269 +3114,250 @@
   }
 }
 
-
-/* Department case detail: keep assignment choices and controls in a clear,
-   full-width flow instead of allowing the search field to drift beside cards. */
-.civic-workspace .workspace-layout[data-portal="2"] .case-reader,
-.civic-workspace .workspace-layout[data-portal="2"] .case-reader>.desk-card,
-.civic-workspace .workspace-layout[data-portal="2"] .case-reader .case-brief,
-.civic-workspace .workspace-layout[data-portal="2"] .case-reader .department-assignment-form {
-  width: 100%;
-  min-width: 0;
-  max-width: none;
-  box-sizing: border-box;
-}
-
-.civic-workspace .workspace-layout[data-portal="2"] .case-reader .case-brief .desk-report {
-  width: 100%;
-  max-width: none;
-}
-
-.civic-workspace .workspace-layout[data-portal="2"] .case-reader .department-assignment-form {
+/* Admin workspace: use the same unified role shell as citizen, officer and department. */
+.civic-workspace .workspace-layout[data-portal="3"] {
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  align-items: stretch;
-  justify-items: stretch;
-  gap: 16px;
+  grid-template-columns: 248px minmax(0, 1fr);
+  align-items: start;
+  gap: clamp(20px, 2.4vw, 34px);
+  width: min(100% - 40px, 1600px);
+  margin: 0 auto;
+  padding: 24px 0 48px;
+  background: transparent;
 }
-
-.civic-workspace .workspace-layout[data-portal="2"] .case-reader .department-assignment-form>.officer-picks {
-  display: grid;
+.civic-workspace .workspace-layout[data-portal="3"] .workspace-sidebar {
+  position: sticky;
+  top: 18px;
+  align-self: start;
   width: 100%;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
-  align-items: stretch;
-  gap: 12px;
+  max-height: calc(100dvh - 36px);
+  overflow: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
 }
-
-.civic-workspace .workspace-layout[data-portal="2"] .case-reader .department-assignment-form>.officer-picks>button {
-  width: 100%;
-  min-height: 112px;
-  align-content: start;
-  justify-items: stretch;
-  padding: 14px;
-}
-
-.civic-workspace .workspace-layout[data-portal="2"] .case-reader .department-assignment-form>.officer-picks>button meter {
-  width: 100%;
-  max-width: none;
-}
-
-.civic-workspace .workspace-layout[data-portal="2"] .case-reader .assignment-fields {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 14px;
-  width: 100%;
-  min-width: 0;
-}
-
-.civic-workspace .workspace-layout[data-portal="2"] .case-reader .assignment-fields>label {
-  display: grid;
-  align-content: start;
-  gap: 7px;
-  min-width: 0;
-  width: 100%;
-  color: var(--service-ink);
-  font-size: .8rem;
-  font-weight: 680;
-}
-
-.civic-workspace .workspace-layout[data-portal="2"] .case-reader .assignment-fields>label:first-child {
-  grid-column: 1 / -1;
-}
-
-.civic-workspace .workspace-layout[data-portal="2"] .case-reader .assignment-fields :is(input, select) {
-  width: 100%;
-  min-width: 0;
-  min-height: 44px;
-}
-
-.civic-workspace .workspace-layout[data-portal="2"] .case-reader .department-assignment-form>button[type="submit"] {
-  justify-self: start;
-  min-width: 190px;
-}
-
-@media (max-width: 760px) {
-  .civic-workspace .workspace-layout[data-portal="2"] .case-reader .assignment-fields {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .civic-workspace .workspace-layout[data-portal="2"] .case-reader .assignment-fields>label:first-child {
-    grid-column: auto;
-  }
-
-  .civic-workspace .workspace-layout[data-portal="2"] .case-reader .department-assignment-form>button[type="submit"] {
-    width: 100%;
-  }
-}
-
-
-/* Shared compact case-detail layout for Officer and Department workspaces.
-   Keep the summary, metadata and actions aligned to the available reader width. */
-.civic-workspace .workspace-layout:is([data-portal="1"], [data-portal="2"]) .case-reader {
-  display: grid;
-  align-content: start;
-  gap: 14px;
-  min-width: 0;
-  width: 100%;
-}
-
-.civic-workspace .workspace-layout:is([data-portal="1"], [data-portal="2"]) .case-reader > .desk {
-  display: grid;
-  align-content: start;
-  gap: 14px;
-  width: 100%;
-  min-width: 0;
-  margin: 0;
-}
-
-.civic-workspace .workspace-layout:is([data-portal="1"], [data-portal="2"]) .case-reader > .desk > .desk-title {
+.civic-workspace .workspace-layout[data-portal="3"] .workspace-sidebar-heading {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin: 0;
+  min-height: 68px;
+  margin: 0 0 14px;
+  padding: 0 4px 14px;
+  border: 0;
+  border-bottom: 1px solid var(--service-line);
+  border-radius: 0;
+  background: transparent;
 }
-
-.civic-workspace .workspace-layout:is([data-portal="1"], [data-portal="2"]) .case-reader .case-brief {
+.civic-workspace .workspace-layout[data-portal="3"] .workspace-sidebar-heading strong {
+  color: var(--service-ink);
+  font-size: .94rem;
+  font-weight: 750;
+}
+.civic-workspace .workspace-layout[data-portal="3"] .workspace-sidebar-heading small {
+  color: var(--service-muted);
+}
+.civic-workspace .workspace-layout[data-portal="3"] .workspace-nav {
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  align-content: start;
-  gap: 12px;
-  width: 100%;
-  min-width: 0;
-  max-width: none;
-  margin: 0;
-  padding: clamp(16px, 2vw, 24px);
-  box-sizing: border-box;
+  gap: 5px;
+  padding: 0;
+  border: 0;
+  background: transparent;
 }
-
-.civic-workspace .workspace-layout:is([data-portal="1"], [data-portal="2"]) .case-reader .case-brief > .desk-title {
+.civic-workspace .workspace-layout[data-portal="3"] .workspace-nav-item {
   display: flex;
   align-items: center;
-  justify-content: flex-start;
-  flex-wrap: wrap;
-  gap: 12px;
+  min-height: 46px;
   width: 100%;
-  min-width: 0;
-  margin: 0;
-}
-
-.civic-workspace .workspace-layout:is([data-portal="1"], [data-portal="2"]) .case-reader .case-brief > .desk-title h3 {
-  flex: 1 1 360px;
-  min-width: 0;
-  margin: 0;
+  padding: 8px 11px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
   color: var(--service-ink);
-  font-size: clamp(1.25rem, 2vw, 1.8rem);
-  line-height: 1.2;
-  overflow-wrap: anywhere;
+  text-align: left;
+  box-shadow: none;
 }
-
-.civic-workspace .workspace-layout:is([data-portal="1"], [data-portal="2"]) .case-reader .case-brief > .case-reference {
-  justify-self: end;
-  max-width: 100%;
-  margin: 0;
-  overflow-wrap: anywhere;
-  text-align: right;
-}
-
-.civic-workspace .workspace-layout:is([data-portal="1"], [data-portal="2"]) .case-reader .case-brief > .case-facts {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  align-items: stretch;
-  gap: 10px;
-  width: 100%;
-  min-width: 0;
-  margin: 0;
-}
-
-.civic-workspace .workspace-layout:is([data-portal="1"], [data-portal="2"]) .case-reader .case-brief > .case-facts > div {
-  display: grid;
-  align-content: center;
-  min-width: 0;
-  min-height: 66px;
-  padding: 11px 13px;
-  border: 1px solid var(--service-line);
-  border-radius: 11px;
+.civic-workspace .workspace-layout[data-portal="3"] .workspace-nav-item:hover {
+  border-color: var(--service-line);
   background: var(--service-surface);
 }
-
-.civic-workspace .workspace-layout:is([data-portal="1"], [data-portal="2"]) .case-reader .case-brief > .desk-report {
-  width: 100%;
-  max-width: none;
-  min-width: 0;
-  margin: 0;
-  color: var(--service-ink);
-  font-size: .9rem;
-  line-height: 1.65;
-  overflow-wrap: anywhere;
+.civic-workspace .workspace-layout[data-portal="3"] .workspace-nav-item[aria-current="page"] {
+  border-color: var(--service-accent);
+  background: var(--service-accent);
+  color: #fff;
 }
-
-.civic-workspace .workspace-layout:is([data-portal="1"], [data-portal="2"]) .case-reader .case-brief > p,
-.civic-workspace .workspace-layout:is([data-portal="1"], [data-portal="2"]) .case-reader .case-brief > .case-reply {
-  width: 100%;
-  max-width: none;
-  min-width: 0;
-  margin: 0;
-  overflow-wrap: anywhere;
+.civic-workspace .workspace-layout[data-portal="3"] .workspace-nav-icon {
+  flex: 0 0 30px;
+  color: inherit;
 }
-
-.civic-workspace .workspace-layout:is([data-portal="1"], [data-portal="2"]) .case-reader > .desk > .desk-card:not(.case-brief) {
-  width: 100%;
-  min-width: 0;
-  max-width: none;
-  margin: 0;
-  box-sizing: border-box;
+.civic-workspace .workspace-layout[data-portal="3"] .workspace-nav-copy strong {
+  color: inherit;
+  font-size: .84rem;
+  line-height: 1.35;
 }
-
-.civic-workspace .workspace-layout:is([data-portal="1"], [data-portal="2"]) .case-reader .field-flow {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr));
-  gap: 9px;
+.civic-workspace .workspace-layout[data-portal="3"] .workspace-sidebar-footer {
+  margin-top: 18px;
+  padding: 12px 4px;
+  border-top: 1px solid var(--service-line);
+  background: transparent;
+  color: var(--service-muted);
+}
+.civic-workspace .workspace-layout[data-portal="3"] .workspace-main {
+  min-width: 0;
   width: 100%;
-  margin: 0 0 12px;
   padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
 }
-
-.civic-workspace .workspace-layout:is([data-portal="1"], [data-portal="2"]) .case-reader .field-flow li {
+.civic-workspace .workspace-layout[data-portal="3"] .workspace-main > fieldset {
   min-width: 0;
-  min-height: 48px;
-  padding: 10px 12px;
-  border: 1px solid var(--service-line);
-  border-radius: 10px;
-  overflow-wrap: anywhere;
+  padding: 0;
+  border: 0;
+}
+.civic-workspace .workspace-layout[data-portal="3"] .workspace-quickstart,
+.civic-workspace .workspace-layout[data-portal="3"] .workspace-main > fieldset > section {
+  border: 0;
+  border-top: 1px solid var(--service-line);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+@media (max-width: 820px) {
+  .civic-workspace .workspace-layout[data-portal="3"] {
+    grid-template-columns: minmax(0, 1fr);
+    width: min(100% - 28px, 100%);
+    gap: 14px;
+    padding-top: 14px;
+  }
+  .civic-workspace .workspace-layout[data-portal="3"] .workspace-sidebar {
+    position: static;
+    max-height: none;
+    overflow: visible;
+  }
 }
 
-.civic-workspace .workspace-layout:is([data-portal="1"], [data-portal="2"]) .case-reader .department-assignment-form,
-.civic-workspace .workspace-layout:is([data-portal="1"], [data-portal="2"]) .case-reader > .desk > .desk-card form {
+/* Admin workspace: use the same unified role shell as citizen, officer and department. */
+.civic-workspace .workspace-layout[data-portal="3"] {
+  display: grid;
+  grid-template-columns: 248px minmax(0, 1fr);
+  align-items: start;
+  gap: clamp(20px, 2.4vw, 34px);
+  width: min(100% - 40px, 1600px);
+  margin: 0 auto;
+  padding: 24px 0 48px;
+  background: transparent;
+}
+.civic-workspace .workspace-layout[data-portal="3"] .workspace-sidebar {
+  position: sticky;
+  top: 18px;
+  align-self: start;
   width: 100%;
+  max-height: calc(100dvh - 36px);
+  overflow: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.civic-workspace .workspace-layout[data-portal="3"] .workspace-sidebar-heading {
+  display: flex;
+  align-items: center;
+  min-height: 68px;
+  margin: 0 0 14px;
+  padding: 0 4px 14px;
+  border: 0;
+  border-bottom: 1px solid var(--service-line);
+  border-radius: 0;
+  background: transparent;
+}
+.civic-workspace .workspace-layout[data-portal="3"] .workspace-sidebar-heading strong {
+  color: var(--service-ink);
+  font-size: .94rem;
+  font-weight: 750;
+}
+.civic-workspace .workspace-layout[data-portal="3"] .workspace-sidebar-heading small {
+  color: var(--service-muted);
+}
+.civic-workspace .workspace-layout[data-portal="3"] .workspace-nav {
+  display: grid;
+  gap: 5px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.civic-workspace .workspace-layout[data-portal="3"] .workspace-nav-item {
+  display: flex;
+  align-items: center;
+  min-height: 46px;
+  width: 100%;
+  padding: 8px 11px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--service-ink);
+  text-align: left;
+  box-shadow: none;
+}
+.civic-workspace .workspace-layout[data-portal="3"] .workspace-nav-item:hover {
+  border-color: var(--service-line);
+  background: var(--service-surface);
+}
+.civic-workspace .workspace-layout[data-portal="3"] .workspace-nav-item[aria-current="page"] {
+  border-color: var(--service-accent);
+  background: var(--service-accent);
+  color: #fff;
+}
+.civic-workspace .workspace-layout[data-portal="3"] .workspace-nav-icon {
+  flex: 0 0 30px;
+  color: inherit;
+}
+.civic-workspace .workspace-layout[data-portal="3"] .workspace-nav-copy strong {
+  color: inherit;
+  font-size: .84rem;
+  line-height: 1.35;
+}
+.civic-workspace .workspace-layout[data-portal="3"] .workspace-sidebar-footer {
+  margin-top: 18px;
+  padding: 12px 4px;
+  border-top: 1px solid var(--service-line);
+  background: transparent;
+  color: var(--service-muted);
+}
+.civic-workspace .workspace-layout[data-portal="3"] .workspace-main {
   min-width: 0;
-  max-width: none;
-  box-sizing: border-box;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
 }
-
-@media (max-width: 900px) {
-  .civic-workspace .workspace-layout:is([data-portal="1"], [data-portal="2"]) .case-reader .case-brief > .case-facts {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
+.civic-workspace .workspace-layout[data-portal="3"] .workspace-main > fieldset {
+  min-width: 0;
+  padding: 0;
+  border: 0;
 }
-
-@media (max-width: 620px) {
-  .civic-workspace .workspace-layout:is([data-portal="1"], [data-portal="2"]) .case-reader .case-brief {
-    padding: 13px;
-    gap: 10px;
-  }
-
-  .civic-workspace .workspace-layout:is([data-portal="1"], [data-portal="2"]) .case-reader .case-brief > .case-facts {
+.civic-workspace .workspace-layout[data-portal="3"] .workspace-quickstart,
+.civic-workspace .workspace-layout[data-portal="3"] .workspace-main > fieldset > section {
+  border: 0;
+  border-top: 1px solid var(--service-line);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+@media (max-width: 820px) {
+  .civic-workspace .workspace-layout[data-portal="3"] {
     grid-template-columns: minmax(0, 1fr);
+    width: min(100% - 28px, 100%);
+    gap: 14px;
+    padding-top: 14px;
   }
-
-  .civic-workspace .workspace-layout:is([data-portal="1"], [data-portal="2"]) .case-reader .case-brief > .case-reference {
-    justify-self: start;
-    text-align: left;
-  }
-
-  .civic-workspace .workspace-layout:is([data-portal="1"], [data-portal="2"]) .case-reader .field-flow {
-    grid-template-columns: minmax(0, 1fr);
+  .civic-workspace .workspace-layout[data-portal="3"] .workspace-sidebar {
+    position: static;
+    max-height: none;
+    overflow: visible;
   }
 }
