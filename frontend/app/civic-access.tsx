@@ -249,19 +249,20 @@ export function ServiceRatings(props:Props){
  const [kind,Kind]=useState<'resolution'|'interaction'>('resolution'),[rating,Rating]=useState('5');
  const [outcome,Outcome]=useState('completely_resolved'),[comment,Comment]=useState('');
  const load=()=>void a.run(async()=>Cases(await a.api<RateCase[]>('/citizen/grievances')));
- const choose=(id:string)=>void a.run(async()=>{Selected(id);const value=await a.api<RatingState>('/citizen/grievances/'+encodeURIComponent(id)+'/rating-options');Options(value);Kind(value.resolution_available?'resolution':'interaction');Comment('')});
+ const choose=(id:string)=>void a.run(async()=>{Selected(id);Options(null);const value=await a.api<RatingState>('/citizen/grievances/'+encodeURIComponent(id)+'/rating-options');Options(value);Kind(value.resolution_available?'resolution':'interaction');Comment('')});
  const submit=()=>void a.run(async()=>{await a.api('/citizen/grievances/'+encodeURIComponent(selected)+'/ratings','POST',{rating_type:kind,rating:Number(rating),resolution_state:kind==='resolution'?outcome:null,comment:comment||null});Options(await a.api<RatingState>('/citizen/grievances/'+encodeURIComponent(selected)+'/rating-options'))},'Service feedback saved');
- return <section className="civic-access-panel"><h3>{t('Rate the government service')}</h3>
+ return <section className="civic-access-panel service-ratings-panel"><h3>{t('Rate the government service')}</h3>
   <p>{t('Rate resolution quality after a grievance is resolved, and rate staff interaction after a recorded department interaction. These are separate ratings.')}</p>
   <button type="button" disabled={a.busy} onClick={load}>{t('Load my grievances for rating')}</button>
-  {cases.map(item=><article key={item.grievance_id}><strong>{item.tracking_reference}</strong><p>{t(item.status.replaceAll('_',' '))}</p><button type="button" disabled={a.busy} onClick={()=>choose(item.grievance_id)}>{t('Rate this service')}</button></article>)}
-  {options&&<article><label>{t('Feedback type')}<select value={kind} onChange={e=>Kind(e.target.value as 'resolution'|'interaction')}><option value="resolution" disabled={!options.resolution_available}>{t('Resolution quality')}</option><option value="interaction" disabled={!options.interaction_available}>{t('Staff interaction')}</option></select></label>
-   <label>{t('Rating')}<select value={rating} onChange={e=>Rating(e.target.value)}>{[1,2,3,4,5].map(v=><option key={v} value={v}>{v} / 5</option>)}</select></label>
-   {kind==='resolution'&&<label>{t('Was the issue resolved?')}<select value={outcome} onChange={e=>Outcome(e.target.value)}><option value="completely_resolved">{t('Completely resolved')}</option><option value="partially_resolved">{t('Partially resolved')}</option><option value="not_resolved">{t('Not resolved')}</option></select></label>}
-   <label>{t('Optional comments')}<textarea maxLength={2000} value={comment} onChange={e=>Comment(e.target.value)}/></label>
-   <button type="button" disabled={a.busy||(kind==='resolution'&&!options.resolution_available)||(kind==='interaction'&&!options.interaction_available)} onClick={submit}>{t('Submit rating')}</button>
-   {options.ratings.map(r=><p key={r.rating_type}>{t(r.rating_type)}: {r.rating}/5 {r.resolution_state?t(r.resolution_state.replaceAll('_',' ')):''}</p>)}
-  </article>}
+  {cases.map(item=><article className="service-rating-case" key={item.grievance_id}><div className="service-rating-case-heading"><strong>{item.tracking_reference}</strong><span>{t(item.status.replaceAll('_',' '))}</span></div><button type="button" disabled={a.busy} aria-expanded={selected===item.grievance_id&&options!==null} onClick={()=>choose(item.grievance_id)}>{t('Rate this service')}</button>
+   {selected===item.grievance_id&&options&&<div className="service-rating-form"><label>{t('Feedback type')}<select value={kind} onChange={e=>Kind(e.target.value as 'resolution'|'interaction')}><option value="resolution" disabled={!options.resolution_available}>{t('Resolution quality')}</option><option value="interaction" disabled={!options.interaction_available}>{t('Staff interaction')}</option></select></label>
+    <label>{t('Rating')}<select value={rating} onChange={e=>Rating(e.target.value)}>{[1,2,3,4,5].map(v=><option key={v} value={v}>{v} / 5</option>)}</select></label>
+    {kind==='resolution'&&<label>{t('Was the issue resolved?')}<select value={outcome} onChange={e=>Outcome(e.target.value)}><option value="completely_resolved">{t('Completely resolved')}</option><option value="partially_resolved">{t('Partially resolved')}</option><option value="not_resolved">{t('Not resolved')}</option></select></label>}
+    <label>{t('Optional comments')}<textarea maxLength={2000} value={comment} onChange={e=>Comment(e.target.value)}/></label>
+    <button type="button" disabled={a.busy||(kind==='resolution'&&!options.resolution_available)||(kind==='interaction'&&!options.interaction_available)} onClick={submit}>{t('Submit rating')}</button>
+    {options.ratings.map(r=><p key={r.rating_type}>{t(r.rating_type)}: {r.rating}/5 {r.resolution_state?t(r.resolution_state.replaceAll('_',' ')):''}</p>)}
+   </div>}
+  </article>)}
   {a.notice}
  </section>;
 }
