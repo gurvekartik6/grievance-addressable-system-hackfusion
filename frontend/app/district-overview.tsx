@@ -65,7 +65,9 @@ export default function DistrictOverview({token,lang,logout,onChange}:WorkspaceP
   }).catch(e=>{if(active){E(errorMessage(e));if(e instanceof ApiError&&e.status===401)logout()}}).finally(()=>{if(active)B(false)});
   return()=>{active=false}
  },[token,revision]);
- const rows=(data?.departments||[]).filter(r=>[r.department,t(r.department)].some(n=>n.toLowerCase().includes(query.toLowerCase().trim()))).sort((a,b)=>(b[metric]??-1)-(a[metric]??-1));
+ // The API ranks by true complaint totals before privacy suppression. Preserve
+ // that order: sorting disclosed nullable values would mis-rank small cohorts.
+ const rows=(data?.departments||[]).filter(r=>[r.department,t(r.department)].some(n=>n.toLowerCase().includes(query.toLowerCase().trim())));
  const max=Math.max(1,...rows.map(r=>r[metric]??0));
  const pct=(a:number|null,b:number|null)=>a===null||!b?'—':new Intl.NumberFormat(lang,{style:'percent',maximumFractionDigits:1}).format(a/b);
  return <section className="district-board">
@@ -80,11 +82,11 @@ export default function DistrictOverview({token,lang,logout,onChange}:WorkspaceP
   {legacy?<p>{t('Analytics')} · {t('No publishable data yet.')}</p>:<div className="district-grid district-performance-grid">
   <article className="district-performance-panel"><div className="district-panel-heading"><div><h3>{t('Department performance')}</h3><p>{t('All departments')} · {data.departments.length.toLocaleString(lang)}</p></div><label className="district-search">{t('Search')}<input type="search" value={query} onChange={e=>Q(e.target.value)} placeholder={t('Search departments')}/></label></div>
   <p className="department-coverage-note">{t('Every department is listed, including departments with no eligible complaints. Small complaint samples remain hidden to protect privacy.')}</p>
-  <h4 className="district-metric-label" aria-live="polite">{t(labels[metric])}</h4>
+  <h4 className="district-metric-label" aria-live="polite">{t('Highest total first')} · {t('Bars show')} {t(labels[metric])}</h4>
   {!rows.length&&<p className="district-empty">{data.departments.length?t('No departments match your search.'):t('No departments are available.')}</p>}
-  <div className="ranked-list department-performance-list">{rows.map(row=><details className="department-performance-row" key={row.department}><summary><span className="department-performance-name">{t(row.department)}{row.total===0&&<small className="department-performance-status">{t('No eligible complaints')}</small>}{row.total===null&&<small className="department-performance-status">{t('Small sample withheld')}</small>}</span><strong>{row[metric]?.toLocaleString(lang)??'—'}</strong>
+  <div className="ranked-list department-performance-list">{rows.map(row=><details className="department-performance-row" key={row.department}><summary><span className="department-performance-name">{t(row.department)}{row.total===0&&<small className="department-performance-status">{t('No eligible complaints')}</small>}{row.total===null&&<small className="department-performance-status">{t('Small sample withheld')}</small>}</span><span className="department-total-count"><small>{t('Total complaints')}</small><strong>{row.total?.toLocaleString(lang)??'—'}</strong></span>
   {row[metric]!==null&&<progress max={max} value={row[metric]??0} aria-label={t(row.department)+' · '+t(labels[metric])}/>}</summary>
-  <dl className="details">{metrics.map(k=><div key={k}><dt>{t(labels[k])}</dt><dd>{row[k]??'—'}</dd></div>)}<div><dt>{t('Resolution rate')}</dt><dd>{pct(row.resolved,row.total)}</dd></div></dl>
+  <dl className="department-metric-grid">{metrics.map(k=><div className="department-metric-card" key={k}><dt>{t(labels[k])}</dt><dd>{row[k]?.toLocaleString(lang)??'—'}</dd></div>)}<div className="department-metric-card"><dt>{t('Resolution rate')}</dt><dd>{pct(row.resolved,row.total)}</dd></div></dl>
   </details>)}</div></article>
   <div className="district-side-panels"><article className="sla-panel"><div className="district-panel-heading"><div><h3>{t('SLA compliance')}</h3><p>{t('Resolved by deadline, by month')}</p></div></div>
   {!data.months.length&&<p className="district-empty">{t('No publishable data yet.')}</p>}

@@ -157,7 +157,10 @@ async def service_performance(actor=Depends(principal),db=Depends(get_db_session
         func.count(g.id).filter(overdue)).select_from(Department)
         .outerjoin(c,c.responsible_department_id==Department.id)
         .outerjoin(g,(g.category_id==c.id)&(g.id.in_(eligible)))
-        .group_by(Department.id,Department.name).order_by(Department.name))).all()
+        .group_by(Department.id,Department.name)
+        # Rank by the real aggregate before applying disclosure. Suppressed cohorts
+        # retain their true position without exposing their underlying count.
+        .order_by(func.count(g.id).desc(),Department.name.asc()))).all()
     def disclose(value):
         return value if value>=5 or value==0 else None
     def summary(name,total,done,late):

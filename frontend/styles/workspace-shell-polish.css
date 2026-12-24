@@ -3895,3 +3895,102 @@
     width: 100%;
   }
 }
+
+
+/* Department performance: keep the primary count and metric values on a clear grid. */
+.civic-workspace .workspace-layout[data-portal="3"] .department-performance-row > summary {
+  grid-template-columns: minmax(0, 1fr) minmax(108px, auto);
+  align-items: center;
+  gap: 10px 16px;
+  padding: 14px 16px;
+}
+.civic-workspace .workspace-layout[data-portal="3"] .department-performance-name {
+  display: grid;
+  align-content: center;
+  gap: 5px;
+  min-width: 0;
+  line-height: 1.35;
+}
+.civic-workspace .workspace-layout[data-portal="3"] .department-total-count {
+  display: grid;
+  justify-items: end;
+  align-content: center;
+  gap: 3px;
+  min-width: 108px;
+  text-align: right;
+}
+.civic-workspace .workspace-layout[data-portal="3"] .department-total-count > small {
+  color: var(--service-muted);
+  font-size: .66rem;
+  font-weight: 650;
+  line-height: 1.25;
+}
+.civic-workspace .workspace-layout[data-portal="3"] .department-total-count > strong {
+  color: var(--service-ink);
+  font-size: 1.12rem;
+  font-weight: 820;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+.civic-workspace .workspace-layout[data-portal="3"] .department-performance-row > summary > progress {
+  grid-column: 1 / -1;
+  width: 100%;
+  height: 7px;
+  margin: 0;
+  accent-color: var(--service-brand);
+}
+.civic-workspace .workspace-layout[data-portal="3"] .department-metric-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+  margin: 0;
+  padding: 0 14px 14px;
+}
+.civic-workspace .workspace-layout[data-portal="3"] .department-metric-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+  min-height: 54px;
+  padding: 10px 12px;
+  border: 1px solid var(--service-line);
+  border-radius: 9px;
+  background: var(--service-soft);
+}
+.civic-workspace .workspace-layout[data-portal="3"] .department-metric-card dt {
+  min-width: 0;
+  color: var(--service-muted);
+  font-size: .72rem;
+  font-weight: 650;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.civic-workspace .workspace-layout[data-portal="3"] .department-metric-card dd {
+  flex: 0 0 auto;
+  margin: 0;
+  color: var(--service-ink);
+  font-size: .9rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+@media (max-width: 620px) {
+  .civic-workspace .workspace-layout[data-portal="3"] .department-performance-row > summary {
+    grid-template-columns: minmax(0, 1fr) minmax(92px, auto);
+    gap: 8px 10px;
+    padding: 12px;
+  }
+  .civic-workspace .workspace-layout[data-portal="3"] .department-total-count {
+    min-width: 92px;
+  }
+  .civic-workspace .workspace-layout[data-portal="3"] .department-metric-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 7px;
+    padding: 0 10px 10px;
+  }
+  .civic-workspace .workspace-layout[data-portal="3"] .department-metric-card {
+    min-height: 46px;
+  }
+}

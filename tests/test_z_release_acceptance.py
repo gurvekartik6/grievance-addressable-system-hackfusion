@@ -36,7 +36,7 @@ def test_signed_identity_multi_role_grievance_lifecycle(monkeypatch):
         try:
             async with AsyncSessionFactory() as db:
                 async with db.begin():
-                    db.add_all([Department(id=d,code=d.hex,name=f"Synthetic primary {d.hex}"),Department(id=s,code=s.hex,name=f"Synthetic support {s.hex}"),User(id=a,display_name="Synthetic admin")])
+                    db.add_all([Department(id=d,code=d.hex,name=f"Synthetic Z primary {d.hex}"),Department(id=s,code=s.hex,name=f"Synthetic A support {s.hex}"),User(id=a,display_name="Synthetic admin")])
                     await db.flush()
                     db.add(GrievanceCategory(id=c,code=c.hex,name="Synthetic category",responsible_department_id=d,sla_days=5))
                     await db.flush()
@@ -336,15 +336,19 @@ def test_signed_identity_multi_role_grievance_lifecycle(monkeypatch):
                 perf=await call("admin","GET","/admin/service-performance")
                 assert set(perf)=={"totals","departments","months","cells","as_of"}
                 by_department={row["department"]:row for row in perf["departments"]}
-                assert f"Synthetic primary {d.hex}" in by_department
-                assert f"Synthetic support {s.hex}" in by_department
-                assert by_department[f"Synthetic support {s.hex}"]=={
-                    "department":f"Synthetic support {s.hex}",
+                assert f"Synthetic Z primary {d.hex}" in by_department
+                assert f"Synthetic A support {s.hex}" in by_department
+                assert by_department[f"Synthetic A support {s.hex}"]=={
+                    "department":f"Synthetic A support {s.hex}",
                     "total":0,"resolved":0,"pending":0,"overdue":0}
                 # A department with fewer than five eligible records remains listed,
                 # while its small-cohort metrics are suppressed.
-                assert by_department[f"Synthetic primary {d.hex}"]["total"] is None
-                assert by_department[f"Synthetic primary {d.hex}"]["pending"] is None
+                assert by_department[f"Synthetic Z primary {d.hex}"]["total"] is None
+                assert by_department[f"Synthetic Z primary {d.hex}"]["pending"] is None
+                # Order by true totals before privacy suppression: one record
+                # must remain above the zero-record department without disclosure.
+                ranked=[row["department"] for row in perf["departments"]]
+                assert ranked.index(f"Synthetic Z primary {d.hex}") < ranked.index(f"Synthetic A support {s.hex}")
                 assert all(row["count"]>=5 for row in perf["cells"])
                 await call("admin","GET","/admin/service-health")
                 await call("admin","GET","/admin/operations/failures")
