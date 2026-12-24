@@ -68,12 +68,19 @@ export function EarlyWarning(props:Props) {
       {data.operational_total!==undefined&&<Metrics lang={lang} items={{'Total registered complaints (all time)':data.operational_total,'Without category-master department':data.unmapped_department_total??null}}/>}
       <h3>{tr(lang,'All complaint categories')}</h3>
       <p>{tr(lang,'All-time category totals and last seven days. These are not confirmed incidents.')}</p>
-      {data.category_trends===undefined?<p>{tr(lang,'Trend data unavailable.')}</p>:data.category_trends.length===0?<p>{tr(lang,'No category records available.')}</p>:data.category_trends.map(item=><article className="decision-note" key={item.id??item.category}>
-        <strong>{tr(lang,item.category)}</strong>
-        {item.department&&<p>{tr(lang,item.department)}</p>}
-        <p>{tr(lang,'Reports')} · {item.count} · {tr(lang,'Last 7 days')} · {item.recent_count??'—'}</p>
-        <progress value={item.count} max={Math.max(1,...(data.category_trends||[]).map(row=>row.count))} aria-label={tr(lang,item.category)}/>
-      </article>)}
+      {data.category_trends===undefined?<p>{tr(lang,'Trend data unavailable.')}</p>:data.category_trends.length===0?<p>{tr(lang,'No category records available.')}</p>:<div className="category-trend-grid">
+        {data.category_trends.map(item=><article className="category-trend-card" key={item.id??item.category}>
+          <div className="category-trend-title">
+            <strong>{tr(lang,item.category)}</strong>
+            <span>{item.department?tr(lang,item.department):tr(lang,'Department unavailable')}</span>
+          </div>
+          <dl className="category-trend-stats">
+            <div><dt>{tr(lang,'All-time reports')}</dt><dd>{item.count.toLocaleString(lang)}</dd></div>
+            <div><dt>{tr(lang,'Reports in last 7 days')}</dt><dd>{item.recent_count?.toLocaleString(lang)??'—'}</dd></div>
+          </dl>
+          <progress value={item.count} max={Math.max(1,...data.category_trends.map(row=>row.count))} aria-label={tr(lang,item.category)+' · '+item.count+' '+tr(lang,'All-time reports')}/>
+        </article>)}
+      </div>}
       <h3>{tr(lang,'All department complaint totals')}</h3>
       <p>{tr(lang,'All-time totals by current category-master department.')}</p>
       {data.department_totals?<Metrics lang={lang} items={Object.fromEntries(data.department_totals.map(item=>[item.department,item.count]))}/>:<p>{tr(lang,'Department totals unavailable.')}</p>}

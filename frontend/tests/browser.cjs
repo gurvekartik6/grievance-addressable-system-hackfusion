@@ -342,7 +342,14 @@ const assert = require('node:assert/strict');
       hotspots:[{area:'Nanded',count:12,start:'2026-01-01',end:'2026-01-30',category:'Road',recurrence_candidate:false,recurring_categories:[],departments:[],late:null}],
       departments:[],categories:[],statuses:[],sample:12,dated_resolutions:5,median_days:4,late:0,feedback:{}
      }});
-     if(path.endsWith('/admin/civic-intelligence/early-warning'))return route.fulfill({json:{start:'2026-01-01',end:'2026-02-05',warnings:[],confirmed:null,disputed:null,reopened:null}});
+     if(path.endsWith('/admin/civic-intelligence/early-warning'))return route.fulfill({json:{
+      start:'2026-01-01',end:'2026-02-05',warnings:[],confirmed:null,disputed:null,reopened:null,
+      category_trends:[
+       {id:'cat-water-1',category:'Irregular water supply',department:'Water Supply Department',count:17,recent_count:15},
+       {id:'cat-water-2',category:'Pipeline leakage',department:'Water Supply Department',count:15,recent_count:15},
+       {id:'cat-sanitation',category:'Missed waste collection',department:'Sanitation Department',count:8,recent_count:7}
+      ]
+     }});
      if(path.endsWith('/admin/service-health'))return route.fulfill({json:{gemini_configured:true,langfuse_configured:true,worker_status:'recent_activity',worker_last_success:null,worker_last_error:null,oldest_due_event:null}});
      if(path.endsWith('/department-detail'))return route.fulfill({json:{version:2,primary_department_id:'synthetic-dept',reference:'TEST-STAFF-001',category:'Road',description:'Repair the road',order_summaries:[],status:portal==='officer'?'assigned':'triage',assignment:portal==='officer'?{assigned_to_me:true,designated:true,acknowledged:false}:null}});
      if(path.endsWith('/assignee-options'))return route.fulfill({json:[{id:'off1',name:'Assigned officer',email:'assigned@staff.local.org',active:true,available:true,active_workload:0,capacity:20},{id:'off2',name:'Unavailable',email:'inactive@staff.local.org',active:false,available:false,active_workload:0,capacity:20}]});
@@ -407,6 +414,21 @@ const assert = require('node:assert/strict');
       await board.getByRole('heading',{name:'Geographic hotspot overview'}).waitFor();
       await board.locator('.hotspot-map svg').waitFor();
       await board.locator('.hotspot-map').getByRole('button',{name:'Nanded · 12'}).waitFor();
+      await navTo(staffPage,'Analytics');
+      const analytics=staffPage.locator('.district-insights');
+      const categoryCards=analytics.locator('.category-trend-card');
+      await analytics.getByRole('heading',{name:'All complaint categories'}).waitFor();
+      await categoryCards.count().then(count=>assert.equal(count,3));
+      await categoryCards.nth(0).getByText('Irregular water supply',{exact:true}).waitFor();
+      await categoryCards.nth(0).getByText('17',{exact:true}).waitFor();
+      await categoryCards.nth(0).getByText('15',{exact:true}).waitFor();
+      await categoryCards.nth(1).getByText('Pipeline leakage',{exact:true}).waitFor();
+      await categoryCards.nth(2).getByText('Missed waste collection',{exact:true}).waitFor();
+      assert.equal(await analytics.locator('.category-trend-grid').count(),1);
+      assert.equal(await analytics.locator('.category-trend-card progress').count(),3);
+      await assertResponsive(staffPage,'Admin analytics category cards');
+      await staffPage.setViewportSize({width:1280,height:844});
+      await navTo(staffPage,'Overview');
       const download=staffPage.waitForEvent('download');
       await board.getByRole('button',{name:'Export CSV'}).click();
       assert.equal((await download).suggestedFilename(),'district-2026-01-30.csv');
