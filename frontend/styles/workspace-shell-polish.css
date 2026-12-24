@@ -3208,3 +3208,175 @@
     width: 100%;
   }
 }
+
+
+/* Shared compact case-detail layout for Officer and Department workspaces.
+   Keep the summary, metadata and actions aligned to the available reader width. */
+.civic-workspace .workspace-layout:is([data-portal="1"], [data-portal="2"]) .case-reader {
+  display: grid;
+  align-content: start;
+  gap: 14px;
+  min-width: 0;
+  width: 100%;
+}
+
+.civic-workspace .workspace-layout:is([data-portal="1"], [data-portal="2"]) .case-reader > .desk {
+  display: grid;
+  align-content: start;
+  gap: 14px;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+}
+
+.civic-workspace .workspace-layout:is([data-portal="1"], [data-portal="2"]) .case-reader > .desk > .desk-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 0;
+}
+
+.civic-workspace .workspace-layout:is([data-portal="1"], [data-portal="2"]) .case-reader .case-brief {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+  max-width: none;
+  margin: 0;
+  padding: clamp(16px, 2vw, 24px);
+  box-sizing: border-box;
+}
+
+.civic-workspace .workspace-layout:is([data-portal="1"], [data-portal="2"]) .case-reader .case-brief > .desk-title {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+}
+
+.civic-workspace .workspace-layout:is([data-portal="1"], [data-portal="2"]) .case-reader .case-brief > .desk-title h3 {
+  flex: 1 1 360px;
+  min-width: 0;
+  margin: 0;
+  color: var(--service-ink);
+  font-size: clamp(1.25rem, 2vw, 1.8rem);
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.civic-workspace .workspace-layout:is([data-portal="1"], [data-portal="2"]) .case-reader .case-brief > .case-reference {
+  justify-self: end;
+  max-width: 100%;
+  margin: 0;
+  overflow-wrap: anywhere;
+  text-align: right;
+}
+
+.civic-workspace .workspace-layout:is([data-portal="1"], [data-portal="2"]) .case-reader .case-brief > .case-facts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: stretch;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+}
+
+.civic-workspace .workspace-layout:is([data-portal="1"], [data-portal="2"]) .case-reader .case-brief > .case-facts > div {
+  display: grid;
+  align-content: center;
+  min-width: 0;
+  min-height: 66px;
+  padding: 11px 13px;
+  border: 1px solid var(--service-line);
+  border-radius: 11px;
+  background: var(--service-surface);
+}
+
+.civic-workspace .workspace-layout:is([data-portal="1"], [data-portal="2"]) .case-reader .case-brief > .desk-report {
+  width: 100%;
+  max-width: none;
+  min-width: 0;
+  margin: 0;
+  color: var(--service-ink);
+  font-size: .9rem;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+.civic-workspace .workspace-layout:is([data-portal="1"], [data-portal="2"]) .case-reader .case-brief > p,
+.civic-workspace .workspace-layout:is([data-portal="1"], [data-portal="2"]) .case-reader .case-brief > .case-reply {
+  width: 100%;
+  max-width: none;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.civic-workspace .workspace-layout:is([data-portal="1"], [data-portal="2"]) .case-reader > .desk > .desk-card:not(.case-brief) {
+  width: 100%;
+  min-width: 0;
+  max-width: none;
+  margin: 0;
+  box-sizing: border-box;
+}
+
+.civic-workspace .workspace-layout:is([data-portal="1"], [data-portal="2"]) .case-reader .field-flow {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr));
+  gap: 9px;
+  width: 100%;
+  margin: 0 0 12px;
+  padding: 0;
+}
+
+.civic-workspace .workspace-layout:is([data-portal="1"], [data-portal="2"]) .case-reader .field-flow li {
+  min-width: 0;
+  min-height: 48px;
+  padding: 10px 12px;
+  border: 1px solid var(--service-line);
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+
+.civic-workspace .workspace-layout:is([data-portal="1"], [data-portal="2"]) .case-reader .department-assignment-form,
+.civic-workspace .workspace-layout:is([data-portal="1"], [data-portal="2"]) .case-reader > .desk > .desk-card form {
+  width: 100%;
+  min-width: 0;
+  max-width: none;
+  box-sizing: border-box;
+}
+
+@media (max-width: 900px) {
+  .civic-workspace .workspace-layout:is([data-portal="1"], [data-portal="2"]) .case-reader .case-brief > .case-facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 620px) {
+  .civic-workspace .workspace-layout:is([data-portal="1"], [data-portal="2"]) .case-reader .case-brief {
+    padding: 13px;
+    gap: 10px;
+  }
+
+  .civic-workspace .workspace-layout:is([data-portal="1"], [data-portal="2"]) .case-reader .case-brief > .case-facts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .civic-workspace .workspace-layout:is([data-portal="1"], [data-portal="2"]) .case-reader .case-brief > .case-reference {
+    justify-self: start;
+    text-align: left;
+  }
+
+  .civic-workspace .workspace-layout:is([data-portal="1"], [data-portal="2"]) .case-reader .field-flow {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
