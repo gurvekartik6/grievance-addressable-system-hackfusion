@@ -128,6 +128,7 @@ const assert = require('node:assert/strict');
   let releaseIntake;
   const intakeGate=new Promise(resolve=>{releaseIntake=resolve});
   const syntheticCase=()=>({grievance_id:'synthetic-case',tracking_reference:'TEST-1',status:lifecycleStatus,description:'Synthetic issue',submitted_at:'2026-01-01T00:00:00Z',version:lifecycleVersion});
+  const otherCitizenCase=()=>({grievance_id:'synthetic-other-owned',tracking_reference:'OTHER-2',status:'submitted',description:'Another issue from this same test citizen',submitted_at:'2026-01-02T00:00:00Z',version:1});
   await page.route('https://api.example.test/api/v1/**',async route=>{
    const path=new URL(route.request().url()).pathname;
    if(path.endsWith('/community/public-incidents'))return route.fulfill({json:{incidents:[{id:'public-qa',category:'Road obstruction',department:'Public Works',area:'QA Ward',status:'active',support_count:3}],has_more:false}});
@@ -144,7 +145,7 @@ const assert = require('node:assert/strict');
    if(path.endsWith('/citizen/drafts')&&route.request().method()==='GET')return route.fulfill({json:[]});
    if(path.endsWith('/citizen/drafts')&&route.request().method()==='POST'){if(route.request().postDataJSON().draft_fields.description==='Sample issue'){chatWrites++;assert.ok(route.request().headers()['idempotency-key']);chatDraft={draft_id:'chat-draft',version:1,status:'needs_clarification',draft_fields:route.request().postDataJSON().draft_fields,missing_fields:['locality_reference','category_candidate']};return route.fulfill({json:chatDraft})}draftAttempts++;if(draftAttempts===1)return route.fulfill({status:409,headers:{'X-Request-ID':'12345678-1234-1234-1234-123456789abc'},json:{detail:'Case state or version conflict'}});return route.fulfill({json:{draft_id:'demo-draft',version:1,status:'awaiting_confirmation',draft_fields:route.request().postDataJSON().draft_fields,missing_fields:[]}});}
    if(path.endsWith('/demo-draft/confirm')){assert.equal(route.request().postDataJSON().citizen_confirmed,true);assert.ok(route.request().headers()['idempotency-key']);return route.fulfill({json:{tracking_reference:'TEST-NEW',status:'submitted'}})}
-   if(path.endsWith('/citizen/grievances')) return route.fulfill({json:[syntheticCase()]});
+   if(path.endsWith('/citizen/grievances')){const prefix=new URL(route.request().url()).searchParams.get('prefix');return route.fulfill({json:prefix?[syntheticCase()].filter(item=>item.tracking_reference.startsWith(prefix)):[syntheticCase(),otherCitizenCase()]})}
    if(path.endsWith('/TEST-1/timeline'))return route.fulfill({json:[{status:'submitted',at:'2026-01-01T00:00:00Z'},{status:'resolved',at:'2026-01-02T00:00:00Z'}]});
    if(path.endsWith('/workspace/channel-consent'))return route.fulfill({json:{live_enabled:false,channels:[]}});
    if(path.endsWith('/citizen/external-intake'))return route.fulfill({json:[]});
@@ -271,7 +272,13 @@ const assert = require('node:assert/strict');
   await page.getByText('TEST-NEW',{exact:true}).waitFor();
   await page.getByRole('button',{name:'Track your complaint'}).first().click();
   await page.getByRole('button',{name:'My grievances',exact:true}).waitFor();
+  await page.locator('article.service-case').filter({hasText:'TEST-1'}).waitFor();
+  await page.locator('article.service-case').filter({hasText:'OTHER-2'}).waitFor();
+  assert.equal(await page.locator('article.service-case').count(),2,'The unfiltered list contains only the authenticated citizen test fixtures');
   await page.getByTestId('citizen-tracking-reference').fill('TE');
+  await page.locator('article.service-case').filter({hasText:'TEST-1'}).waitFor();
+  await page.waitForFunction(()=>document.querySelectorAll('article.service-case').length===1);
+  assert.equal(await page.locator('article.service-case').filter({hasText:'OTHER-2'}).count(),0,'A typed prefix hides non-matching grievances from the visible list');
   await page.getByRole('option').filter({hasText:'TEST-1'}).waitFor();
   await page.getByRole('option').filter({hasText:'TEST-1'}).click();
   await page.getByText('TEST-1',{exact:true}).waitFor();
