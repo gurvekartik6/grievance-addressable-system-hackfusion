@@ -323,7 +323,7 @@ export default function CitizenConversation({token,lang,categories,profileName,l
    {stage==='review'&&<div className="conversation-bubble assistant">{t('Please check your answers. Shall I submit this complaint?')}</div>}
    {stage==='done'&&<div className="conversation-bubble assistant"><strong>{t('Grievance registered')}</strong><p>{t('Your complaint has been submitted. Keep the tracking reference for future updates.')}</p><strong className="conversation-reference">{receipt?.tracking_reference}</strong></div>}
   </div>
-  {speech&&stage!=='done'&&<button type="button" className="civic-outline" disabled={busy} onClick={()=>void speak(index<3?questions[stage as keyof typeof questions]:stage==='category'?'Which service matches your problem?':'Please check your answers. Shall I submit this complaint?')}>{t('Read question aloud')}</button>}
+  {stage!=='done'&&<button type="button" className="civic-outline" disabled={busy} onClick={()=>void speak(index<3?questions[stage as keyof typeof questions]:stage==='category'?'Which service matches your problem?':'Please check your answers. Shall I submit this complaint?')}>{t('Read question aloud')}</button>}
   {analyzing&&<button type="button" className="civic-outline" onClick={()=>advisoryRequest.current?.abort()}>{t('Cancel')}</button>}
   <Feedback busy={busy} label={analyzing||stage==='category'?'Analyzing details…':stage==='review'?'Confirm registration':'Save draft'} message={message} lang={lang} error/>
   {assistanceUnavailable&&stage!=='done'&&<p role="status">{t('Automatic suggestions are unavailable. You can continue manually.')}</p>}
