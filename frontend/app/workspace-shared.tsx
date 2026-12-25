@@ -42,7 +42,7 @@ export function WorkspaceFrame({controller:c,props,route,menus,role,summary,chil
    <fieldset disabled={c.busy} aria-busy={c.busy}>{c.busy&&!c.initialLoaded&&route!==3&&<Skeleton/>}
    {c.show('guide')&&<UserGuide lang={lang} role={route===4?undefined:route}/>}
    {route!==3&&c.show('overview')&&<WorkspaceOverview lang={lang} route={route} menus={menus} onChange={c.change}/>}
-   {route!==0&&['tracking','reviews','execution'].includes(c.view)&&<label>{tr(lang,'Search loaded records')}<input type="search" value={c.search} onChange={e=>c.Search(e.target.value)}/></label>}
+   {['tracking','reviews','execution'].includes(c.view)&&<label>{tr(lang,'Search loaded records')}<input type="search" value={c.search} onChange={e=>c.Search(e.target.value)}/></label>}
    {c.show('notifications')&&<><CommunicationCentre lang={lang} rows={notes} loaded={loaded} busy={c.busy} onRefresh={()=>void c.run(async()=>{Notes(await c.api<Notice[]>('/workspace/notifications'));Loaded(true)},true)} onRead={id=>void c.run(async()=>{const before=notes.find(n=>n.id===id);Notes(old=>old.map(n=>n.id===id?{...n,status:'read'}:n));try{await c.api('/workspace/notifications/'+encodeURIComponent(id)+'/read','POST')}catch(error){if(before)Notes(old=>old.map(n=>n.id===id?before:n));throw error}})}/><ChannelConsent token={props.token} lang={lang} logout={props.logout}/>{route===0&&<ExternalIntake token={props.token} lang={lang} logout={props.logout}/>}</>}
    {children}</fieldset>
   </div>

@@ -250,7 +250,7 @@ class CitizenService:
         elif prefix is not None:
             # Prefix suggestions stay within the authenticated citizen's ownership scope.
             q = q.where(Grievance.public_reference.ilike(prefix + '%'))
-            q = q.order_by(Grievance.submitted_at.desc(), Grievance.id).limit(min(limit, 8))
+            q = q.order_by(Grievance.submitted_at.desc(), Grievance.id).limit(min(limit, 100))
         else:
             q = q.order_by(Grievance.submitted_at.desc(), Grievance.id).offset(offset).limit(limit)
         results = []
