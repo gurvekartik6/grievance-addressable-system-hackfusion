@@ -118,7 +118,7 @@ export default function CitizenConversation({token,lang,categories,profileName,l
    const url=URL.createObjectURL(blob),audio=new Audio(url);
    audio.onended=()=>URL.revokeObjectURL(url);
    audio.onerror=()=>{URL.revokeObjectURL(url);Message('Sarvam audio could not be played. Check your audio output and try again.');};
-   await audio.play();Message('Playing Sarvam voice (Shubh).');
+   await audio.play();
   }catch(error){Message(error instanceof Error?error.message:'Sarvam voice is temporarily unavailable.');}
  }
  const [topic,setTopic]=useState('');
