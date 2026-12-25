@@ -11,21 +11,19 @@ const prompts:Record<string,string[]> = {
 };
 export function GuidedCall({lang,token,apply}:{lang:string;token:string;apply:(description:string,place:string)=>void}){
  const [step,S]=useState(0),[answers,A]=useState(['','','','','']),[note,N]=useState('');
- const questions=prompts[lang]||prompts.en;
+ const normalizedLang=lang.trim().replace(/_/g,'-').toLowerCase().split('-')[0];
+ const questions=prompts[normalizedLang]||prompts.en;
  const review=questions.map((q,i)=>q+' '+answers[i]).join('\n');
  function stop(){window.speechSynthesis?.cancel()}
  useEffect(()=>()=>stop(),[]);
  async function speak(){
   stop();
   try{
-   const blob=await fetchVoicePrompt(token,lang,step),url=URL.createObjectURL(blob),audio=new Audio(url);
+   const blob=await fetchVoicePrompt(token,normalizedLang,step),url=URL.createObjectURL(blob),audio=new Audio(url);
    audio.onended=()=>URL.revokeObjectURL(url);
-   audio.onerror=()=>{URL.revokeObjectURL(url);N('Audio playback unavailable. Read the prompt below.');};
-   await audio.play();N('');
-  }catch{
-   if(window.speechSynthesis){const u=new SpeechSynthesisUtterance(questions[step]||review);u.lang=({en:'en-IN',hi:'hi-IN',mr:'mr-IN',gu:'gu-IN',te:'te-IN'} as Record<string,string>)[lang]||'en-IN';window.speechSynthesis.speak(u);N('Using the device voice as a fallback.');}
-   else N('Audio unavailable. Read the prompt below.');
-  }
+   audio.onerror=()=>{URL.revokeObjectURL(url);N('Sarvam audio could not be played. Check the device audio output and try again.');};
+   try{await audio.play();N('Playing Sarvam voice (Shubh).');}catch(error){URL.revokeObjectURL(url);throw error;}
+  }catch(error){N(error instanceof Error?error.message:'Sarvam voice unavailable. Read the prompt below and retry.');}
  }
  function update(text:string){A(old=>old.map((a,i)=>i===step?text.slice(0,step===1?100:1000):a))}
  return <details onToggle={e=>{if(!e.currentTarget.open)stop()}}><summary>Guided voice registration</summary>

@@ -93,9 +93,14 @@ export type Review={review_id:string;grievance_id:string;reference?:string;versi
 export type Finding={source_references?:string[];distinct_weeks?:number;human_status?:string;area:string;category:string;count:number;evidence_hash:string;hypothesis?:string;alternatives?:string[];week?:string;baseline_median?:number};
 export type Report={root_cause_candidates?:Finding[];anomaly_candidates?:Finding[];forecast_status?:string;budget_status?:string;hotspots:{area:string;category:string;count:number;start:string;end:string;recurrence_candidate:boolean;recurring_categories?:string[];departments?:string[];late?:number|null}[];graph:{source:string;target:string;count:number}[];historical_unresolved_workload:Record<string,number>;recommendations:{action:string;area:string;category:string;approval:string;evidence_hash?:string;human_status?:string}[];limitations:string[]};
 
+function normalizeVoiceLanguage(language:string):string|undefined{
+ const parts=language.trim().replace(/_/g,'-').toLowerCase().split('-');
+ if(parts.length>2||(parts.length===2&&parts[1]!=='in'))return undefined;
+ const code=parts[0];
+ return ['en','hi','mr','gu','te'].includes(code)?code:undefined;
+}
 export async function transcribeVoice(token:string,language:string,audio:Blob):Promise<{transcript:string;language:string}>{
- const codes:Record<string,string>={en:'en',hi:'hi',mr:'mr',gu:'gu',te:'te'};
- const lang=codes[language];if(!lang)throw new Error('Unsupported voice language');
+ const lang=normalizeVoiceLanguage(language);if(!lang)throw new Error('Unsupported voice language');
  const base=process.env.NEXT_PUBLIC_API_BASE||'http://localhost:8000/api/v1';
  const configured=new URL(base);
  if(configured.username||configured.password||configured.hash||configured.search)throw new Error('Invalid API base');
@@ -104,22 +109,21 @@ export async function transcribeVoice(token:string,language:string,audio:Blob):P
  if(url.origin!==configured.origin||!url.pathname.startsWith(prefix+'/'))throw new Error('Invalid API path');
  if(url.protocol!=='https:'&&!(process.env.NODE_ENV!=='production'&&url.protocol==='http:'&&['localhost','127.0.0.1'].includes(url.hostname)))throw new Error('HTTPS required');
  const response=await fetch(url,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':audio.type||'audio/webm'},body:audio,cache:'no-store',redirect:'error',credentials:'omit',signal:AbortSignal.timeout(22000)});
- if(!response.ok)throw new Error('Voice transcription unavailable');
+ if(!response.ok)throw new Error('Sarvam speech recognition failed (HTTP '+response.status+').');
  const data=await response.json();
  if(typeof data.transcript!=='string'||!data.transcript.trim()||data.transcript.length>10000)throw new Error('Invalid transcription response');
  return data;
 }
 
 export async function fetchVoicePrompt(token:string,language:string,step:number):Promise<Blob>{
- const codes:Record<string,string>={en:'en',hi:'hi',mr:'mr',gu:'gu',te:'te'};
- const lang=codes[language];if(!lang||!Number.isInteger(step)||step<0||step>4)throw new Error('Unsupported voice prompt');
+ const lang=normalizeVoiceLanguage(language);if(!lang||!Number.isInteger(step)||step<0||step>4)throw new Error('Unsupported voice prompt');
  const base=process.env.NEXT_PUBLIC_API_BASE||'http://localhost:8000/api/v1';
  const configured=new URL(base),prefix=configured.pathname.replace(/\/$/,'');
  const url=new URL(base.replace(/\/$/,'')+'/voice/prompt?language='+lang+'&step='+step);
  if(configured.username||configured.password||configured.hash||configured.search||url.origin!==configured.origin||!url.pathname.startsWith(prefix+'/'))throw new Error('Invalid API URL');
  if(url.protocol!=='https:'&&!(process.env.NODE_ENV!=='production'&&url.protocol==='http:'&&['localhost','127.0.0.1'].includes(url.hostname)))throw new Error('HTTPS required');
  const response=await fetch(url,{headers:{Authorization:'Bearer '+token},cache:'no-store',redirect:'error',credentials:'omit',signal:AbortSignal.timeout(15000)});
- if(!response.ok)throw new Error('Voice playback unavailable');
+ if(!response.ok)throw new Error('Sarvam voice generation failed (HTTP '+response.status+').');
  const blob=await response.blob();if(blob.type!=='audio/wav'||blob.size<1000||blob.size>2_000_000)throw new Error('Invalid voice audio');
  return blob;
 }
