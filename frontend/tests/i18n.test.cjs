@@ -17,3 +17,6 @@ test('project-specific support copy is localized',()=>{for(const lang of ['hi','
 
 const {guideLabels,guideRoles,guideCopy}=require('../lib/guide.ts');
 test('four complete role guides in five supported languages',()=>{assert.equal(guideRoles.length,4);for(const role of guideRoles){assert.equal(role.steps.length,5);for(const row of [role.title,...role.steps.flat(),...Object.values(guideLabels)]){assert.equal(row.length,5);for(const lang of ['en','hi','mr','gu','te']){assert.ok(guideCopy(lang,row).trim());if(lang!=='en')assert.notEqual(guideCopy(lang,row),row[0]);}}}for(const lang of ['hi','mr','gu','te'])assert.notEqual(tr(lang,'User guide'),'User guide');});
+
+test('regional locale tags resolve to their base language',()=>{for(const [locale,language] of [['mr-IN','mr'],['mr_in','mr'],['hi-IN','hi'],['gu-IN','gu'],['te-IN','te']]){assert.equal(tr(locale,'Notifications'),tr(language,'Notifications'));assert.notEqual(tr(locale,'Notifications'),'Notifications')}});
+test('translation keys are normalized without losing the original fallback',()=>{assert.equal(tr('mr',' notifications '),tr('mr','Notifications'));assert.equal(tr('gu-IN',' REGISTER '),tr('gu','Register'));assert.equal(tr('te-IN','unmapped-key'),'unmapped-key')});
