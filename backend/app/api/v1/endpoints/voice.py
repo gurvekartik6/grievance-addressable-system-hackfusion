@@ -1,7 +1,10 @@
-"""Authenticated, bounded speech transcription for citizen and staff voice entry."""
+"""Authenticated, bounded speech transcription and fixed prompt playback."""
 import asyncio
+from base64 import b64decode
+
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.responses import Response
 from backend.app.core.auth import principal
 from backend.app.core.config import settings
 from backend.app.core.rate_limits import take_quota
@@ -41,9 +44,6 @@ async def transcribe(request: Request, language: str = Query(..., min_length=2, 
             return {"transcript": transcript.strip(), "language": LANGUAGES[language]}
     except (httpx.HTTPError, TimeoutError, ValueError, TypeError, KeyError):
         raise HTTPException(503, "Voice transcription is temporarily unavailable") from None
-
-from base64 import b64decode
-from fastapi.responses import Response
 
 PROMPTS = {
  "en": ["What happened?", "Where? Include a landmark.", "For how long?", "How many people are affected?", "Is anyone in immediate danger?"],
