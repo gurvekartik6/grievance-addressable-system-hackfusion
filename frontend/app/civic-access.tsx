@@ -273,7 +273,7 @@ export function CommunityVerificationDesk(props:Props){
  const a=useActions(props),t=a.t;const [rows,Rows]=useState<ReviewIncident[]>([]);const [publicationRows,PublicationRows]=useState<{grievance_id:string;category:string;department:string;status:string;created_at:string|null;suggested_public_summary:string}[]>([]);
  const [queueError,QueueError]=useState('');const [reviewError,ReviewError]=useState('');const [queueLoading,QueueLoading]=useState(false);const [reviewLoading,ReviewLoading]=useState(false);const [decisions,Decisions]=useState<Record<string,'verified'|'rejected'|'inconclusive'>>({});
  const [states,States]=useState<Record<string,string>>({});const [notes,Notes]=useState<Record<string,string>>({});const [publicSummaries,PublicSummaries]=useState<Record<string,string>>({});
- const refresh=async()=>{QueueLoading(true);ReviewLoading(true);QueueError('');ReviewError('');const [p,r]=await Promise.allSettled([a.api<{incidents:typeof publicationRows}>('/department/community-public-incidents/publication-queue'),a.api<{incidents:ReviewIncident[]}>('/department/community-public-incidents/review')]);if(p.status==='fulfilled')PublicationRows(p.value.incidents||[]);else QueueError(errorMessage(p.reason));if(r.status==='fulfilled'){Rows(r.value.incidents||[]);States(Object.fromEntries((r.value.incidents||[]).map(x=>[x.id,x.verification_status])));Decisions({})}else ReviewError(errorMessage(r.reason));QueueLoading(false);ReviewLoading(false)};
+ const refresh=async()=>{QueueLoading(true);ReviewLoading(true);QueueError('');ReviewError('');const [p,r]=await Promise.allSettled([a.api<{incidents:typeof publicationRows}>('/department/community-public-incidents/publication-queue'),a.api<{incidents:ReviewIncident[]}>('/department/community-public-incidents/review')]);if(p.status==='fulfilled'){PublicationRows(p.value.incidents||[]);QueueError('')}else QueueError(errorMessage(p.reason));if(r.status==='fulfilled'){Rows(r.value.incidents||[]);States(Object.fromEntries((r.value.incidents||[]).map(x=>[x.id,x.verification_status])));Decisions({});ReviewError('')}else ReviewError(errorMessage(r.reason));QueueLoading(false);ReviewLoading(false)};
  useEffect(()=>{void refresh()},[props.token]);
  const load=()=>void a.run(refresh);
  const publish=(id:string)=>void a.run(async()=>{await a.api('/department/community-public-incidents/'+encodeURIComponent(id)+'/publication','PUT',{enabled:true,public_summary:publicSummaries[id]});await refresh()},'Grievance approved for public community publication');
@@ -282,9 +282,9 @@ export function CommunityVerificationDesk(props:Props){
   <button type="button" disabled={a.busy||queueLoading||reviewLoading} onClick={load}>{t('Refresh community review')}</button>
   <h4>{t('Publication status overview')}</h4>
   <div className="civic-access-row" aria-live="polite">
-   <article><strong>{publicationRows.length}</strong><p>{t('Awaiting approval')}</p></article>
-   <article><strong>{rows.length}</strong><p>{t('Published and under review')}</p></article>
-   <article><strong>{rows.filter(item=>item.verification_status==='not_verified').length}</strong><p>{t('Not verified')}</p></article>
+   <article><strong>{queueLoading?'…':queueError?'—':publicationRows.length}</strong><p>{t('Awaiting approval')}</p></article>
+   <article><strong>{reviewLoading?'…':reviewError?'—':rows.length}</strong><p>{t('Published and under review')}</p></article>
+   <article><strong>{reviewLoading?'…':reviewError?'—':rows.filter(item=>item.verification_status==='not_verified').length}</strong><p>{t('Not verified')}</p></article>
   </div>
   <p>{t('Withdrawn publications are excluded from the public feed and are not counted as awaiting approval.')}</p>
   <h4>{t('Citizen-consented grievances awaiting publication')}</h4>

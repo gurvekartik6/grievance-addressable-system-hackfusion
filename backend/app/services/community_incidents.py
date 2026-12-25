@@ -4,7 +4,7 @@ from uuid import UUID, uuid4, uuid5, NAMESPACE_URL
 import base64
 import binascii
 from datetime import datetime, timedelta
-from sqlalchemy import select, func, or_, text
+from sqlalchemy import select, func, or_, text, exists
 from sqlalchemy.dialects.postgresql import insert
 from backend.app.services.public_summary_embeddings import embed_public_text, MODEL_NAME
 from backend.app.models.registry import (
@@ -795,40 +795,51 @@ async def dispatch_update(db, event):
 
 
 async def public_publication_queue(db, actor):
-    """Return only consented, eligible, unpublished grievances for the actor's department."""
-    rows = (await db.scalars(select(Grievance).where(case_filter()).order_by(Grievance.created_at.desc()).limit(500))).all()
+    """Return consented, eligible, unpublished grievances with bounded SQL work.
+
+    The previous implementation loaded hundreds of cases and performed several
+    sequential queries per case. This version joins the required records and uses
+    correlated EXISTS checks for consent/publication, avoiding N+1 database calls.
+    """
+    consent_exists = exists(select(IdempotencyRecord.id).where(
+        IdempotencyRecord.scope == CONSENT + func.cast(Grievance.id, IdempotencyRecord.idempotency_key.type),
+        IdempotencyRecord.resource_id == Citizen.user_id,
+        IdempotencyRecord.status == "consented",
+    ))
+    already_published = exists(select(IdempotencyRecord.id).where(
+        IdempotencyRecord.scope == PUBLIC,
+        IdempotencyRecord.idempotency_key == func.cast(Grievance.id, IdempotencyRecord.idempotency_key.type),
+        IdempotencyRecord.status.in_(("published", "withdrawn")),
+    ))
+    statement = (
+        select(Grievance, GrievanceCategory, Department)
+        .join(GrievanceCategory, Grievance.category_id == GrievanceCategory.id)
+        .join(Department, GrievanceCategory.responsible_department_id == Department.id)
+        .join(Citizen, Grievance.citizen_id == Citizen.id)
+        .where(case_filter(), Department.is_active.is_(True), consent_exists, ~already_published)
+        .order_by(Grievance.created_at.desc())
+        .limit(150)
+    )
+    records = (await db.execute(statement)).all()
     result = []
-    for grievance in rows:
-        category = await db.get(GrievanceCategory, grievance.category_id)
-        if not category or not eligible(grievance, category) or not ordinary(grievance, category):
+    authorized_departments = set()
+    for grievance, category, department in records:
+        if department.id not in authorized_departments:
+            try:
+                reviewer(actor, department.id)
+                authorized_departments.add(department.id)
+            except Exception:
+                continue
+        if not eligible(grievance, category) or not ordinary(grievance, category):
             continue
-        department = await db.get(Department, category.responsible_department_id)
-        if not department or not department.is_active:
-            continue
-        try:
-            reviewer(actor, department.id)
-        except Exception:
-            continue
-        owner = await db.scalar(select(Citizen.user_id).where(Citizen.id == grievance.citizen_id))
-        if not owner:
-            continue
-        consent = await db.scalar(select(IdempotencyRecord.id).where(
-            IdempotencyRecord.scope == CONSENT + str(grievance.id),
-            IdempotencyRecord.resource_id == owner,
-            IdempotencyRecord.status == "consented").limit(1))
-        if not consent:
-            continue
-        publication = await db.scalar(select(IdempotencyRecord).where(
-            IdempotencyRecord.scope == PUBLIC,
-            IdempotencyRecord.idempotency_key == str(grievance.id)).limit(1))
-        if publication and publication.status in {"published", "withdrawn"}:
-            continue
-        result.append({"grievance_id": str(grievance.id), "category": category.name,
-            "department": department.name, "status": grievance.status,
+        result.append({
+            "grievance_id": str(grievance.id),
+            "category": category.name,
+            "department": department.name,
+            "status": grievance.status,
             "created_at": grievance.created_at.isoformat() if grievance.created_at else None,
-            "suggested_public_summary": f"Municipal {category.name} issue reported in the approved locality."})
-        if len(result) >= 100:
-            break
+            "suggested_public_summary": f"Municipal {category.name} issue reported in the approved locality.",
+        })
     return {"incidents": result}
 
 
