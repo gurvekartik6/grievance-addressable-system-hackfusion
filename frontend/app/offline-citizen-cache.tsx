@@ -32,7 +32,7 @@ export default function OfflineCitizenCache<T>({
  async function syncQueued(){
   if(!online||!binding||!secret)return;Busy(true);Message('');
   try{const summary=await synchronizeOfflineOperations({accountBinding:binding,passphrase:secret,transport:createJanSahayakSyncTransport(token),batchSize:20});
-   Message(summary.acknowledged+' actions synchronized; '+summary.conflicts+' conflicts; '+summary.rejected+' rejected; '+summary.deferred+' waiting.');
+   Message(`${summary.acknowledged} ${t('actions synchronized')}; ${summary.conflicts} ${t('conflicts')}; ${summary.rejected} ${t('rejected')}; ${summary.deferred} ${t('waiting')}.`);
    if(summary.acknowledged)onSynced?.({accountBinding:binding,passphrase:secret});
   }catch{Message('Sync outcome is unknown. Reconnect and retry safely.');}finally{Busy(false)}
  }

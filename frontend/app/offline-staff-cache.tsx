@@ -80,7 +80,7 @@ export default function OfflineStaffCache<T>({
         accountBinding, passphrase: secret,
         transport: createJanSahayakSyncTransport(token), batchSize: 20,
       });
-      Message('Sync finished: ' + summary.acknowledged + ' acknowledged, ' + summary.conflicts + ' conflicts, ' + summary.rejected + ' rejected, ' + summary.deferred + ' deferred.');
+      Message(`${t('Sync finished')}: ${summary.acknowledged} ${t('acknowledged')}, ${summary.conflicts} ${t('conflicts')}, ${summary.rejected} ${t('rejected')}, ${summary.deferred} ${t('deferred')}.`);
       if (summary.acknowledged) onSynced?.();
     } catch {
       Message('Sync outcome is unknown. The same operation IDs will be retried safely.');
