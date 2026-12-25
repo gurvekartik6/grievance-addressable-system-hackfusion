@@ -58,6 +58,12 @@ class ProviderRouter:
             raise GeminiFailure('invalid_response',phase='classification') from None
 
     def classify(self,text,categories):
+        from backend.app.agents.tracing import trace_step
+        with trace_step('ai_classification', model='provider-router', provider='multi-provider',
+                        rationale='Bounded classification with configured provider fallback; input excluded.'):
+            return self._classify_with_fallback(text,categories)
+
+    def _classify_with_fallback(self,text,categories):
         if not 1<=len(text)<=4000 or not categories:
             raise GeminiFailure('invalid_request')
         self.failures=[]
@@ -74,7 +80,9 @@ class ProviderRouter:
                     logger.info('ai_provider_skipped provider=%s reason=cooldown',provider)
                     continue
             try:
-                result=self._classify(provider,text,categories)
+                with trace_step('ai_provider_attempt', model=os.getenv('GEMINI_MODEL','gemini-flash-latest') if provider=='gemini' else os.getenv('GROQ_MODEL','configured') if provider=='groq' else os.getenv('OPENROUTER_MODEL','configured'), provider=provider,
+                                rationale='One provider attempt; request content and credentials excluded.'):
+                    result=self._classify(provider,text,categories)
                 self.last_provider=provider
                 logger.info('ai_provider_success provider=%s prior_failures=%s', provider, self.failures)
                 return result

@@ -144,6 +144,15 @@ def post_body(url,headers,body,content_type):
         return result
 
 def send(channel,target,event,nid,event_id,reply=None,*,language='en',citizen=False,details=None,staff_role=None):
+    from backend.app.agents.tracing import trace_step
+    stage = {'email':'email_agent','sms':'sms_agent','whatsapp':'whatsapp_agent'}.get(channel,'provider_dispatch')
+    provider = {'email':'resend','sms':'twilio','whatsapp':'twilio' if settings.twilio_whatsapp_from else 'meta','n8n':'n8n'}.get(channel)
+    with trace_step(stage, model='notification-adapter', provider=provider,
+                    rationale='Authorized channel dispatch; destination, message and provider receipt excluded.'):
+        return _send(channel,target,event,nid,event_id,reply,language=language,citizen=citizen,details=details,staff_role=staff_role)
+
+
+def _send(channel,target,event,nid,event_id,reply=None,*,language='en',citizen=False,details=None,staff_role=None):
     if channel=='email':
         from backend.app.services.email_agent import compose
         message=compose(event,language,citizen=citizen,reply=reply,details=details,staff_role=staff_role)

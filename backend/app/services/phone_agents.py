@@ -11,11 +11,25 @@ MESSAGES = {
 
 
 def sms_agent(event, language):
+    from backend.app.agents.tracing import trace_step
+    with trace_step('sms_agent', model='template-router', provider='local',
+                    rationale='Select fixed localized SMS template; recipient and message excluded.'):
+        return _sms_agent(event, language)
+
+
+def _sms_agent(event, language):
     index = {'grievance.submitted': 0, 'lifecycle.resolved': 1, 'lifecycle.closed': 2}.get(event, 3)
     return 'JanSahayak AI: ' + MESSAGES.get(language, MESSAGES['en'])[index]
 
 
 def whatsapp_agent(target, sender, templates, language, event, reply=None):
+    from backend.app.agents.tracing import trace_step
+    with trace_step('whatsapp_agent', model='approved-template-router', provider='local',
+                    rationale='Select approved WhatsApp template; address and message excluded.'):
+        return _whatsapp_agent(target, sender, templates, language, event, reply)
+
+
+def _whatsapp_agent(target, sender, templates, language, event, reply=None):
     if not re.fullmatch(r'\+[1-9][0-9]{7,14}', sender):
         raise ValueError('Invalid WhatsApp sender')
     fields = {'From': 'whatsapp:' + sender, 'To': 'whatsapp:' + target}

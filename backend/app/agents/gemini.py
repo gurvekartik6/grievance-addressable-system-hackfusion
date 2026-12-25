@@ -46,6 +46,13 @@ class Gemini:
         self.transport = transport or self._request
 
     def _request(self, model, method, payload):
+        from backend.app.agents.tracing import trace_step
+        stage = 'gemini_generate' if method == 'generateContent' else 'gemini_embedding'
+        with trace_step(stage, model=model, provider='google-gemini',
+                        rationale='Gemini API operation; prompt and response content are not exported.'):
+            return self._request_untraced(model, method, payload)
+
+    def _request_untraced(self, model, method, payload):
         if not self.key:
             raise GeminiFailure('not_configured')
         req = urllib.request.Request(f'https://generativelanguage.googleapis.com/v1beta/models/{model}:{method}', data=json.dumps(payload).encode(), headers={'Content-Type':'application/json','x-goog-api-key':self.key})
