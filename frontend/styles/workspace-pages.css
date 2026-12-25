@@ -4986,3 +4986,169 @@ html[data-service-theme="dark"] .civic-workspace :where(.workspace-main button[a
     align-items: flex-start;
   }
 }
+
+ 
+/* Citizen submitted-grievance card hierarchy */
+.civic-workspace .service-case {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  padding: clamp(15px, 1.8vw, 22px);
+  border: 1px solid var(--jq-line, var(--wx-line));
+  border-radius: 16px;
+  background: var(--jq-surface, var(--wx-surface));
+  box-shadow: var(--jq-shadow, var(--wx-panel-shadow));
+}
+
+.civic-workspace .service-case-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  min-width: 0;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--jq-line, var(--wx-line));
+}
+
+.civic-workspace .service-case-title {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.civic-workspace .service-case-title b {
+  color: var(--jq-ink, var(--wx-ink));
+  font-size: clamp(1rem, 1.4vw, 1.15rem);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.civic-workspace .service-case-title small {
+  color: var(--jq-muted, var(--wx-muted));
+  font-size: .78rem;
+}
+
+.civic-workspace .service-case .case-status {
+  flex: 0 0 auto;
+  max-width: 48%;
+  white-space: normal;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.civic-workspace .service-case-meta {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  min-width: 0;
+}
+
+.civic-workspace .service-case-meta>div {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--jq-line, var(--wx-line));
+  border-radius: 10px;
+  background: var(--jq-surface-raised, var(--wx-soft));
+}
+
+.civic-workspace .service-case-meta span {
+  color: var(--jq-muted, var(--wx-muted));
+  font-size: .75rem;
+  font-weight: 650;
+}
+
+.civic-workspace .service-case-meta strong {
+  color: var(--jq-ink, var(--wx-ink));
+  font-size: .88rem;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.civic-workspace .service-case-summary {
+  min-width: 0;
+  padding: 13px 15px;
+  border-inline-start: 3px solid var(--jq-accent, var(--wx-brand));
+  border-radius: 9px;
+  background: var(--jq-soft, var(--wx-soft));
+}
+
+.civic-workspace .service-case-summary h4 {
+  margin: 0 0 7px;
+  color: var(--jq-ink, var(--wx-ink));
+  font-size: .84rem;
+  font-weight: 750;
+}
+
+.civic-workspace .service-case-summary .service-case-description {
+  margin: 0;
+  color: var(--jq-ink, var(--wx-ink)) !important;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.civic-workspace .service-case-facts {
+  min-width: 0;
+}
+
+.civic-workspace .service-case-facts .details {
+  margin: 0;
+}
+
+.civic-workspace .service-case-controls {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--jq-line, var(--wx-line));
+}
+
+.civic-workspace .service-case-controls>.m56-case-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+}
+
+.civic-workspace .service-case-controls button {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+@media(max-width:640px) {
+  .civic-workspace .service-case {
+    gap: 11px;
+    padding: 13px;
+  }
+
+  .civic-workspace .service-case-header {
+    align-items: flex-start;
+  }
+
+  .civic-workspace .service-case-meta {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .civic-workspace .service-case-controls>.m56-case-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .civic-workspace .service-case-controls>.m56-case-actions button {
+    width: 100%;
+  }
+}
+
+@media(prefers-reduced-motion:no-preference) {
+  .civic-workspace .service-case {
+    transition: border-color .16s ease, box-shadow .16s ease;
+  }
+
+  .civic-workspace .service-case:focus-within {
+    border-color: var(--jq-accent, var(--wx-brand));
+  }
+}
