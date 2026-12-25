@@ -844,36 +844,57 @@ async def public_publication_queue(db, actor):
 
 
 async def public_review_queue(db, actor):
-    rows = (await db.scalars(select(IdempotencyRecord).where(
-        IdempotencyRecord.scope == PUBLIC, IdempotencyRecord.status == "published",
-        IdempotencyRecord.expires_at > now(),
-    ).order_by(IdempotencyRecord.created_at.desc()).limit(100))).all()
+    """Return a bounded review page and batch-load its evidence.
+
+    Keep projection() as the single source of truth for publication consent,
+    sensitive-case exclusion, public-safe fields and publication validity.
+    The page is deliberately bounded to avoid large base64 evidence payloads
+    and unbounded per-request database work.
+    """
+    publications = (await db.scalars(
+        select(IdempotencyRecord)
+        .where(
+            IdempotencyRecord.scope == PUBLIC,
+            IdempotencyRecord.status == "published",
+            IdempotencyRecord.expires_at > now(),
+            IdempotencyRecord.resource_id.is_not(None),
+        )
+        .order_by(IdempotencyRecord.created_at.desc())
+        .limit(20)
+    )).all()
     result = []
-    for publication in rows:
-        if not publication.resource_id:
-            continue
-        root = await db.get(Grievance, publication.resource_id)
-        if not root:
-            continue
-        category = await db.get(GrievanceCategory, root.category_id)
-        if not category or not eligible(root, category) or not ordinary(root, category):
-            continue
-        department = await db.get(Department, category.responsible_department_id)
-        if not department or not department.is_active:
-            continue
-        try:
-            reviewer(actor, department.id)
-        except Exception:
-            continue
+    included_ids = []
+    for publication in publications:
         view = await projection(db, publication)
         if not view:
             continue
-        evidence_rows = (await db.scalars(select(EvidenceRecord).where(
-            EvidenceRecord.subject_type == "grievance", EvidenceRecord.subject_id == root.id,
-            EvidenceRecord.evidence_type.in_(["citizen_photo", "resolution_photo"]),
-        ).order_by(EvidenceRecord.created_at, EvidenceRecord.id).limit(12))).all()
-        photos = []
+        root_id = publication.resource_id
+        root, category, department_id = await context(db, root_id)
+        if not root or not category or not eligible(root, category) or not ordinary(root, category):
+            continue
+        try:
+            reviewer(actor, department_id)
+        except Exception:
+            continue
+        result.append({**view, "grievance_id": str(root.id), "photos": []})
+        included_ids.append(root.id)
+
+    # One evidence query for the complete page instead of one query per grievance.
+    if included_ids:
+        evidence_rows = (await db.scalars(
+            select(EvidenceRecord)
+            .where(
+                EvidenceRecord.subject_type == "grievance",
+                EvidenceRecord.subject_id.in_(included_ids),
+                EvidenceRecord.evidence_type.in_(["citizen_photo", "resolution_photo"]),
+            )
+            .order_by(EvidenceRecord.created_at, EvidenceRecord.id)
+        )).all()
+        photos_by_grievance = {gid: [] for gid in included_ids}
         for evidence in evidence_rows:
+            photos = photos_by_grievance.get(evidence.subject_id)
+            if photos is None or len(photos) >= 12:
+                continue
             provenance = evidence.provenance if isinstance(evidence.provenance, dict) else {}
             encoded = provenance.get("image_base64")
             if not isinstance(encoded, str) or len(encoded) > 200000:
@@ -884,10 +905,18 @@ async def public_review_queue(db, actor):
                 continue
             if not evidence.content_hash or sha256(raw).hexdigest() != evidence.content_hash:
                 continue
-            photos.append({"id": str(evidence.id), "phase": provenance.get("phase", "reported"),
-                "status": evidence.verification_status, "data_url": "data:image/jpeg;base64," + encoded})
-        result.append({**view, "grievance_id": str(root.id), "photos": photos})
-    return {"incidents": result}
+            phase = provenance.get("phase", "reported")
+            if phase not in ("before", "after", "reported"):
+                phase = "reported"
+            photos.append({
+                "id": str(evidence.id),
+                "phase": phase,
+                "status": evidence.verification_status,
+                "data_url": "data:image/jpeg;base64," + encoded,
+            })
+        for item in result:
+            item["photos"] = photos_by_grievance.get(UUID(item["grievance_id"]), [])
+    return {"incidents": result, "has_more": len(publications) == 20}
 
 
 async def set_public_verification(db, public_id, actor, issue_status, photo_decisions, note=None):
