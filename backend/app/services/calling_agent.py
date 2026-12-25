@@ -414,6 +414,12 @@ async def stream(ws):
 
 
 async def run_stream(ws,start,frames,reader,client):
+    with trace_step('calling_agent',provider='exotel',model='voice-session-router',
+                    rationale='Authenticated telephone intake workflow; caller data and audio excluded.'):
+        return await _run_stream(ws,start,frames,reader,client)
+
+
+async def _run_stream(ws,start,frames,reader,client):
     with trace_step('exotel_intake',provider='exotel',model='voice-session-router',rationale='Run authenticated bidirectional voice session with bounded lifetime.'):
         task=asyncio.create_task(conversation(ws,start,frames,client))
         try:

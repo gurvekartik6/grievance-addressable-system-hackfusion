@@ -64,6 +64,7 @@ class ProviderRouter:
             return self._classify_with_fallback(text,categories)
 
     def _classify_with_fallback(self,text,categories):
+        from backend.app.agents.tracing import trace_step
         if not 1<=len(text)<=4000 or not categories:
             raise GeminiFailure('invalid_request')
         self.failures=[]
