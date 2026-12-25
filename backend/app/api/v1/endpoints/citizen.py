@@ -51,8 +51,9 @@ async def confirm(draft_id: UUID,data: Confirm,key: str=Header(alias='Idempotenc
     return await s.confirm(draft_id,data,key)
 
 @router.get('/citizen/grievances')
-async def list_grievances(offset: int=Query(0,ge=0),limit: int=Query(50,ge=1,le=100),s=Depends(service)):
-    return await s.grievances(offset=offset,limit=limit)
+async def list_grievances(response: Response,offset: int=Query(0,ge=0),limit: int=Query(50,ge=1,le=100),prefix: str|None=Query(None,min_length=2,max_length=32,pattern="^[A-Za-z0-9-]+$"),s=Depends(service)):
+    response.headers['Cache-Control']='no-store'
+    return await s.grievances(offset=offset,limit=limit,prefix=prefix)
 
 @router.get('/citizen/grievances/{tracking_reference}')
 async def get_grievance(tracking_reference: str,s=Depends(service)):
