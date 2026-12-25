@@ -1,5 +1,6 @@
 """Authenticated, bounded speech transcription and fixed prompt playback."""
 import asyncio
+import logging
 from base64 import b64decode
 
 import httpx
@@ -10,15 +11,35 @@ from backend.app.core.config import settings
 from backend.app.core.rate_limits import take_quota
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 LANGUAGES = {"en": "en-IN", "hi": "hi-IN", "mr": "mr-IN", "gu": "gu-IN", "te": "te-IN"}
 MIME_TYPES = {"audio/webm": "webm", "audio/ogg": "ogg", "audio/mp4": "mp4", "audio/mpeg": "mp3", "audio/wav": "wav"}
 
+
+def normalize_language(value: str) -> str | None:
+    """Accept short language codes and their standard regional tags."""
+    normalized = value.strip().replace("_", "-").lower()
+    parts = normalized.split("-")
+    if len(parts) not in (1, 2) or (len(parts) == 2 and parts[1] != "in"):
+        return None
+    short_code = parts[0]
+    return short_code if short_code in LANGUAGES else None
+
+
+def configured_tts_model() -> str:
+    """Normalize the legacy dashboard spelling to Sarvam API model syntax."""
+    model = settings.sarvam_tts_model.strip()
+    return "bulbul:v3" if model.lower() == "bulbulv3" else model
+
 @router.post("/transcribe")
-async def transcribe(request: Request, language: str = Query(..., min_length=2, max_length=2), actor=Depends(principal)):
+async def transcribe(request: Request, language: str = Query(..., min_length=2, max_length=5), actor=Depends(principal)):
     if not actor.user_id or not (actor.allows("citizen:self") or actor.allows("work:execute") or actor.allows("review:decide")):
         raise HTTPException(403, "Voice entry is not available for this account")
-    if language not in LANGUAGES:
+    language_code = normalize_language(language)
+    if language_code is None:
         raise HTTPException(422, "Unsupported voice language")
+    if settings.stt_provider.strip().lower() != "sarvam":
+        raise HTTPException(503, "Speech transcription provider is not configured for Sarvam")
     if not settings.sarvam_api_key:
         raise HTTPException(503, "Regional voice service is not configured")
     content_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
@@ -33,7 +54,7 @@ async def transcribe(request: Request, language: str = Query(..., min_length=2, 
             response = await client.post(
                 "https://api.sarvam.ai/speech-to-text",
                 headers={"api-subscription-key": settings.sarvam_api_key},
-                data={"model": "saaras:v4", "language_code": LANGUAGES[language], "mode": "transcribe"},
+                data={"model": "saaras:v4", "language_code": LANGUAGES[language_code], "mode": "transcribe"},
                 files={"file": ("voice." + MIME_TYPES[content_type], audio, content_type)},
             )
             response.raise_for_status()
@@ -41,8 +62,12 @@ async def transcribe(request: Request, language: str = Query(..., min_length=2, 
             transcript = payload.get("transcript")
             if not isinstance(transcript, str) or not transcript.strip() or len(transcript) > 10000:
                 raise ValueError("Invalid transcript")
-            return {"transcript": transcript.strip(), "language": LANGUAGES[language]}
+            return {"transcript": transcript.strip(), "language": LANGUAGES[language_code]}
+    except httpx.HTTPStatusError as exc:
+        logger.warning("Sarvam STT request failed with HTTP %s", exc.response.status_code)
+        raise HTTPException(503, "Voice transcription is temporarily unavailable") from None
     except (httpx.HTTPError, TimeoutError, ValueError, TypeError, KeyError):
+        logger.warning("Sarvam STT request failed due to transport or response validation")
         raise HTTPException(503, "Voice transcription is temporarily unavailable") from None
 
 PROMPTS = {
@@ -52,25 +77,26 @@ PROMPTS = {
  "gu": ["સમસ્યા શું છે?", "સ્થળ અને નજીકની નિશાની જણાવો.", "ક્યારથી?", "કેટલા લોકોને અસર થઈ?", "તાત્કાલિક જોખમ છે?"],
  "te": ["సమస్య ఏమిటి?", "ప్రదేశం, గుర్తు చెప్పండి.", "ఎప్పటి నుంచి?", "ఎంత మందికి ఇబ్బంది?", "తక్షణ ప్రమాదం ఉందా?"],
 }
-SPEAKERS = {"en": "ratan", "hi": "shubh", "mr": "ratan", "gu": "ratan", "te": "shubh"}
-
 @router.get("/prompt")
-async def speak_prompt(language: str = Query(..., min_length=2, max_length=2), step: int = Query(..., ge=0, le=4), actor=Depends(principal)):
+async def speak_prompt(language: str = Query(..., min_length=2, max_length=5), step: int = Query(..., ge=0, le=4), actor=Depends(principal)):
     if not actor.user_id or not (actor.allows("citizen:self") or actor.allows("work:execute") or actor.allows("review:decide")):
         raise HTTPException(403, "Voice entry is not available for this account")
-    if language not in PROMPTS:
+    language_code = normalize_language(language)
+    if language_code is None:
         raise HTTPException(422, "Unsupported voice language")
+    if settings.tts_provider.strip().lower() != "sarvam":
+        raise HTTPException(503, "Speech playback provider is not configured for Sarvam")
     if not settings.sarvam_api_key:
         raise HTTPException(503, "Regional voice service is not configured")
     await take_quota(actor.user_id, "voice_prompt", 20, 60)
-    text = PROMPTS[language][step]
+    text = PROMPTS[language_code][step]
     try:
         async with asyncio.timeout(12), httpx.AsyncClient(timeout=10, follow_redirects=False, trust_env=False) as client:
             response = await client.post(
                 "https://api.sarvam.ai/text-to-speech",
                 headers={"api-subscription-key": settings.sarvam_api_key},
-                json={"text": text, "language_code": LANGUAGES[language],
-                      "model": settings.sarvam_tts_model, "speaker": SPEAKERS[language],
+                json={"text": text, "language_code": LANGUAGES[language_code],
+                      "model": configured_tts_model(), "speaker": settings.sarvam_tts_speaker.strip(),
                       "pace": 0.9, "speech_sample_rate": 22050, "output_audio_codec": "wav"},
             )
             response.raise_for_status()
@@ -81,5 +107,9 @@ async def speak_prompt(language: str = Query(..., min_length=2, max_length=2), s
             if not 1000 < len(audio) <= 2_000_000 or not audio.startswith(b"RIFF"):
                 raise ValueError("Invalid audio response")
             return Response(content=audio, media_type="audio/wav", headers={"Cache-Control": "private, no-store"})
+    except httpx.HTTPStatusError as exc:
+        logger.warning("Sarvam TTS request failed with HTTP %s", exc.response.status_code)
+        raise HTTPException(503, "Voice playback is temporarily unavailable") from None
     except (httpx.HTTPError, TimeoutError, ValueError, TypeError, KeyError):
+        logger.warning("Sarvam TTS request failed due to transport or response validation")
         raise HTTPException(503, "Voice playback is temporarily unavailable") from None

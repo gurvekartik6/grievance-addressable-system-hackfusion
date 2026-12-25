@@ -64,8 +64,8 @@ class Settings(BaseSettings):
     exotel_stream_secret: str = Field(default="",repr=False)
     groq_api_key: str = Field(default="",repr=False)
     groq_stt_model: Literal["whisper-large-v3","whisper-large-v3-turbo"] = "whisper-large-v3"
-    stt_provider: str = "groq"
-    tts_provider: str = "espeak"
+    stt_provider: str = "sarvam"
+    tts_provider: str = "sarvam"
     sarvam_api_key: str = Field(default="", repr=False)
     sarvam_tts_model: str = "bulbul:v3"
     sarvam_tts_speaker: str = "shubh"
