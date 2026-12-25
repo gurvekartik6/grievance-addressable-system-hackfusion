@@ -1,6 +1,7 @@
 'use client';
 import {useEffect,useState} from 'react';
 import VoiceInput from './voice-input';
+import {fetchVoicePrompt} from '../lib/api';
 const prompts:Record<string,string[]> = {
  en:['What happened?','Where? Include a landmark.','For how long?','How many people are affected?','Is anyone in immediate danger?'],
  hi:['क्या समस्या है?','स्थान और पहचान बताएं।','कब से?','कितने लोग प्रभावित हैं?','क्या तत्काल खतरा है?'],
@@ -14,16 +15,17 @@ export function GuidedCall({lang,token,apply}:{lang:string;token:string;apply:(d
  const review=questions.map((q,i)=>q+' '+answers[i]).join('\n');
  function stop(){window.speechSynthesis?.cancel()}
  useEffect(()=>()=>stop(),[]);
- function speak(){
+ async function speak(){
   stop();
-  if(!window.speechSynthesis){N('Audio unavailable. Read the text below.');return}
-  const u=new SpeechSynthesisUtterance(questions[step]||review);
-  const locale=({en:'en-IN',hi:'hi-IN',mr:'mr-IN',gu:'gu-IN',te:'te-IN'} as Record<string,string>)[lang]||'en-IN';
-  u.lang=locale;
-  const voices=window.speechSynthesis.getVoices();
-  const voice=voices.find(v=>v.lang.toLowerCase()===locale.toLowerCase())||voices.find(v=>v.lang.toLowerCase().startsWith(locale.slice(0,2).toLowerCase()));
-  if(voice)u.voice=voice;
-  window.speechSynthesis.speak(u);
+  try{
+   const blob=await fetchVoicePrompt(token,lang,step),url=URL.createObjectURL(blob),audio=new Audio(url);
+   audio.onended=()=>URL.revokeObjectURL(url);
+   audio.onerror=()=>{URL.revokeObjectURL(url);N('Audio playback unavailable. Read the prompt below.');};
+   await audio.play();N('');
+  }catch{
+   if(window.speechSynthesis){const u=new SpeechSynthesisUtterance(questions[step]||review);u.lang=({en:'en-IN',hi:'hi-IN',mr:'mr-IN',gu:'gu-IN',te:'te-IN'} as Record<string,string>)[lang]||'en-IN';window.speechSynthesis.speak(u);N('Using the device voice as a fallback.');}
+   else N('Audio unavailable. Read the prompt below.');
+  }
  }
  function update(text:string){A(old=>old.map((a,i)=>i===step?text.slice(0,step===1?100:1000):a))}
  return <details onToggle={e=>{if(!e.currentTarget.open)stop()}}><summary>Guided voice registration</summary>

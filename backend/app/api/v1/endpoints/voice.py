@@ -41,3 +41,45 @@ async def transcribe(request: Request, language: str = Query(..., min_length=2, 
             return {"transcript": transcript.strip(), "language": LANGUAGES[language]}
     except (httpx.HTTPError, TimeoutError, ValueError, TypeError, KeyError):
         raise HTTPException(503, "Voice transcription is temporarily unavailable") from None
+
+from base64 import b64decode
+from fastapi.responses import Response
+
+PROMPTS = {
+ "en": ["What happened?", "Where? Include a landmark.", "For how long?", "How many people are affected?", "Is anyone in immediate danger?"],
+ "hi": ["क्या समस्या है?", "स्थान और पहचान बताएं।", "कब से?", "कितने लोग प्रभावित हैं?", "क्या तत्काल खतरा है?"],
+ "mr": ["समस्या काय आहे?", "ठिकाण आणि जवळची खूण सांगा.", "कधीपासून?", "किती लोक प्रभावित आहेत?", "तातडीचा धोका आहे का?"],
+ "gu": ["સમસ્યા શું છે?", "સ્થળ અને નજીકની નિશાની જણાવો.", "ક્યારથી?", "કેટલા લોકોને અસર થઈ?", "તાત્કાલિક જોખમ છે?"],
+ "te": ["సమస్య ఏమిటి?", "ప్రదేశం, గుర్తు చెప్పండి.", "ఎప్పటి నుంచి?", "ఎంత మందికి ఇబ్బంది?", "తక్షణ ప్రమాదం ఉందా?"],
+}
+SPEAKERS = {"en": "ratan", "hi": "shubh", "mr": "ratan", "gu": "ratan", "te": "shubh"}
+
+@router.get("/prompt")
+async def speak_prompt(language: str = Query(..., min_length=2, max_length=2), step: int = Query(..., ge=0, le=4), actor=Depends(principal)):
+    if not actor.user_id or not (actor.allows("citizen:self") or actor.allows("work:execute") or actor.allows("review:decide")):
+        raise HTTPException(403, "Voice entry is not available for this account")
+    if language not in PROMPTS:
+        raise HTTPException(422, "Unsupported voice language")
+    if not settings.sarvam_api_key:
+        raise HTTPException(503, "Regional voice service is not configured")
+    await take_quota(actor.user_id, "voice_prompt", 20, 60)
+    text = PROMPTS[language][step]
+    try:
+        async with asyncio.timeout(12), httpx.AsyncClient(timeout=10, follow_redirects=False, trust_env=False) as client:
+            response = await client.post(
+                "https://api.sarvam.ai/text-to-speech",
+                headers={"api-subscription-key": settings.sarvam_api_key},
+                json={"text": text, "language_code": LANGUAGES[language],
+                      "model": settings.sarvam_tts_model, "speaker": SPEAKERS[language],
+                      "pace": 0.9, "speech_sample_rate": 22050, "output_audio_codec": "wav"},
+            )
+            response.raise_for_status()
+            audios = response.json().get("audios")
+            if not isinstance(audios, list) or len(audios) != 1 or not isinstance(audios[0], str):
+                raise ValueError("Invalid audio response")
+            audio = b64decode(audios[0], validate=True)
+            if not 1000 < len(audio) <= 2_000_000 or not audio.startswith(b"RIFF"):
+                raise ValueError("Invalid audio response")
+            return Response(content=audio, media_type="audio/wav", headers={"Cache-Control": "private, no-store"})
+    except (httpx.HTTPError, TimeoutError, ValueError, TypeError, KeyError):
+        raise HTTPException(503, "Voice playback is temporarily unavailable") from None

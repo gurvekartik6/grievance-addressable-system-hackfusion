@@ -109,3 +109,17 @@ export async function transcribeVoice(token:string,language:string,audio:Blob):P
  if(typeof data.transcript!=='string'||!data.transcript.trim()||data.transcript.length>10000)throw new Error('Invalid transcription response');
  return data;
 }
+
+export async function fetchVoicePrompt(token:string,language:string,step:number):Promise<Blob>{
+ const codes:Record<string,string>={en:'en',hi:'hi',mr:'mr',gu:'gu',te:'te'};
+ const lang=codes[language];if(!lang||!Number.isInteger(step)||step<0||step>4)throw new Error('Unsupported voice prompt');
+ const base=process.env.NEXT_PUBLIC_API_BASE||'http://localhost:8000/api/v1';
+ const configured=new URL(base),prefix=configured.pathname.replace(/\/$/,'');
+ const url=new URL(base.replace(/\/$/,'')+'/voice/prompt?language='+lang+'&step='+step);
+ if(configured.username||configured.password||configured.hash||configured.search||url.origin!==configured.origin||!url.pathname.startsWith(prefix+'/'))throw new Error('Invalid API URL');
+ if(url.protocol!=='https:'&&!(process.env.NODE_ENV!=='production'&&url.protocol==='http:'&&['localhost','127.0.0.1'].includes(url.hostname)))throw new Error('HTTPS required');
+ const response=await fetch(url,{headers:{Authorization:'Bearer '+token},cache:'no-store',redirect:'error',credentials:'omit',signal:AbortSignal.timeout(15000)});
+ if(!response.ok)throw new Error('Voice playback unavailable');
+ const blob=await response.blob();if(blob.type!=='audio/wav'||blob.size<1000||blob.size>2_000_000)throw new Error('Invalid voice audio');
+ return blob;
+}
