@@ -37,6 +37,9 @@ async def process_one(factory):
         await asyncio.to_thread(post_status,settings.n8n_delivery_status_webhook_url,settings.n8n_delivery_status_webhook_token,event_id,payload)
     except (HTTPError,URLError,TimeoutError,OSError,ValueError,TypeError,json.JSONDecodeError) as exc:
         reason=type(exc).__name__
+        http_status=exc.code if isinstance(exc,HTTPError) else None
+        destination=urlsplit(settings.n8n_delivery_status_webhook_url)
+        destination_label=(destination.hostname or "unknown")+destination.path
         async with factory() as db:
             async with db.begin():
                 event=await db.get(OutboxEvent,event_id,with_for_update=True)
@@ -45,7 +48,7 @@ async def process_one(factory):
                     else:
                         delay=(5,15,60,180,600,1800,3600)[attempt-1]
                         event.status="pending";event.available_at=datetime.now(timezone.utc)+timedelta(seconds=delay);event.last_error="n8n status export retry ("+reason+")"
-        logger.warning("n8n delivery-status export unavailable event_id=%s error=%s",event_id,reason)
+        logger.warning("n8n delivery-status export unavailable event_id=%s error=%s http_status=%s destination=%s",event_id,reason,http_status,destination_label)
         return True
     async with factory() as db:
         async with db.begin():
