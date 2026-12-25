@@ -2,6 +2,7 @@
 Only signed delivery observations and narrowly scoped inbound consent commands.
 """
 from datetime import datetime,timedelta,timezone
+from uuid import uuid5,NAMESPACE_URL
 from hashlib import sha256
 import hmac
 import json
@@ -118,6 +119,14 @@ def record_terminal(db,n,state):
             subject_type='notification',subject_id=n.id,policy_outcome='signed_provider_evidence',
             sanitized_summary='Signed provider terminal delivery observation recorded; no citizen confirmation inferred.',
             outcome='success' if n.status=='delivered' else 'failed'))
+        # Independent privacy-minimal event; does not participate in provider sending.
+        from backend.app.services.n8n_delivery_status import EVENT as DELIVERY_STATUS_EVENT
+        from backend.app.models.registry import OutboxEvent
+        event_id=uuid5(NAMESPACE_URL,f'jansahayak:n8n-delivery-status:{n.id}:{n.status}')
+        db.add(OutboxEvent(id=event_id,aggregate_type='notification',aggregate_id=n.id,event_type=DELIVERY_STATUS_EVENT,payload={
+            'event_type':DELIVERY_STATUS_EVENT,'event_id':str(event_id),'dispatch_id':str(n.id),
+            'channel':n.channel,'agent':n.channel+'_agent','status':'SUCCEEDED' if n.status=='delivered' else 'FAILED',
+            'occurred_at':datetime.now(timezone.utc).isoformat()}))
 
 async def apply_early_observation(db,n,channel,receipt):
     key=await receipt_lock(db,channel,receipt)

@@ -168,3 +168,8 @@ No real external workflow, provider or production database has been activated by
 adding this export. The remaining SLA escalation and provider messaging tasks
 should continue to use the existing backend workers rather than inventing
 unsupported n8n event types or duplicate messaging actions.
+
+
+## Live communication delivery status monitor
+
+See [README_DELIVERY_STATUS.md](README_DELIVERY_STATUS.md) and import [JanSahayak_Delivery_Status_Monitor.json](JanSahayak_Delivery_Status_Monitor.json) for the optional provider-confirmed Email / WhatsApp / SMS delivery monitor. It is an observability sink only and does not send messages or replace agents.

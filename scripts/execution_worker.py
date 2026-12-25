@@ -10,6 +10,7 @@ from backend.app.services.sla_monitor import monitor_one
 from backend.app.services.execution_events import HANDLERS
 from backend.app.services.outbox import process_one
 from backend.app.services.live_communication import process_live_one
+from backend.app.services.n8n_delivery_status import process_one as process_delivery_status_one
 from backend.app.services.citizen_receipt import process_citizen_receipt
 from backend.app.services.demo_agents import predictive_monitor,retry_unavailable_assignment
 from backend.app.core.config import settings
@@ -89,6 +90,17 @@ async def run(factory=None, once=False):
                     async with factory() as db: monitored=await predictive_monitor(db)
                 if not monitored:
                     async with factory() as db: monitored=await retry_unavailable_assignment(db)
+                status_export=False
+                try:
+                    for _ in range(4):
+                        exported=await process_delivery_status_one(factory)
+                        if not exported:break
+                        status_export=True
+                except Exception:
+                    if once: raise
+                    healthy=False
+                    last_error=datetime.now(timezone.utc)
+                    logging.warning('n8n delivery-status export postponed')
                 live=False
                 # Bound each batch; each delivery retains its own durable claim.
                 for _ in range(4):
@@ -96,7 +108,7 @@ async def run(factory=None, once=False):
                     if not delivered:break
                     live=True
                 async with factory() as db: processed=await process_one(db,HANDLERS,quarantine_unknown=True)
-                processed=processed or live or receipt
+                processed=processed or live or receipt or status_export
             except Exception:
                 if once: raise
                 last_error=datetime.now(timezone.utc)

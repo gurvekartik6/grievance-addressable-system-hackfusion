@@ -95,6 +95,8 @@ class Settings(BaseSettings):
     n8n_webhook_url: str = ""
     n8n_webhook_token: str = Field(default="",repr=False)
     n8n_callback_secret: str = Field(default="",repr=False)
+    n8n_delivery_status_webhook_url: str = ""
+    n8n_delivery_status_webhook_token: str = Field(default="",repr=False)
     local_embedding_model_path: str = ""
     predictive_sla_enabled: bool = True
     incident_grouping_enabled: bool = True
