@@ -127,3 +127,17 @@ export async function fetchVoicePrompt(token:string,language:string,step:number)
  const blob=await response.blob();if(blob.type!=='audio/wav'||blob.size<1000||blob.size>2_000_000)throw new Error('Invalid voice audio');
  return blob;
 }
+
+export async function synthesizeVoice(token:string,language:string,text:string):Promise<Blob>{
+ const lang=normalizeVoiceLanguage(language),value=text.trim();
+ if(!lang||!value||value.length>1200)throw new Error('Unsupported Sarvam voice request');
+ const base=process.env.NEXT_PUBLIC_API_BASE||'http://localhost:8000/api/v1';
+ const configured=new URL(base),prefix=configured.pathname.replace(/\/$/,'');
+ const url=new URL(base.replace(/\/$/,'')+'/voice/synthesize?language='+lang);
+ if(configured.username||configured.password||configured.hash||configured.search||url.origin!==configured.origin||!url.pathname.startsWith(prefix+'/'))throw new Error('Invalid API URL');
+ if(url.protocol!=='https:'&&!(process.env.NODE_ENV!=='production'&&url.protocol==='http:'&&['localhost','127.0.0.1'].includes(url.hostname)))throw new Error('HTTPS required');
+ const response=await fetch(url,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({text:value}),cache:'no-store',redirect:'error',credentials:'omit',signal:AbortSignal.timeout(15000)});
+ if(!response.ok)throw new Error('Sarvam voice generation failed (HTTP '+response.status+').');
+ const blob=await response.blob();if(blob.type!=='audio/wav'||blob.size<1000||blob.size>2_000_000)throw new Error('Invalid Sarvam voice audio');
+ return blob;
+}

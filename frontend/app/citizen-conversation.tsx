@@ -1,6 +1,6 @@
 'use client';
 import {useState,useRef,useEffect,type FormEvent} from 'react';
-import {request,ApiError,errorMessage,type Category,type Draft,type Fields} from '../lib/api';
+import {request,ApiError,errorMessage,synthesizeVoice,type Category,type Draft,type Fields} from '../lib/api';
 import {tr} from '../lib/i18n';
 import PrivateDraft from './private-draft';
 import {RegistrationEvidence,emptySite,hasSite,validSite} from './registration-evidence';
@@ -108,12 +108,19 @@ export default function CitizenConversation({token,lang,categories,profileName,l
  useEffect(()=>{const area=historyRef.current;if(area)area.scrollTop=area.scrollHeight},[stage]);
  const lastStage=useRef(stage);
  useEffect(()=>{if(lastStage.current!==stage&&!busy&&['issue','place','name'].includes(stage)){answerRef.current?.focus({preventScroll:true});lastStage.current=stage}else if(!busy)lastStage.current=stage},[stage,busy]);
- const [recovery,Recovery]=useState<Draft[]|null>(null),[speech,Speech]=useState(false);
+ const [recovery,Recovery]=useState<Draft[]|null>(null);
  const [previous,Previous]=useState<Draft|null>(null);
  useEffect(()=>{let active=true;if(online&&!savedRef.current)request<Draft[]>(token,'/citizen/drafts?limit=30').then(rows=>{if(active)Previous(rows.find(d=>['needs_clarification','awaiting_citizen_confirmation'].includes(d.status))||null)}).catch(()=>{});return()=>{active=false}},[token,online]);
 
- useEffect(()=>{Speech('speechSynthesis' in window);return()=>{if('speechSynthesis' in window)window.speechSynthesis.cancel()}},[]);
- function speak(text:string){if(!speech)return;window.speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t(text));u.lang=({en:'en-IN',hi:'hi-IN',mr:'mr-IN',gu:'gu-IN',te:'te-IN'} as Record<string,string>)[lang]||'en-IN';window.speechSynthesis.speak(u)}
+ async function speak(text:string){
+  try{
+   const blob=await synthesizeVoice(latestToken.current,activeLanguage,t(text));
+   const url=URL.createObjectURL(blob),audio=new Audio(url);
+   audio.onended=()=>URL.revokeObjectURL(url);
+   audio.onerror=()=>{URL.revokeObjectURL(url);Message('Sarvam audio could not be played. Check your audio output and try again.');};
+   await audio.play();Message('Playing Sarvam voice (Shubh).');
+  }catch(error){Message(error instanceof Error?error.message:'Sarvam voice is temporarily unavailable.');}
+ }
  const [topic,setTopic]=useState('');
  useEffect(()=>{
    try {
@@ -316,7 +323,7 @@ export default function CitizenConversation({token,lang,categories,profileName,l
    {stage==='review'&&<div className="conversation-bubble assistant">{t('Please check your answers. Shall I submit this complaint?')}</div>}
    {stage==='done'&&<div className="conversation-bubble assistant"><strong>{t('Grievance registered')}</strong><p>{t('Your complaint has been submitted. Keep the tracking reference for future updates.')}</p><strong className="conversation-reference">{receipt?.tracking_reference}</strong></div>}
   </div>
-  {speech&&stage!=='done'&&<button type="button" className="civic-outline" disabled={busy} onClick={()=>speak(index<3?questions[stage as keyof typeof questions]:stage==='category'?'Which service matches your problem?':'Please check your answers. Shall I submit this complaint?')}>{t('Read question aloud')}</button>}
+  {speech&&stage!=='done'&&<button type="button" className="civic-outline" disabled={busy} onClick={()=>void speak(index<3?questions[stage as keyof typeof questions]:stage==='category'?'Which service matches your problem?':'Please check your answers. Shall I submit this complaint?')}>{t('Read question aloud')}</button>}
   {analyzing&&<button type="button" className="civic-outline" onClick={()=>advisoryRequest.current?.abort()}>{t('Cancel')}</button>}
   <Feedback busy={busy} label={analyzing||stage==='category'?'Analyzing details…':stage==='review'?'Confirm registration':'Save draft'} message={message} lang={lang} error/>
   {assistanceUnavailable&&stage!=='done'&&<p role="status">{t('Automatic suggestions are unavailable. You can continue manually.')}</p>}

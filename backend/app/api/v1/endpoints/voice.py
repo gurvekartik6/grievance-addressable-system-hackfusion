@@ -5,12 +5,17 @@ from base64 import b64decode
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from pydantic import BaseModel, ConfigDict, Field
 from fastapi.responses import Response
 from backend.app.core.auth import principal
 from backend.app.core.config import settings
 from backend.app.core.rate_limits import take_quota
 
 router = APIRouter()
+
+class SynthesisRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    text: str = Field(min_length=1, max_length=1200)
 logger = logging.getLogger(__name__)
 LANGUAGES = {"en": "en-IN", "hi": "hi-IN", "mr": "mr-IN", "gu": "gu-IN", "te": "te-IN"}
 MIME_TYPES = {"audio/webm": "webm", "audio/ogg": "ogg", "audio/mp4": "mp4", "audio/mpeg": "mp3", "audio/wav": "wav"}
@@ -69,6 +74,44 @@ async def transcribe(request: Request, language: str = Query(..., min_length=2, 
     except (httpx.HTTPError, TimeoutError, ValueError, TypeError, KeyError):
         logger.warning("Sarvam STT request failed due to transport or response validation")
         raise HTTPException(503, "Voice transcription is temporarily unavailable") from None
+
+@router.post("/synthesize")
+async def synthesize(data: SynthesisRequest, language: str = Query(..., min_length=2, max_length=5), actor=Depends(principal)):
+    """Synthesize user-requested assistant prompts with Sarvam; never use browser voices."""
+    if not actor.user_id or not (actor.allows("citizen:self") or actor.allows("work:execute") or actor.allows("review:decide")):
+        raise HTTPException(403, "Voice playback is not available for this account")
+    language_code = normalize_language(language)
+    if language_code is None:
+        raise HTTPException(422, "Unsupported voice language")
+    if settings.tts_provider.strip().lower() != "sarvam" or not settings.sarvam_api_key:
+        raise HTTPException(503, "Sarvam voice service is not configured")
+    text = data.text.strip()
+    if not text:
+        raise HTTPException(422, "Text is required")
+    await take_quota(actor.user_id, "voice_synthesis", 20, 60)
+    try:
+        async with asyncio.timeout(12), httpx.AsyncClient(timeout=10, follow_redirects=False, trust_env=False) as client:
+            response = await client.post(
+                "https://api.sarvam.ai/text-to-speech",
+                headers={"api-subscription-key": settings.sarvam_api_key},
+                json={"text": text, "language_code": LANGUAGES[language_code],
+                      "model": configured_tts_model(), "speaker": settings.sarvam_tts_speaker.strip(),
+                      "pace": 0.9, "speech_sample_rate": 22050, "output_audio_codec": "wav"},
+            )
+            response.raise_for_status()
+            audios = response.json().get("audios")
+            if not isinstance(audios, list) or len(audios) != 1 or not isinstance(audios[0], str):
+                raise ValueError("Invalid audio response")
+            audio = b64decode(audios[0], validate=True)
+            if not 1000 < len(audio) <= 2_000_000 or not audio.startswith(b"RIFF"):
+                raise ValueError("Invalid audio response")
+            return Response(content=audio, media_type="audio/wav", headers={"Cache-Control": "private, no-store"})
+    except httpx.HTTPStatusError as exc:
+        logger.warning("Sarvam TTS request failed with HTTP %s", exc.response.status_code)
+        raise HTTPException(503, "Voice playback is temporarily unavailable") from None
+    except (httpx.HTTPError, TimeoutError, ValueError, TypeError, KeyError):
+        logger.warning("Sarvam TTS request failed due to transport or response validation")
+        raise HTTPException(503, "Voice playback is temporarily unavailable") from None
 
 PROMPTS = {
  "en": ["What happened?", "Where? Include a landmark.", "For how long?", "How many people are affected?", "Is anyone in immediate danger?"],
