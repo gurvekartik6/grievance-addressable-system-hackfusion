@@ -21,8 +21,8 @@ export function RegistrationEvidence({lang,site,change,working,disabled}:{lang:s
  return <details className="registration-site"><summary>{t('Photo and location (optional)')}{hasSite(site)?' · '+t(site.consent?'Yes':'Verification pending'):''}</summary>
  <fieldset disabled={disabled}><p>{t('Public infrastructure evidence is optional and unverified. Never include faces, home locations or personal information.')}</p>
  <SiteLocation lang={lang} value={{lat:site.lat,lon:site.lon,landmark:site.landmark}} onChange={update}/>
-<label>{t('Photo')}<input type="file" accept="image/jpeg,image/png" onChange={e=>{void pick(e.target.files?.[0]);e.target.value=''}}/></label>
- {site.photo&&<img alt={t('Photo')} src={'data:image/jpeg;base64,'+site.photo}/>}
+<label>{t('Upload photo from device')}<input type="file" accept="image/jpeg,image/png" onChange={e=>{void pick(e.target.files?.[0]);e.target.value=''}}/></label><label>{t('Capture photo with camera')}<input type="file" accept="image/jpeg,image/png" capture="environment" onChange={e=>{void pick(e.target.files?.[0]);e.target.value=''}}/></label>
+ {site.photo&&<><img alt={t('Selected grievance evidence preview')} src={'data:image/jpeg;base64,'+site.photo}/><p>{t('Photo selected. It will be sent for authorized department review after you submit the grievance.')}</p></>}
  {hasSite(site)&&<><label className="civic-access-check"><input type="checkbox" checked={site.consent} onChange={e=>update({consent:e.target.checked})}/>{t('I consent to authorized officers viewing this evidence.')}</label><button type="button" className="civic-outline" onClick={()=>change(emptySite)}>{t('Remove evidence')}</button></>}
  {error&&<p role="alert">{t(error)}</p>}</fieldset></details>
 }
