@@ -314,7 +314,7 @@ export default function CaseActions({
                       onChange={(e) => setSummary(e.target.value)}
                     />
                   </label>
-                  <VoiceInput lang={lang} disabled={photoBusy} onTranscript={v=>setSummary(old=>(old+' '+v).trim().slice(0,4000))}/>
+                  <VoiceInput token={token} lang={lang} disabled={photoBusy} onTranscript={v=>setSummary(old=>(old+' '+v).trim().slice(0,4000))}/>
                   {orders.map((o) => (
                     <label key={o.id}>
                       {t('Evidence')} {orders.length > 1 && o.title}

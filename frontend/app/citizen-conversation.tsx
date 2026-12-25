@@ -325,7 +325,7 @@ export default function CitizenConversation({token,lang,categories,profileName,l
    <label htmlFor="conversation-answer">{t('Your answer')}</label>
    {stage==='issue'&&topic&&<p><strong>{t(topic)}</strong> <button type="button" onClick={()=>{setTopic('');Answer(v=>v.startsWith(t(topic)+' — ')?v.slice(t(topic).length+3):v)}}>{t('Change category')}</button></p>}
    {stage==='issue'?<textarea placeholder={topic?t(topic):undefined} ref={el=>{answerRef.current=el}} id="conversation-answer" rows={3} required maxLength={10000} value={answer} disabled={busy} onChange={e=>Answer(e.target.value)}/>:<input ref={el=>{answerRef.current=el}} id="conversation-answer" required maxLength={stage==='place'?100:180} value={answer} disabled={busy} onChange={e=>Answer(e.target.value)}/>}
-   {online&&!lowData&&<VoiceInput key={stage} disabled={busy} lang={lang} onTranscript={value=>{Answer(value.slice(0,stage==='issue'?10000:stage==='place'?100:180));Voice(true)}}/>}
+   {online&&!lowData&&<VoiceInput key={stage} token={token} disabled={busy} lang={lang} onTranscript={value=>{Answer(value.slice(0,stage==='issue'?10000:stage==='place'?100:180));Voice(true)}}/>}
    <button type="submit" disabled={busy||!answer.trim()}>{t('Next')}</button>
   </form>}
   {stage==='category'&&!submissionUnknown&&<div className="conversation-choices">

@@ -92,3 +92,20 @@ export type Case={department_name?:string;category_name?:string;priority?:string
 export type Review={review_id:string;grievance_id:string;reference?:string;version:number;evidence:Record<string,unknown>};
 export type Finding={source_references?:string[];distinct_weeks?:number;human_status?:string;area:string;category:string;count:number;evidence_hash:string;hypothesis?:string;alternatives?:string[];week?:string;baseline_median?:number};
 export type Report={root_cause_candidates?:Finding[];anomaly_candidates?:Finding[];forecast_status?:string;budget_status?:string;hotspots:{area:string;category:string;count:number;start:string;end:string;recurrence_candidate:boolean;recurring_categories?:string[];departments?:string[];late?:number|null}[];graph:{source:string;target:string;count:number}[];historical_unresolved_workload:Record<string,number>;recommendations:{action:string;area:string;category:string;approval:string;evidence_hash?:string;human_status?:string}[];limitations:string[]};
+
+export async function transcribeVoice(token:string,language:string,audio:Blob):Promise<{transcript:string;language:string}>{
+ const codes:Record<string,string>={en:'en',hi:'hi',mr:'mr',gu:'gu',te:'te'};
+ const lang=codes[language];if(!lang)throw new Error('Unsupported voice language');
+ const base=process.env.NEXT_PUBLIC_API_BASE||'http://localhost:8000/api/v1';
+ const configured=new URL(base);
+ if(configured.username||configured.password||configured.hash||configured.search)throw new Error('Invalid API base');
+ const prefix=configured.pathname.replace(/\/$/,'');
+ const url=new URL(base.replace(/\/$/,'')+'/voice/transcribe?language='+lang);
+ if(url.origin!==configured.origin||!url.pathname.startsWith(prefix+'/'))throw new Error('Invalid API path');
+ if(url.protocol!=='https:'&&!(process.env.NODE_ENV!=='production'&&url.protocol==='http:'&&['localhost','127.0.0.1'].includes(url.hostname)))throw new Error('HTTPS required');
+ const response=await fetch(url,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':audio.type||'audio/webm'},body:audio,cache:'no-store',redirect:'error',credentials:'omit',signal:AbortSignal.timeout(22000)});
+ if(!response.ok)throw new Error('Voice transcription unavailable');
+ const data=await response.json();
+ if(typeof data.transcript!=='string'||!data.transcript.trim()||data.transcript.length>10000)throw new Error('Invalid transcription response');
+ return data;
+}
