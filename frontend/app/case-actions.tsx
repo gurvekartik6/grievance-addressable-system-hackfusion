@@ -67,7 +67,10 @@ export default function CaseActions({
     [after, setAfter] = useState('');
   const [photos, update] = useState<PhotoInput>({}),
     [photoBusy, setPhotoBusy] = useState(false);
-  const [more, setMore] = useState(false);\n  const [analysis,setAnalysis] = useState<Analysis|null>(null);\n  const [analysisBusy,setAnalysisBusy] = useState(false);\n  const [analysisError,setAnalysisError] = useState('');
+  const [more, setMore] = useState(false);
+  const [analysis,setAnalysis] = useState<Analysis|null>(null);
+  const [analysisBusy,setAnalysisBusy] = useState(false);
+  const [analysisError,setAnalysisError] = useState('');
   const [officerQuery,setOfficerQuery]=useState('');
   const { version, status, assignment, life } = g;
   const active = ['assigned', 'in_progress'].includes(status);
