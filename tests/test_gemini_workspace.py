@@ -95,3 +95,38 @@ def test_coordination_analysis_only_accepts_supplied_supporting_department():
     provider=Gemini(key='test-key',transport=lambda model,method,payload:invalid)
     with pytest.raises(GeminiFailure):
         provider.analyze_coordination('Complaint.', 'Public Sanitation', [{'id':'water-id','name':'Water Supply'}])
+
+
+
+def test_gemini_generation_uses_reasonable_timeout_and_logs_success(monkeypatch, caplog):
+    import json
+    from backend.app.agents.gemini import Gemini
+    class Response:
+        def __enter__(self): return self
+        def __exit__(self,*args): return False
+        def read(self,limit): return json.dumps({'candidates':[]}).encode()
+    class Opener:
+        def open(self,request,timeout):
+            assert timeout == 30
+            return Response()
+    monkeypatch.setattr('urllib.request.build_opener',lambda *args:Opener())
+    with caplog.at_level('INFO',logger='jansahayak.gemini'):
+        result=Gemini(key='test-key')._request_untraced('gemini-3.5-flash-lite','generateContent',{})
+    assert result=={'candidates':[]}
+    assert 'gemini_request_succeeded' in caplog.text
+
+
+def test_gemini_http_failure_logs_safe_status_without_response_body(monkeypatch, caplog):
+    import urllib.error
+    from backend.app.agents.gemini import Gemini, GeminiFailure
+    class Opener:
+        def open(self,request,timeout):
+            raise urllib.error.HTTPError(request.full_url,429,'quota',{},None)
+    monkeypatch.setattr('urllib.request.build_opener',lambda *args:Opener())
+    with caplog.at_level('ERROR',logger='jansahayak.gemini'):
+        with pytest.raises(GeminiFailure) as error:
+            Gemini(key='test-key')._request_untraced('gemini-3.5-flash-lite','generateContent',{})
+    assert error.value.code=='quota_exceeded'
+    assert error.value.http_status==429
+    assert 'quota_exceeded' in caplog.text
+    assert 'test-key' not in caplog.text

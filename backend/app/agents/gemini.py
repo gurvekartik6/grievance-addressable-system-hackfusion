@@ -9,9 +9,11 @@ import time
 import random
 import socket
 import ssl
+import logging
 from pydantic import BaseModel, ConfigDict, Field
 
-PROVIDER_ERROR_CODES={'not_configured','invalid_request','authentication_failed','model_unavailable','quota_exceeded','provider_unavailable','invalid_response','assessment_failed','embedding_mismatch','retrieval_unavailable','embedding_index_missing'}
+logger=logging.getLogger('jansahayak.gemini')
+PROVIDER_ERROR_CODES={'not_configured','invalid_request','authentication_failed','access_denied','model_unavailable','quota_exceeded','provider_unavailable','invalid_response','assessment_failed','embedding_mismatch','retrieval_unavailable','embedding_index_missing'}
 class GeminiFailure(RuntimeError):
     """Safe diagnostic code only; never propagate provider response or credentials."""
     def __init__(self,code,*,phase=None,http_status=None,network_reason=None):
@@ -62,28 +64,38 @@ class Gemini:
             return self._request_untraced(model, method, payload)
 
     def _request_untraced(self, model, method, payload):
+        started=time.monotonic()
+        phase='classification' if method=='generateContent' else 'embedding'
         if not self.key:
+            logger.error(json.dumps({'event':'gemini_request_failed','phase':phase,'model':model,'error_code':'not_configured','duration_ms':round((time.monotonic()-started)*1000)}))
             raise GeminiFailure('not_configured')
         req = urllib.request.Request(f'https://generativelanguage.googleapis.com/v1beta/models/{model}:{method}', data=json.dumps(payload).encode(), headers={'Content-Type':'application/json','x-goog-api-key':self.key})
-        phase='classification' if method=='generateContent' else 'embedding'
+        timeout=30 if phase=='classification' else 15
         for attempt in range(2):
             try:
-                with urllib.request.build_opener(NoRedirect()).open(req, timeout=3 if phase=="classification" else 8) as response:
+                with urllib.request.build_opener(NoRedirect()).open(req, timeout=timeout) as response:
                     raw=response.read(2_000_001)
                     if len(raw)>2_000_000:raise GeminiFailure('invalid_response',phase=phase)
                     result=json.loads(raw)
                     if not isinstance(result,dict):raise GeminiFailure('invalid_response',phase=phase)
+                    logger.info(json.dumps({'event':'gemini_request_succeeded','phase':phase,'model':model,'attempt':attempt+1,'duration_ms':round((time.monotonic()-started)*1000)}))
                     return result
             except urllib.error.HTTPError as exc:
                 if exc.code not in (429,500,502,503,504) or attempt:
-                    raise GeminiFailure({400:'invalid_request',401:'authentication_failed',403:'authentication_failed',404:'model_unavailable',429:'quota_exceeded'}.get(exc.code,'provider_unavailable'),phase=phase,http_status=exc.code) from None
+                    code={400:'invalid_request',401:'authentication_failed',403:'access_denied',404:'model_unavailable',429:'quota_exceeded'}.get(exc.code,'provider_unavailable')
+                    logger.error(json.dumps({'event':'gemini_request_failed','phase':phase,'model':model,'attempt':attempt+1,'error_code':code,'http_status':exc.code,'duration_ms':round((time.monotonic()-started)*1000)}))
+                    raise GeminiFailure(code,phase=phase,http_status=exc.code) from None
             except (TimeoutError,urllib.error.URLError) as exc:
                 reason=getattr(exc,'reason',exc)
                 kind='timeout' if isinstance(reason,TimeoutError) else 'dns' if isinstance(reason,socket.gaierror) else 'tls' if isinstance(reason,ssl.SSLError) else 'connection'
-                if attempt or kind in ('dns','tls'): raise GeminiFailure('provider_unavailable',phase=phase,network_reason=kind) from None
-            except GeminiFailure:
+                if attempt or kind in ('dns','tls'):
+                    logger.error(json.dumps({'event':'gemini_request_failed','phase':phase,'model':model,'attempt':attempt+1,'error_code':'provider_unavailable','network_reason':kind,'duration_ms':round((time.monotonic()-started)*1000)}))
+                    raise GeminiFailure('provider_unavailable',phase=phase,network_reason=kind) from None
+            except GeminiFailure as exc:
+                logger.error(json.dumps({'event':'gemini_request_failed','phase':phase,'model':model,'attempt':attempt+1,'error_code':exc.code,'duration_ms':round((time.monotonic()-started)*1000)}))
                 raise
             except Exception:
+                logger.error(json.dumps({'event':'gemini_request_failed','phase':phase,'model':model,'attempt':attempt+1,'error_code':'invalid_response','duration_ms':round((time.monotonic()-started)*1000)}))
                 raise GeminiFailure('invalid_response',phase=phase) from None
             time.sleep(1+random.random())
         raise GeminiFailure('invalid_response')

@@ -1,5 +1,6 @@
 """Authorized local case preview and opt-in synthetic Gemini demonstration."""
 import asyncio
+import logging
 from datetime import UTC, datetime
 from backend.app.services.action_audit import provider_audit
 from time import monotonic
@@ -14,6 +15,7 @@ from backend.app.agents.pipeline import run_synthetic
 from backend.app.models.registry import Grievance, GrievanceCategory
 from scripts.data_validation.loader import load_all_datasets
 
+logger=logging.getLogger('jansahayak.coordination_analysis')
 router=APIRouter()
 _gate=asyncio.Lock()
 _last_started=float('-inf')
@@ -298,10 +300,27 @@ async def coordination_analysis(case_id: UUID, data: dict, response: Response,
                 'required_action': '', 'primary_department': primary.name, 'case_version': g.version}
     await take_quota(actor.user_id, 'gemini', 3, 60)
     try:
-        import asyncio
         result = await asyncio.to_thread(Gemini().analyze_coordination, g.description, primary.name, options)
-    except Exception:
-        raise HTTPException(503, 'Analysis is temporarily unavailable. Try again later.') from None
+    except GeminiFailure as exc:
+        from backend.app.services.worker_health import record_provider_observation
+        await record_provider_observation(False,exc.code)
+        logger.error(__import__('json').dumps({'event':'coordination_analysis_failed','error_code':exc.code,**exc.diagnostics()}))
+        if exc.code=='quota_exceeded':
+            detail='Gemini quota limit reached. Check the AI Studio project rate limits and try again later.'
+        elif exc.code in ('authentication_failed','access_denied'):
+            detail='Gemini API access was denied. Check the API key and project eligibility.'
+        elif exc.code=='model_unavailable':
+            detail='The configured Gemini model is unavailable. Select a model enabled for this API project.'
+        elif exc.code=='not_configured':
+            detail='Gemini API key is not configured on the backend.'
+        else:
+            detail='Gemini is temporarily unavailable. Please try again later.'
+        raise HTTPException(503,detail) from None
+    except Exception as exc:
+        logger.error(__import__('json').dumps({'event':'coordination_analysis_failed','error_code':'assessment_failed','exception_type':type(exc).__name__}))
+        raise HTTPException(503, 'Problem analysis could not be completed. Please try again later.') from None
+    from backend.app.services.worker_health import record_provider_observation
+    await record_provider_observation(True)
     selected = next((d for d in options if d['id'] == result['recommended_department_id']), None)
     if result['coordination_needed'] and selected is None:
         raise HTTPException(503, 'Analysis returned an unavailable department.')
