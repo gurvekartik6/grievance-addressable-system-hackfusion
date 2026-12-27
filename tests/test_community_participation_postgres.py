@@ -60,6 +60,9 @@ async def test_activity_volunteer_and_rating_lifecycle():
             options=await svc.rating_options(db,a,gid)
             assert options["resolution_available"] and options["interaction_available"]
             assert {r["rating_type"] for r in options["ratings"]}=={"resolution","interaction"}
-            assert any(x["id"]==str(activity) and x["status"]=="completed" for x in (await svc.list_activities(db))["activities"])
+            public_activities = (await svc.list_activities(db))["activities"]
+            completed_activity = next(x for x in public_activities if x["id"] == str(activity))
+            assert completed_activity["status"] == "completed"
+            assert completed_activity["department_name"] == "QA department " + dep_id.hex
     finally:
         await dispose_database_engine()

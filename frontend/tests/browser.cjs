@@ -130,7 +130,7 @@ const assert = require('node:assert/strict');
   await page.route('https://api.example.test/api/v1/**',async route=>{
    const path=new URL(route.request().url()).pathname;
    if(path.endsWith('/community/public-incidents'))return route.fulfill({json:{incidents:[{id:'public-qa',category:'Road obstruction',department:'Public Works',area:'QA Ward',status:'active',support_count:3}],has_more:false}});
-   if(path.endsWith('/community/activities'))return route.fulfill({json:{activities:[{id:'activity-qa',title:'QA Ward cleanup',description:'Department-published community activity.',activity_type:'cleanliness_drive',locality:'QA Ward',starts_at:'2027-01-10T09:00:00Z',ends_at:'2027-01-10T12:00:00Z',status:'published',volunteers:8}],has_more:false}});
+   if(path.endsWith('/community/activities'))return route.fulfill({json:{activities:[{id:'activity-qa',title:'QA Ward cleanup',description:'Department-published community activity.',activity_type:'cleanliness_drive',department_name:'Public Works Department',locality:'QA Ward',starts_at:'2027-01-10T09:00:00Z',ends_at:'2027-01-10T12:00:00Z',status:'published',volunteers:8}],has_more:false}});
    assert.equal(route.request().headers().authorization,'Bearer '+token,path);
    if(path.endsWith('/workspace/access')) return route.fulfill({json:{citizen:true,officer:false,department:false,admin:false}});
    if(path.endsWith('/me'))return route.fulfill({json:{profile:null}});

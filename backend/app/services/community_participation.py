@@ -73,8 +73,9 @@ async def create_activity(db, actor, data):
 
 async def list_activities(db, offset=0):
     rows = (
-        await db.scalars(
-            select(CommunityActivity)
+        await db.execute(
+            select(CommunityActivity, Department.name.label("department_name"))
+            .join(Department, Department.id == CommunityActivity.department_id)
             .where(
                 CommunityActivity.status.in_(("published", "completed")),
                 CommunityActivity.ends_at >= now() - timedelta(days=30),
@@ -85,7 +86,7 @@ async def list_activities(db, offset=0):
         )
     ).all()
     result = []
-    for row in rows:
+    for row, department_name in rows:
         count = await db.scalar(
             select(func.count())
             .select_from(CommunityVolunteer)
@@ -97,6 +98,7 @@ async def list_activities(db, offset=0):
         result.append(
             {
                 "id": str(row.id),
+                "department_name": department_name,
                 "title": row.title,
                 "description": row.description,
                 "activity_type": row.activity_type,
