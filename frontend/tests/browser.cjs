@@ -105,14 +105,12 @@ const assert = require('node:assert/strict');
    await assertResponsive(page,'Public '+path,[320,390,768]);
   }
   await page.route('https://api.example.test/api/v1/community/public-incidents*',route=>route.fulfill({json:{incidents:[{id:'public-qa',category:'Road obstruction',department:'Public Works',area:'QA Ward',status:'active',support_count:3,verification_status:'pending'}],has_more:false}}));
-  await page.route('https://api.example.test/api/v1/community/activities*',route=>route.fulfill({json:{activities:[{id:'activity-qa',title:'QA Ward cleanup',description:'Department-published community activity.',activity_type:'cleanliness_drive',locality:'QA Ward',starts_at:'2027-01-10T09:00:00Z',ends_at:'2027-01-10T12:00:00Z',status:'published',volunteers:8}],has_more:false}}));
   await page.goto('http://127.0.0.1:3000/community');
   await page.getByRole('heading',{name:'JanSahayak Community',exact:true}).waitFor();
   await page.getByRole('heading',{name:'Road obstruction',exact:true}).waitFor();
-  await page.getByRole('heading',{name:'QA Ward cleanup',exact:true}).waitFor();
+  assert.equal(await page.locator('.community-post').count(),1,'Public grievances render as a continuous post feed');
+  assert.equal(await page.locator('.community-feed-filters').count(),0,'Confusing feed filter tabs are removed');
   await page.getByText('Pending verification',{exact:true}).waitFor();
-  await page.getByLabel('Explore another locality').fill('QA Ward');
-  await page.getByRole('button',{name:'Search locality'}).click();
   await page.goto('http://127.0.0.1:3000/officer');
   await page.getByText('Sign in to access your authorized services.',{exact:true}).waitFor();
   assert.equal(await page.getByRole('heading',{name:'Officer workspace'}).count(),0,'Unauthenticated visitors must not see the officer workspace');

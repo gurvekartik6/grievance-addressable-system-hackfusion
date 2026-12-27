@@ -6,7 +6,7 @@ import binascii
 from datetime import datetime, timedelta
 from sqlalchemy import select, func, or_, text, exists
 from sqlalchemy.dialects.postgresql import insert
-from backend.app.services.public_summary_embeddings import embed_public_text, MODEL_NAME
+from backend.app.services.public_summary_embeddings import embed_public_text, embed_public_texts, MODEL_NAME
 from backend.app.models.registry import (
     Grievance,
     GrievanceCategory,
@@ -348,6 +348,7 @@ async def projection(db, row):
     photos = await _verified_public_photos(db, root.id) if photos_consent else []
     public_status = "resolved" if root.status == "resolved" else (
         "in_progress" if root.status in {"assigned", "in_progress", "work_order_created", "execution"} else "open")
+    approved_summary = await db.scalar(text("SELECT approved_summary FROM public_grievance_search_documents WHERE grievance_id=:gid AND public_id=:pid AND publication_status='published' LIMIT 1"), {"gid": root.id, "pid": row.id})
     support_count = await db.scalar(
         select(func.count())
         .select_from(CommunitySupport)
@@ -363,6 +364,7 @@ async def projection(db, row):
         "reported_at": root.created_at,
         "support_count": int(support_count or 0),
         "verification_status": issue_status,
+        "summary": approved_summary if isinstance(approved_summary, str) and approved_summary.strip() else f"A public {c.name} issue has been reported.",
         "photos": photos,
     }
 
@@ -466,13 +468,14 @@ async def publish(db, gid, actor, enabled, public_summary=None):
         safe_summary = (public_summary or f"Municipal {c.name} issue reported in {public_area}").strip()
         if len(safe_summary) < 20 or len(safe_summary) > 600:
             fail(422, "A privacy-safe public summary between 20 and 600 characters is required")
-        embedding = await embed_public_text(safe_summary)
+        # Keep publication independent of model downloads and CPU inference.
+        # The duplicate-check endpoint lazily backfills embeddings later.
         await db.execute(text("""
             INSERT INTO public_grievance_search_documents
               (id,grievance_id,public_id,category,locality,approved_summary,publication_status,reviewed_at,summary_embedding,embedding_model,summary_reviewed_by,created_at,updated_at)
-            VALUES (gen_random_uuid(),:gid,:pid,:category,:locality,:summary,'published',now(),CAST(:embedding AS jsonb),:model,:reviewer,now(),now())
-            ON CONFLICT (grievance_id) DO UPDATE SET public_id=EXCLUDED.public_id,category=EXCLUDED.category,locality=EXCLUDED.locality,approved_summary=EXCLUDED.approved_summary,publication_status='published',reviewed_at=now(),withdrawn_at=NULL,summary_embedding=EXCLUDED.summary_embedding,embedding_model=EXCLUDED.embedding_model,summary_reviewed_by=EXCLUDED.summary_reviewed_by,updated_at=now()
-        """), {"gid":gid,"pid":row.id,"category":c.name[:120],"locality":public_area[:160],"summary":safe_summary,"embedding":__import__('json').dumps(embedding),"model":MODEL_NAME,"reviewer":actor.user_id})
+            VALUES (gen_random_uuid(),:gid,:pid,:category,:locality,:summary,'published',now(),NULL,NULL,:reviewer,now(),now())
+            ON CONFLICT (grievance_id) DO UPDATE SET public_id=EXCLUDED.public_id,category=EXCLUDED.category,locality=EXCLUDED.locality,approved_summary=EXCLUDED.approved_summary,publication_status='published',reviewed_at=now(),withdrawn_at=NULL,summary_embedding=NULL,embedding_model=NULL,summary_reviewed_by=EXCLUDED.summary_reviewed_by,updated_at=now()
+        """), {"gid":gid,"pid":row.id,"category":c.name[:120],"locality":public_area[:160],"summary":safe_summary,"reviewer":actor.user_id})
         audit(db, actor, "community.published", "grievance", gid, after={"public_id": str(row.id)})
         return {"status": "published", "id": str(row.id)}
 
@@ -482,12 +485,21 @@ async def possible_duplicates(db, actor, description, locality, category):
     citizen(actor)
     if not await active_citizen(db, actor.user_id): fail(403, "Active citizen account required")
     area = " ".join(locality.casefold().split())
-    rows = (await db.execute(text("SELECT public_id,category,locality,approved_summary,summary_embedding FROM public_grievance_search_documents WHERE publication_status='published' AND summary_embedding IS NOT NULL AND lower(category)=lower(:category) AND (lower(:area)=lower(locality) OR lower(:area) LIKE '%'||lower(locality)||'%' OR lower(locality) LIKE '%'||lower(:area)||'%') ORDER BY reviewed_at DESC LIMIT 250"), {"category":category,"area":area})).mappings().all()
+    rows = (await db.execute(text("SELECT grievance_id,public_id,category,locality,approved_summary,summary_embedding FROM public_grievance_search_documents WHERE publication_status='published' AND lower(category)=lower(:category) AND (lower(:area)=lower(locality) OR lower(:area) LIKE '%'||lower(locality)||'%' OR lower(locality) LIKE '%'||lower(:area)||'%') ORDER BY reviewed_at DESC LIMIT 100"), {"category":category,"area":area})).mappings().all()
     if not rows: return {"matches":[],"matching_basis":"multilingual_semantic_category_locality","semantic_search":True}
-    query_vector=await embed_public_text(description)
+    try:
+        query_vector=await embed_public_text(description)
+        pending=[row for row in rows if not isinstance(row["summary_embedding"],list) and isinstance(row["approved_summary"],str) and row["approved_summary"].strip()]
+        generated=await embed_public_texts([row["approved_summary"] for row in pending]) if pending else []
+        generated_by_public_id={}
+        for row,vector in zip(pending,generated):
+            generated_by_public_id[str(row["public_id"])]=vector
+            await db.execute(text("UPDATE public_grievance_search_documents SET summary_embedding=CAST(:embedding AS jsonb),embedding_model=:model,updated_at=now() WHERE grievance_id=:gid AND public_id=:pid AND publication_status='published' AND summary_embedding IS NULL"), {"embedding":__import__("json").dumps(vector),"model":MODEL_NAME,"gid":row["grievance_id"],"pid":row["public_id"]})
+    except Exception:
+        return {"matches":[],"matching_basis":"multilingual_semantic_category_locality","semantic_search":False,"note":"Public summary matching is temporarily unavailable. You can still submit your complaint."}
     ranked=[]
     for row in rows:
-        vector=row['summary_embedding']
+        vector=row["summary_embedding"] if isinstance(row["summary_embedding"],list) else generated_by_public_id.get(str(row["public_id"]))
         if isinstance(vector,list) and len(vector)==len(query_vector):
             score=sum(float(a)*float(b) for a,b in zip(query_vector,vector))
             if score>=0.55: ranked.append((score,row))

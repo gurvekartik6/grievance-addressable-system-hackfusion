@@ -71,7 +71,7 @@ async def check_publication(db):
         await incidents.publish(db, cases[0], reviewer, True)
     assert missing_consent.value.status_code == 409
     await incidents.set_public_consent(db, cases[0], actor, True)
-    publication = await incidents.publish(db, cases[0], reviewer, True)
+    publication = await incidents.publish(db, cases[0], reviewer, True, "A public water pipe issue has been reported in the approved locality.")
     pid = UUID(publication["id"])
     assert (await incidents.subscribe(db, pid, actor, True, True))["status"] == "subscribed"
     supporter = Principal(frozenset({("citizen:self", None)}), users[1])
@@ -84,6 +84,7 @@ async def check_publication(db):
     async with db.begin():
         views = (await incidents.listing(db, actor, 0))["incidents"]
         view = next(v for v in views if v["id"] == str(pid))
+        assert view["summary"] == "A public water pipe issue has been reported in the approved locality."
         assert view["affected"] and view["subscribed"]
         assert "Synthetic ward" not in str(view) and cases[0].hex not in str(view)
     await incidents.set_public_consent(db, cases[0], actor, False)
