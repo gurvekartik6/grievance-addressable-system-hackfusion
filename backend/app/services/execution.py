@@ -62,6 +62,19 @@ def record(db,g,actor,p,event,details):
     db.add_all([AuditLog(actor_user_id=actor.user_id,actor_type='user',action=event,subject_type='grievance',subject_id=g.id,policy_reference=str(p.id),correlation_id=str(uuid4()),after_snapshot=details),OutboxEvent(aggregate_type='grievance',aggregate_id=g.id,event_type=event,payload={'grievance_id':str(g.id),**details})])
 
 
+async def support_request_details(db,gid,target):
+    event=await db.scalar(select(AuditLog).where(
+        AuditLog.subject_type=='grievance',AuditLog.subject_id==gid,
+        AuditLog.action=='execution.support_requested',
+        AuditLog.after_snapshot['department_id'].astext==str(target)
+    ).order_by(AuditLog.created_at.desc(),AuditLog.id.desc()).limit(1))
+    snapshot=(event.after_snapshot or {}) if event else {}
+    valid=(snapshot.get('department_id')==str(target)
+        and len(str(snapshot.get('justification') or '').strip())>=15
+        and len(str(snapshot.get('required_action') or '').strip())>=10)
+    return snapshot if valid else {}
+
+
 async def assign(db,gid,version,actor, *, transaction=True):
     require_supervisor(actor)
     async with (db.begin() if transaction else nullcontext()):
@@ -106,6 +119,10 @@ async def create_order(db,gid,data,actor, *, transaction=True):
         dep=await db.get(Department,target)
         route=await db.scalar(select(GrievanceDepartment).where(GrievanceDepartment.grievance_id==gid,GrievanceDepartment.department_id==target,GrievanceDepartment.confirmation_status=='confirmed'))
         if not dep or not dep.is_active or not route: deny('Confirmed active routing required')
+        if target==d and route.involvement_type!='primary': deny('Primary routing required')
+        if target!=d:
+            if route.involvement_type!='supporting' or not await support_request_details(db,gid,target):
+                deny('Supporting route requires a documented justification and separate task')
         a=await acknowledged_assignment(db,gid,d)
         if target==d and a.assignee_user_id!=actor.user_id:
             raise HTTPException(403,'Assigned officer required')
@@ -133,6 +150,14 @@ async def update_order(db,gid,oid,data,actor, *, transaction=True):
         if g.status not in ('assigned','in_progress') or o.version!=data.version: deny()
         p=await approved(db,g,c,d)
         assignment=await acknowledged_assignment(db,gid,d)
+        if o.department_id!=d:
+            route=await db.scalar(select(GrievanceDepartment).where(
+                GrievanceDepartment.grievance_id==gid,
+                GrievanceDepartment.department_id==o.department_id,
+                GrievanceDepartment.involvement_type=='supporting',
+                GrievanceDepartment.confirmation_status=='confirmed'))
+            if not route or not await support_request_details(db,gid,o.department_id):
+                deny('Supporting work requires a documented justification and separate task')
         if o.department_id==d and assignment.assignee_user_id!=actor.user_id:
             raise HTTPException(403,'Assigned officer required')
         if o.created_at<assignment.assigned_at: deny('Work order belongs to a previous cycle')
@@ -148,24 +173,8 @@ async def update_order(db,gid,oid,data,actor, *, transaction=True):
 
 
 async def coordinate(db,gid,data,actor):
-    require_supervisor(actor)
-    async with db.begin():
-        g,c,d=await context(db,gid)
-        authorize(actor,d,g,c)
-        authorize(actor,data.department_id,g,c)
-        if g.status not in ('assigned','in_progress') or g.version!=data.version or data.department_id==d: deny()
-        p=await approved(db,g,c,d)
-        dep=await db.get(Department,data.department_id)
-        if not dep or not dep.is_active: deny('Department unavailable')
-        route=await db.scalar(select(GrievanceDepartment).where(GrievanceDepartment.grievance_id==gid,GrievanceDepartment.department_id==data.department_id))
-        if route:
-            if route.involvement_type!='supporting' or route.confirmation_status=='confirmed': deny()
-            route.confirmation_status='confirmed'
-        else:
-            db.add(GrievanceDepartment(grievance_id=gid,department_id=data.department_id,involvement_type='supporting',confirmation_status='confirmed'))
-        g.version+=1
-        record(db,g,actor,p,'execution.support_confirmed',{'department_id':str(data.department_id),'version':g.version})
-        return {'version':g.version}
+    """Compatibility endpoint: legacy callers now create a request, never a direct confirmation."""
+    return await request_support(db,gid,data,actor)
 
 async def designate(db,gid,data,actor,reassign=False, *, transaction=True):
     from backend.app.models.registry import User, UserRole, RolePermission, Permission, Role, DepartmentMembership
@@ -260,22 +269,35 @@ async def request_support(db,gid,data,actor,accept=False,cancel=False):
         department=await db.get(Department,target)
         if not department or (not cancel and not department.is_active): deny('Department unavailable')
         route=await db.scalar(select(GrievanceDepartment).where(GrievanceDepartment.grievance_id==gid,GrievanceDepartment.department_id==target).with_for_update())
+        request_snapshot=await support_request_details(db,gid,target)
+        has_justification=bool(request_snapshot)
         if cancel:
-            if not route or route.involvement_type!='supporting' or route.confirmation_status!='suggested': deny('Pending support request required')
+            if not route or route.involvement_type!='supporting': deny('Support route unavailable')
+            legacy_unverified=not has_justification
+            if route.confirmation_status!='suggested' and not (route.confirmation_status=='confirmed' and legacy_unverified):
+                deny('Pending or unverified support route required')
             route.confirmation_status='cancelled'
             event='execution.support_cancelled'
         elif accept:
             if not route or route.involvement_type!='supporting' or route.confirmation_status!='suggested': deny('Pending support request required')
+            if not has_justification: deny('A documented support justification and task are required')
             route.confirmation_status='confirmed'
             event='execution.support_confirmed'
         else:
+            justification=str(getattr(data,'justification','') or '').strip()
+            required_action=str(getattr(data,'required_action','') or '').strip()
+            if len(justification)<15 or len(required_action)<10:
+                deny('Explain why another department is necessary and specify its separate task')
             if route:
                 if route.involvement_type!='supporting' or route.confirmation_status!='cancelled': deny('Support route already exists')
                 route.confirmation_status='suggested'
             else: db.add(GrievanceDepartment(grievance_id=gid,department_id=target,involvement_type='supporting',confirmation_status='suggested'))
             event='execution.support_requested'
         g.version+=1
-        record(db,g,actor,p,event,{'department_id':str(target),'version':g.version})
+        details={'department_id':str(target),'version':g.version}
+        if event=='execution.support_requested':
+            details.update({'justification':justification,'required_action':required_action})
+        record(db,g,actor,p,event,details)
         return {'version':g.version,'status':'cancelled' if cancel else 'confirmed' if accept else 'suggested'}
 
 # Compatibility exports for existing worker, callers and regression suites.

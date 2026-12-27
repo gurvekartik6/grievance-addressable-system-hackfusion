@@ -268,7 +268,23 @@ def test_signed_identity_multi_role_grievance_lifecycle(monkeypatch):
                 started=await call("primary","PATCH",base+"/work-orders/"+oid,{"version":1,"status":"in_progress"})
                 await call("primary","PATCH",base+"/work-orders/"+oid,{"version":1,"status":"completed"},409)
                 case=await call("primary","GET","/workspace/grievances/"+str(gid)+"/department-detail")
-                requested=await call("reviewer","POST",base+"/support-requests",{"version":case["version"],"department_id":str(s)})
+                before_support=await call("primary","GET","/workspace/support-requests")
+                assert not any(row["case_id"]==str(gid) for row in before_support)
+                await call("reviewer","POST",base+"/support-requests",{"version":case["version"],"department_id":str(s)},422)
+                support_reason="The issue requires a separate municipal coordination action beyond the primary department's remit."
+                support_task="Inspect the municipal access obstruction and clear the affected public approach."
+                requested=await call("reviewer","POST",base+"/support-departments",{
+                    "version":case["version"],"department_id":str(s),
+                    "justification":support_reason,"required_action":support_task})
+                assert requested["status"]=="suggested"
+                await call("reviewer","POST",base+"/support-requests",{
+                    "version":requested["version"],"department_id":str(s),
+                    "justification":support_reason,"required_action":support_task},409)
+                pending_routes=await call("support","GET","/workspace/support-requests")
+                pending_route=next(row for row in pending_routes if row["case_id"]==str(gid))
+                assert pending_route["status"]=="suggested"
+                assert pending_route["justification"]==support_reason
+                assert pending_route["required_action"]==support_task
                 await call("reviewer","POST",base+"/support-requests/accept",{"version":requested["version"],"department_id":str(s)},403)
                 await call("primary","POST",base+"/resolution/propose",{"version":requested["version"],"text":"Premature resolution"},409)
                 accepted=await call("support","POST",base+"/support-requests/accept",{"version":requested["version"],"department_id":str(s)})

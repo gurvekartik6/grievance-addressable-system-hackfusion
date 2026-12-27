@@ -43,13 +43,18 @@ async def update(gid:UUID,oid:UUID,data:Update,key:str|None=Header(default=None,
 class SupportDepartment(Version):
     department_id:UUID
 
+class SupportRequest(SupportDepartment):
+    justification:str=Field(min_length=15,max_length=1200)
+    required_action:str=Field(min_length=10,max_length=1200)
+
 class OfficerDesignation(Version):
     assignee_user_id:UUID
     reason:str=Field(min_length=1,max_length=1000)
 
 @router.post('/{gid}/support-departments')
-async def support(gid:UUID,data:SupportDepartment,actor=Depends(principal),db=Depends(get_db_session)):
-    return await execution.coordinate(db,gid,data,actor)
+async def support(gid:UUID,data:SupportRequest,actor=Depends(principal),db=Depends(get_db_session)):
+    # Backward-compatible URL, but it must follow request -> receiving-department acceptance.
+    return await execution.request_support(db,gid,data,actor)
 
 @router.post('/{gid}/assignment/designate')
 async def designate(gid:UUID,data:OfficerDesignation,key:str|None=Header(default=None,alias='Idempotency-Key',min_length=1,max_length=200),actor=Depends(principal),db=Depends(get_db_session)):
@@ -74,7 +79,7 @@ async def reassign(gid:UUID,data:OfficerDesignation,actor=Depends(principal),db=
     return await execution.designate(db,gid,data,actor,reassign=True)
 
 @router.post('/{gid}/support-requests')
-async def request_support(gid:UUID,data:SupportDepartment,actor=Depends(principal),db=Depends(get_db_session)):
+async def request_support(gid:UUID,data:SupportRequest,actor=Depends(principal),db=Depends(get_db_session)):
     return await execution.request_support(db,gid,data,actor)
 
 @router.post('/{gid}/support-requests/accept')

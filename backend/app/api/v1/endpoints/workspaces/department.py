@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import select, or_, and_, func
 from backend.app.core.auth import principal
 from backend.app.infrastructure.database.session import get_db_session
-from backend.app.models.registry import Grievance, GrievanceCategory, Department, User, Assignment, WorkOrder, WorkOrderDependency
+from backend.app.models.registry import Grievance, GrievanceCategory, Department, User, Assignment, WorkOrder, WorkOrderDependency, AuditLog
 from backend.app.services.field_access import field_only, assigned_cases, require_assigned, require_supervisor
 from backend.app.services.worker_isolation import case_filter
 from backend.app.services.governance import context
@@ -69,6 +69,16 @@ async def support_requests(actor=Depends(principal),db=Depends(get_db_session),o
     rows=(await db.execute(q.order_by(GrievanceDepartment.created_at.desc(),GrievanceDepartment.id).offset(offset).limit(limit))).all()
     result=[]
     case_ids={g.id for _,g,_,_ in rows}
+    request_events=(await db.scalars(select(AuditLog).where(
+        AuditLog.subject_type=='grievance',AuditLog.subject_id.in_(case_ids),
+        AuditLog.action=='execution.support_requested'
+    ).order_by(AuditLog.created_at.desc(),AuditLog.id.desc()))).all() if case_ids else []
+    request_details={}
+    for event in request_events:
+        snapshot=event.after_snapshot or {}
+        department_id=snapshot.get('department_id')
+        if department_id:
+            request_details.setdefault((event.subject_id,department_id),snapshot)
     assignments=(await db.scalars(select(Assignment).where(Assignment.grievance_id.in_(case_ids),Assignment.status=='assigned').order_by(Assignment.assigned_at.desc(),Assignment.id))).all() if case_ids else []
     by_case={}
     for assignment in assignments:by_case.setdefault((assignment.grievance_id,assignment.department_id),assignment)
@@ -77,10 +87,19 @@ async def support_requests(actor=Depends(principal),db=Depends(get_db_session),o
     visible=[]
     for route,g,c,name in rows:
         protected=bool(g.is_sensitive or g.identity_hidden or c.sensitive or c.identity_hiding)
-        can_accept=actor.allows('execution:write',route.department_id) and (not protected or actor.allows('review:sensitive',route.department_id))
+        details=request_details.get((g.id,str(route.department_id)),{})
+        justification=str(details.get('justification') or '').strip()
+        required_action=str(details.get('required_action') or '').strip()
+        legacy_unverified=len(justification)<15 or len(required_action)<10
+        permitted=actor.allows('execution:write',route.department_id) and (not protected or actor.allows('review:sensitive',route.department_id))
+        can_accept=permitted and not legacy_unverified
         assignment=by_case.get((g.id,c.responsible_department_id))
-        visible.append((route,g,c,name,assignment,can_accept,protected))
-        if assignment and can_accept and route.confirmation_status=='confirmed':
+        can_cancel=(not field_only(actor) and
+            actor.allows('execution:write',c.responsible_department_id) and
+            (not protected or actor.allows('review:sensitive',c.responsible_department_id)) and
+            (route.confirmation_status=='suggested' or legacy_unverified))
+        visible.append((route,g,c,name,assignment,can_accept,protected,legacy_unverified,can_cancel,justification,required_action))
+        if assignment and permitted and not legacy_unverified and route.confirmation_status=='confirmed':
             scopes.append(and_(WorkOrder.grievance_id==g.id,
                                WorkOrder.department_id==route.department_id,
                                cycle_order_filter(assignment)))
@@ -102,11 +121,11 @@ async def support_requests(actor=Depends(principal),db=Depends(get_db_session),o
     blocked={oid for oid,_ in dependencies}
     now=datetime.now(timezone.utc)
     overdue={oid for oid,due in dependencies if due is not None and due<=now}
-    for route,g,c,name,assignment,can_accept,protected in visible:
+    for route,g,c,name,assignment,can_accept,protected,legacy_unverified,can_cancel,justification,required_action in visible:
         ready=bool(assignment and assignment.assignee_user_id and assignment.accepted_at)
         own=[]
         if assignment and can_accept and route.confirmation_status=='confirmed':
             for o in orders_by_pair.get((g.id,route.department_id),[]):
                 own.append({'overdue_dependency':o.id in overdue,'id':str(o.id),'title':o.title,'instructions':o.instructions,'status':o.status,'version':o.version,'blocked':o.id in blocked})
-        result.append({'execution_ready':ready,'id':str(route.id),'case_id':str(g.id),'reference':g.public_reference,'category':c.name,'version':g.version,'department_id':str(route.department_id),'department':name,'status':route.confirmation_status,'can_accept':can_accept and not field_only(actor),'can_cancel':not field_only(actor) and actor.allows('execution:write',c.responsible_department_id) and (not protected or actor.allows('review:sensitive',c.responsible_department_id)),'orders':own})
+        result.append({'execution_ready':ready,'id':str(route.id),'case_id':str(g.id),'reference':g.public_reference,'category':c.name,'version':g.version,'department_id':str(route.department_id),'department':name,'status':route.confirmation_status,'can_accept':can_accept and not field_only(actor),'can_cancel':can_cancel,'legacy_unverified':legacy_unverified,'justification':justification or None,'required_action':required_action or None,'orders':own})
     return result
