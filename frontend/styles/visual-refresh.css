@@ -1012,3 +1012,45 @@ html:not([data-service-theme="dark"]) body .civic-service .public-header .action
 @media(max-width:480px) {
  .civic-service .experience-home .public-directory .civic-categories {grid-template-columns:minmax(0,1fr)!important}
 }
+
+/* Community page heading: keep the title and supporting copy in one clear vertical hierarchy. */
+.civic-service .community-page .public-community-feed > .civic-section-heading {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: flex-start !important;
+  justify-content: flex-start !important;
+  gap: 12px !important;
+  margin: 0 0 30px !important;
+  text-align: left !important;
+}
+.civic-service .community-page .public-community-feed > .civic-section-heading h2 {
+  max-width: 100% !important;
+  margin: 0 !important;
+  color: #173b36 !important;
+  font-size: clamp(2.15rem, 4vw, 3.15rem) !important;
+  font-weight: 800 !important;
+  line-height: 1.08 !important;
+  letter-spacing: -.045em !important;
+  text-wrap: balance;
+}
+.civic-service .community-page .public-community-feed > .civic-section-heading p {
+  max-width: 62ch !important;
+  margin: 0 !important;
+  color: #465c56 !important;
+  font-size: clamp(.98rem, 1.25vw, 1.08rem) !important;
+  line-height: 1.65 !important;
+}
+@media (max-width: 640px) {
+  .civic-service .community-page .public-community-feed > .civic-section-heading {
+    gap: 9px !important;
+    margin-bottom: 24px !important;
+  }
+  .civic-service .community-page .public-community-feed > .civic-section-heading h2 {
+    font-size: clamp(2rem, 8vw, 2.65rem) !important;
+    line-height: 1.1 !important;
+  }
+  .civic-service .community-page .public-community-feed > .civic-section-heading p {
+    max-width: 100% !important;
+    font-size: .98rem !important;
+  }
+}
