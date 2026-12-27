@@ -53,3 +53,32 @@
 @media(prefers-reduced-motion:reduce){.community-post,.community-load-more{transition:none}.community-post:hover,.community-load-more:hover:not(:disabled){transform:none}}
 html[data-service-theme=dark] .community-post{box-shadow:0 8px 28px rgb(0 0 0 / 18%)}
 html[data-service-theme=dark] .community-post:hover{box-shadow:0 14px 34px rgb(0 0 0 / 28%)}
+
+/* Activity headers use an explicit high-contrast palette; do not inherit dark body text. */
+.public-community-feed .community-activity-post>.community-post-header{
+  background:var(--service-deep,#103f3d);
+  color:#fff;
+  border-bottom:1px solid rgb(255 255 255 / 18%);
+}
+.public-community-feed .community-activity-post .community-post-byline strong{
+  color:#fff;
+  font-weight:800;
+}
+.public-community-feed .community-activity-post .community-post-byline small{
+  color:rgb(255 255 255 / 86%);
+}
+.public-community-feed .community-activity-post .community-activity-avatar{
+  border-color:rgb(255 255 255 / 72%);
+  background:#f2fbf7;
+  color:#075b50;
+}
+.public-community-feed .community-activity-post .community-activity-type{
+  border-color:rgb(255 255 255 / 42%);
+  background:#e8f7f1;
+  color:#075b50;
+}
+@media(max-width:640px){
+  .public-community-feed .community-activity-post>.community-post-header{
+    align-items:center;
+  }
+}
