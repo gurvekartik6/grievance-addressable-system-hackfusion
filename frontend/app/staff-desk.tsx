@@ -28,6 +28,7 @@ export default function StaffDesk({ department, ...props }: WorkspaceProps & { d
     [filter, setFilter] = useState(emptyFilter);
   const detailPanel=useRef<HTMLDivElement>(null);
   const [selected, select] = useState<Detail | null>(null);
+  const [coordinationDraft,setCoordinationDraft] = useState<{caseId:string;version:number;departmentId:string;justification:string;requiredAction:string}|null>(null);
   const [cachedDetails, setCachedDetails] = useState<Record<string, Detail>>({});
   useEffect(()=>{
     if(!selected)return;
@@ -202,13 +203,14 @@ export default function StaffDesk({ department, ...props }: WorkspaceProps & { d
             </div>
             {selected && <div className="m45-case-detail case-reader" role="region" aria-label={selected.reference} tabIndex={-1} ref={detailPanel}><CaseActions
               key={selected.id + selected.version} {...props} item={selected} department={department}
+              onCoordinationRecommendation={(draft)=>{setCoordinationDraft(draft);select(null);change('coordination');}}
               back={back} refresh={() => open(selected.id)} act={act}
               /></div>}
           </div>
         ))}
       {department && show('team') && <Team {...props} />}
       {department && show('coordination') && (
-        <SupportRequests {...props} cases={cases} onChange={refresh} />
+        <SupportRequests {...props} cases={cases} onChange={refresh} initialDraft={coordinationDraft} onDraftConsumed={()=>setCoordinationDraft(null)} />
       )}
       {department && show('communityActivities') && <><DepartmentCommunityActivities {...props} /><CommunityVerificationDesk {...props} /></>}
       {department && show('jurisdiction') && (

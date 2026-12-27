@@ -68,3 +68,30 @@ def test_provider_failure_is_safe_and_never_matches_itself(monkeypatch):
     assert all(r['source_reference']!=source for r in result['semantic']['lexical_evidence'])
     observe.assert_awaited_once_with(False,'quota_exceeded')
     assert GeminiFailure('arbitrary secret').code=='assessment_failed'
+
+
+
+def test_coordination_analysis_returns_no_department_when_no_distinct_action():
+    from backend.app.agents.gemini import Gemini
+    response={'candidates':[{'content':{'parts':[{'text':'{"coordination_needed":false,"recommended_department_id":"none","reason":"The sanitation team can clear the blocked drain independently.","required_action":"No separate supporting task is necessary."}'}]}}]}
+    provider=Gemini(key='test-key',transport=lambda model,method,payload:response)
+    result=provider.analyze_coordination('A blocked roadside drain.', 'Public Sanitation', [
+        {'id':'water-id','name':'Water Supply'}
+    ])
+    assert result['coordination_needed'] is False
+    assert result['recommended_department_id']=='none'
+
+
+def test_coordination_analysis_only_accepts_supplied_supporting_department():
+    from backend.app.agents.gemini import Gemini, GeminiFailure
+    response={'candidates':[{'content':{'parts':[{'text':'{"coordination_needed":true,"recommended_department_id":"water-id","reason":"Drainage overflow is beside a drinking-water pipeline.","required_action":"Inspect the pipeline and test water quality."}'}]}}]}
+    provider=Gemini(key='test-key',transport=lambda model,method,payload:response)
+    result=provider.analyze_coordination('Drainage overflow near a water pipeline.', 'Public Sanitation', [
+        {'id':'water-id','name':'Water Supply'}
+    ])
+    assert result['coordination_needed'] is True
+    assert result['recommended_department_id']=='water-id'
+    invalid={'candidates':[{'content':{'parts':[{'text':'{"coordination_needed":true,"recommended_department_id":"unknown","reason":"Reason","required_action":"Action"}'}]}}]}
+    provider=Gemini(key='test-key',transport=lambda model,method,payload:invalid)
+    with pytest.raises(GeminiFailure):
+        provider.analyze_coordination('Complaint.', 'Public Sanitation', [{'id':'water-id','name':'Water Supply'}])

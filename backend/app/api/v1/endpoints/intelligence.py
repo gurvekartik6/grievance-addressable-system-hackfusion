@@ -257,3 +257,64 @@ def closed_sla(closed_at, due_at):
     if closed_at is None or due_at is None or closed_at.tzinfo is None or due_at.tzinfo is None:
         return 'closed_sla_unknown'
     return 'closed_within_sla' if closed_at <= due_at else 'closed_after_sla'
+
+
+@router.post('/workspace/grievances/{case_id}/coordination-analysis')
+async def coordination_analysis(case_id: UUID, data: dict, response: Response,
+                                actor=Depends(principal), db=Depends(get_db_session)):
+    """Coordinator-triggered advisory; it never changes grievance ownership."""
+    from sqlalchemy import select
+    from backend.app.models.registry import Department, AuditLog
+    from backend.app.services.field_access import require_supervisor
+    from backend.app.services.governance import context
+    from backend.app.services.execution import authorize
+    from backend.app.services.staff_roles import department_scope
+    from backend.app.core.rate_limits import take_quota
+    if not actor.user_id:
+        raise HTTPException(403, 'Department administrator required')
+    require_supervisor(actor)
+    if type(data) is not dict or set(data) != {'version'} or type(data.get('version')) is not int:
+        raise HTTPException(422, 'Invalid analysis request')
+    g, category, primary_id = await context(db, case_id)
+    authorize(actor, primary_id, g, category)
+    if department_scope(actor) != primary_id:
+        raise HTTPException(403, 'Department administrator required')
+    if data['version'] != g.version:
+        raise HTTPException(409, 'Version conflict')
+    if g.status not in ('triage', 'human_review', 'assignment_pending', 'assigned', 'in_progress'):
+        raise HTTPException(409, 'Case is not available for department analysis')
+    if g.is_sensitive or g.identity_hidden or category.sensitive or category.identity_hiding:
+        raise HTTPException(403, 'Protected grievances cannot be sent for external analysis')
+    primary = await db.get(Department, primary_id)
+    if primary is None or not primary.is_active:
+        raise HTTPException(409, 'Department unavailable')
+    departments = (await db.scalars(select(Department).where(
+        Department.is_active.is_(True), Department.id != primary_id
+    ).order_by(Department.name))).all()
+    options = [{'id': str(d.id), 'name': d.name} for d in departments]
+    if not options:
+        return {'coordination_needed': False, 'recommended_department_id': None,
+                'recommended_department': None, 'reason': 'No other active department is available.',
+                'required_action': '', 'primary_department': primary.name, 'case_version': g.version}
+    await take_quota(actor.user_id, 'gemini', 3, 60)
+    try:
+        import asyncio
+        result = await asyncio.to_thread(Gemini().analyze_coordination, g.description, primary.name, options)
+    except Exception:
+        raise HTTPException(503, 'Analysis is temporarily unavailable. Try again later.') from None
+    selected = next((d for d in options if d['id'] == result['recommended_department_id']), None)
+    if result['coordination_needed'] and selected is None:
+        raise HTTPException(503, 'Analysis returned an unavailable department.')
+    db.add(AuditLog(actor_user_id=actor.user_id, actor_type='user',
+        action='coordination.analysis_completed', subject_type='grievance', subject_id=g.id,
+        after_snapshot={'case_version': g.version, 'coordination_needed': result['coordination_needed'],
+            'recommended_department_id': selected['id'] if selected else None,
+            'reason': result['reason'], 'required_action': result['required_action'] if selected else None,
+            'provider': 'gemini'}))
+    await db.commit()
+    response.headers['Cache-Control'] = 'no-store'
+    return {'coordination_needed': result['coordination_needed'],
+        'recommended_department_id': selected['id'] if selected else None,
+        'recommended_department': selected['name'] if selected else None,
+        'reason': result['reason'], 'required_action': result['required_action'] if selected else '',
+        'primary_department': primary.name, 'case_version': g.version}

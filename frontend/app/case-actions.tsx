@@ -1,6 +1,7 @@
 'use client';
 import { useState } from 'react';
 import { tr } from '../lib/i18n';
+import { request } from '../lib/api';
 import VoiceInput from './voice-input';
 import IncidentView from './incident-view';
 import { PhotoPairInput, RecordedObservation, type PhotoInput } from './evidence-comparison';
@@ -36,7 +37,9 @@ export type Detail = {
   life?: Lifecycle;
   assignment?: { designated: boolean; acknowledged: boolean; assigned_to_me: boolean };
 };
+type Analysis = {coordination_needed:boolean;recommended_department_id:string|null;recommended_department:string|null;reason:string;required_action:string;primary_department:string;case_version:number};
 type Props = WorkspaceProps & {
+  onCoordinationRecommendation?: (value:{caseId:string;version:number;departmentId:string;justification:string;requiredAction:string})=>void;
   item: Detail;
   department: boolean;
   back: () => void;
@@ -63,7 +66,7 @@ export default function CaseActions({
     [after, setAfter] = useState('');
   const [photos, update] = useState<PhotoInput>({}),
     [photoBusy, setPhotoBusy] = useState(false);
-  const [more, setMore] = useState(false);
+  const [more, setMore] = useState(false);\n  const [analysis,setAnalysis] = useState<Analysis|null>(null);\n  const [analysisBusy,setAnalysisBusy] = useState(false);\n  const [analysisError,setAnalysisError] = useState('');
   const [officerQuery,setOfficerQuery]=useState('');
   const { version, status, assignment, life } = g;
   const active = ['assigned', 'in_progress'].includes(status);
@@ -115,6 +118,13 @@ export default function CaseActions({
           </p>
         )}
       </article>
+      {department && <div className="desk-card">
+        <h3>{t('Problem analysis')}</h3>
+        <p>{t('Check whether another department needs to perform a separate task.')}</p>
+        <button type="button" disabled={analysisBusy} onClick={async()=>{setAnalysisBusy(true);setAnalysisError('');setAnalysis(null);try{const result=await request<Analysis>(token,'/workspace/grievances/'+encodeURIComponent(g.id)+'/coordination-analysis','POST',{version:g.version});setAnalysis(result);}catch{setAnalysisError(t('Analysis is temporarily unavailable. Refresh the case and try again.'));}finally{setAnalysisBusy(false);}}}>{analysisBusy?t('Analyzing...'):t('Analyze Problem')}</button>
+        {analysisError&&<p role="alert">{analysisError}</p>}
+        {analysis&&<div className="case-reply" role="status">{analysis.coordination_needed?<><strong>{t('Additional department recommended')}: {t(analysis.recommended_department||'')}</strong><p>{analysis.reason}</p><p><b>{t('Suggested supporting task')}:</b> {analysis.required_action}</p><button type="button" disabled={!analysis.recommended_department_id||!onCoordinationRecommendation||!['assigned','in_progress'].includes(g.status)} onClick={()=>onCoordinationRecommendation?.({caseId:g.id,version:g.version,departmentId:analysis.recommended_department_id!,justification:analysis.reason,requiredAction:analysis.required_action})}>{t('Continue to Coordination')}</button>{!['assigned','in_progress'].includes(g.status)&&<small>{t('Assign the grievance first to continue with coordination.')}</small>}</>:<><strong>{t('No additional department required')}</strong><p>{analysis.reason}</p></>}</div>}
+      </div>}
       {department ? (
         <div className="desk-card">
           {waiting && <p>{t('Independent dispute review required before new assignment')}</p>}
