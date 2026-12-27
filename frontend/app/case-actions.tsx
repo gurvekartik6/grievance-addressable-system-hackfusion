@@ -55,6 +55,7 @@ export default function CaseActions({
   department,
   back,
   refresh,
+  onCoordinationRecommendation,
 }: Props) {
   const t = (s: string) => tr(lang, s);
   const [officer, setOfficer] = useState(''),
