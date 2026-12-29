@@ -183,7 +183,7 @@ if(!online){
  const encryptedPayload=await encryptOfflineValue(payload,offlineSession.passphrase);
  await enqueueOfflineOperation({operationId,accountBinding:offlineSession.accountBinding,actorRole:'citizen',
   entityType:'grievance_draft',entityId:localId,commandType:'CITIZEN_CREATE_DRAFT',payloadVersion:1,
-  encryptedPayload,encryptionKeyId:'pbkdf2-aes-gcm-v1',baseVersion:null,dependsOn:[],
+  encryptedPayload,encryptionKeyId:'pbkdf2-aes-gcm-v1',baseVersion:null,dependsOn:[profileOperationId],
   createdAtClient:new Date().toISOString(),attemptCount:0,nextAttemptAt:Date.now(),
   syncState:'queued',lastErrorCode:null,serverReceipt:null});
  const missing=[...(!fields.description.trim()?['description']:[]),...(!fields.locality_reference.trim()?['locality_reference']:[]),...(!fields.category_candidate?['category_candidate']:[])];

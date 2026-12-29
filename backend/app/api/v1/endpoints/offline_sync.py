@@ -6,11 +6,12 @@ operation; clients retry unknown outcomes with the same operation_id.
 import json
 from datetime import datetime, timezone
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert
 from backend.app.core.auth import principal
 from backend.app.infrastructure.database.session import get_db_session
 from backend.app.models.registry import (
@@ -19,6 +20,7 @@ from backend.app.models.registry import (
     GrievanceAttachment,
     GrievanceCategory,
     GrievanceStatusHistory,
+    IdempotencyRecord,
 )
 from backend.app.services.worker_isolation import case_filter
 
@@ -29,7 +31,10 @@ class OfflineCommand(BaseModel):
     model_config = ConfigDict(extra="forbid")
     operation_id: UUID
     command_type: str = Field(min_length=1, max_length=80)
+    entity_type: str = Field(min_length=1, max_length=80)
     entity_id: UUID | None = None
+    payload_version: int = Field(ge=1, le=1)
+    base_version: int | None = Field(default=None, ge=0)
     payload: dict[str, Any]
     depends_on: list[UUID] = Field(default_factory=list, max_length=20)
 
@@ -51,27 +56,62 @@ async def synchronize(data: OfflineBatch, response: Response,
     ids = [item.operation_id for item in data.operations]
     if len(set(ids)) != len(ids):
         raise HTTPException(422, "Duplicate operation IDs in batch")
+    if any(item.operation_id in item.depends_on or len(set(item.depends_on)) != len(item.depends_on) for item in data.operations):
+        raise HTTPException(422, "Invalid offline operation dependencies")
 
     results = []
     acknowledged_in_batch: set[UUID] = set()
     for item in data.operations:
-        if any(dep in ids and dep not in acknowledged_in_batch for dep in item.depends_on):
+        dependency_pending = any(dep in ids and dep not in acknowledged_in_batch for dep in item.depends_on)
+        if not dependency_pending:
+            for dependency in item.depends_on:
+                completed_dependency = await db.scalar(select(IdempotencyRecord.id).where(
+                    IdempotencyRecord.idempotency_key == "offline:" + str(dependency),
+                    IdempotencyRecord.status == "completed",
+                ).limit(1))
+                if completed_dependency is None:
+                    dependency_pending = True
+                    break
+        if dependency_pending:
             results.append({"operation_id": str(item.operation_id), "outcome": "deferred",
                             "error_code": "DEPENDENCY_NOT_ACKNOWLEDGED"})
             continue
         try:
             payload = item.payload
             key = "offline:" + str(item.operation_id)
+            expected_entity = (
+                "citizen_profile" if item.command_type == "CITIZEN_SAVE_PROFILE" else
+                "grievance_draft" if item.command_type in ("CITIZEN_CREATE_DRAFT", "CITIZEN_CONFIRM_DRAFT") else
+                "grievance" if item.command_type in (
+                    "DEPARTMENT_ASSIGN_OFFICER", "OFFICER_CREATE_WORK_ORDER", "OFFICER_UPDATE_WORK_ORDER",
+                    "OFFICER_PROPOSE_RESOLUTION", "OFFICER_APPROVE_RESOLUTION",
+                    "CITIZEN_ACCEPT_RESOLUTION", "CITIZEN_DISPUTE_RESOLUTION",
+                ) else None
+            )
+            if expected_entity is None or item.entity_type != expected_entity:
+                raise HTTPException(422, "Offline command entity type mismatch")
+            version_value = payload.get("expected_draft_version") if item.command_type == "CITIZEN_CONFIRM_DRAFT" else payload.get("version")
+            versioned = item.command_type not in ("CITIZEN_SAVE_PROFILE", "CITIZEN_CREATE_DRAFT")
+            if versioned and (not isinstance(version_value, int) or isinstance(version_value, bool) or item.base_version != version_value):
+                raise HTTPException(409, "Offline base version does not match the submitted command version")
+            if not versioned and item.base_version is not None:
+                raise HTTPException(422, "Unexpected base version for this offline command")
             if item.command_type == "CITIZEN_SAVE_PROFILE":
                 if not actor.allows("citizen:self"):
                     raise HTTPException(403, "Citizen permission required")
                 from backend.app.schemas.citizen import Profile
                 from backend.app.services.citizen_service import CitizenService
-                profile = await CitizenService(db, actor.user_id).save_profile(
-                    Profile.model_validate(payload)
+                from backend.app.services.idempotency import execute_idempotent
+                body = Profile.model_validate(payload)
+                async def save_profile_operation():
+                    stmt = insert(Citizen).values(user_id=actor.user_id, citizen_reference=uuid4().hex, **body.model_dump())
+                    await db.execute(stmt.on_conflict_do_update(index_elements=[Citizen.user_id], set_=body.model_dump()))
+                    profile = await db.scalar(select(Citizen).where(Citizen.user_id == actor.user_id))
+                    return {"full_name": profile.full_name, "preferred_language": profile.preferred_language}
+                result = await execute_idempotent(
+                    db, actor_id=actor.user_id, scope="citizen.profile.save", key=key,
+                    request_value=body.model_dump(mode="json"), operation=save_profile_operation,
                 )
-                result = {"full_name": profile.full_name,
-                          "preferred_language": profile.preferred_language}
             elif item.command_type == "CITIZEN_CREATE_DRAFT":
                 from backend.app.schemas.citizen import DraftCreate
                 from backend.app.services.citizen_service import CitizenService

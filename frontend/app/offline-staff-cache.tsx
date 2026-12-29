@@ -27,13 +27,14 @@ export default function OfflineStaffCache<T>({
 
   useEffect(() => {
     let active = true;
+    AccountBinding(''); Unlocked(false); Secret('');
     draftSlot(token).then(binding => { if (active) AccountBinding(binding); })
       .catch(() => { if (active) Message('Offline identity binding unavailable.'); });
     return () => { active = false; };
   }, [token]);
 
   useEffect(() => {
-    if (!unlocked || !secret || !accountBinding) return;
+    if (!unlocked || !secret || !accountBinding || !navigator.onLine) return;
     const timer = window.setTimeout(() => {
       void saveOfflineSnapshot({
         accountBinding, role, resource: 'staff-queue-v1',
@@ -48,6 +49,7 @@ export default function OfflineStaffCache<T>({
     if (secret.length < 12 || !accountBinding) return;
     Busy(true); Message('');
     try {
+      if (await draftSlot(token) !== accountBinding) throw new Error('Offline account does not match the active session.');
       if (await hasOfflineDeviceEncryption()) await unlockOfflineDevice(secret);
       else await initializeOfflineDevice(secret);
       if (navigator.onLine) {
@@ -60,10 +62,9 @@ export default function OfflineStaffCache<T>({
           accountBinding, role, resource: 'staff-queue-v1', passphrase: secret,
         });
         if (!snapshot) throw new Error('No offline worklist is available on this device yet.');
+        if (snapshot.expired) { Message('This offline worklist has expired. Reconnect to fetch a fresh authorized worklist before using it.'); return; }
         restore(snapshot.value);
-        Message(snapshot.expired
-          ? 'Restored an expired snapshot. Reconnect to refresh authorization before acting.'
-          : 'Encrypted offline worklist restored. Offline actions remain proposals.');
+        Message('Encrypted offline worklist restored. Offline actions remain proposals.');
       }
       Unlocked(true);
       onUnlock?.({ accountBinding, passphrase: secret });
@@ -76,6 +77,7 @@ export default function OfflineStaffCache<T>({
     if (!accountBinding || secret.length < 12) return;
     Busy(true); Message('');
     try {
+      if (await draftSlot(token) !== accountBinding) throw new Error('Offline account does not match the active session.');
       const summary = await synchronizeOfflineOperations({
         accountBinding, passphrase: secret,
         transport: createJanSahayakSyncTransport(token), batchSize: 20,

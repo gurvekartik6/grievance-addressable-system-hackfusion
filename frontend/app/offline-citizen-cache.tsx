@@ -22,16 +22,16 @@ export default function OfflineCitizenCache<T>({
  const [unlocked,Unlocked]=useState(false);
  const [message,Message]=useState('');
  const [busy,Busy]=useState(false);
- useEffect(()=>{let active=true;draftSlot(token).then(value=>{if(active)Binding(value)}).catch(()=>{if(active)Message('Offline account binding unavailable.')});return()=>{active=false}},[token]);
+ useEffect(()=>{let active=true;Binding('');Unlocked(false);Secret('');draftSlot(token).then(value=>{if(active)Binding(value)}).catch(()=>{if(active)Message('Offline account binding unavailable.')});return()=>{active=false}},[token]);
  useEffect(()=>{
-  if(!unlocked||!binding||!secret)return;
+  if(!unlocked||!binding||!secret||!online)return;
   void saveOfflineSnapshot({accountBinding:binding,role:'citizen',resource:'citizen-tracking-v1',value,passphrase:secret,ttlMs:48*60*60*1000})
    .then(()=>Message('Encrypted citizen tracking snapshot refreshed.'))
    .catch(()=>Message('Could not refresh the encrypted tracking snapshot.'));
  },[value,unlocked,online,binding,secret]);
  async function syncQueued(){
   if(!online||!binding||!secret)return;Busy(true);Message('');
-  try{const summary=await synchronizeOfflineOperations({accountBinding:binding,passphrase:secret,transport:createJanSahayakSyncTransport(token),batchSize:20});
+  try{if(await draftSlot(token)!==binding)throw new Error('Offline account does not match the active session.');const summary=await synchronizeOfflineOperations({accountBinding:binding,passphrase:secret,transport:createJanSahayakSyncTransport(token),batchSize:20});
    Message(`${summary.acknowledged} ${t('actions synchronized')}; ${summary.conflicts} ${t('conflicts')}; ${summary.rejected} ${t('rejected')}; ${summary.deferred} ${t('waiting')}.`);
    if(summary.acknowledged)onSynced?.({accountBinding:binding,passphrase:secret});
   }catch{Message('Sync outcome is unknown. Reconnect and retry safely.');}finally{Busy(false)}
@@ -40,11 +40,18 @@ export default function OfflineCitizenCache<T>({
   if(secret.length<12||!binding)return;
   Busy(true);Message('');
   try{
+   if(await draftSlot(token)!==binding)throw new Error('Offline account does not match the active session.');
    if(await hasOfflineDeviceEncryption())await unlockOfflineDevice(secret);
    else await initializeOfflineDevice(secret);
-   const snapshot=await readOfflineSnapshot<T>({accountBinding:binding,role:'citizen',resource:'citizen-tracking-v1',passphrase:secret});
-   if(snapshot){restore(snapshot.value);Message(snapshot.expired?'Restored an expired snapshot. Reconnect to refresh before taking action.':'Encrypted tracking snapshot restored.');}
-   else Message('Device encryption enabled. Your current tracking records will be saved while online.');
+   if(online){
+    await saveOfflineSnapshot({accountBinding:binding,role:'citizen',resource:'citizen-tracking-v1',value,passphrase:secret,ttlMs:48*60*60*1000});
+    Message('Fresh server-authorized tracking data encrypted on this device.');
+   }else{
+    const snapshot=await readOfflineSnapshot<T>({accountBinding:binding,role:'citizen',resource:'citizen-tracking-v1',passphrase:secret});
+    if(snapshot?.expired){Message('This offline snapshot has expired. Reconnect to load a fresh authorized copy before using tracking.');return;}
+    if(snapshot){restore(snapshot.value);Message('Encrypted tracking snapshot restored.');}
+    else {Message('No saved tracking snapshot is available yet. Reconnect to load your records before going offline.');return;}
+   }
    Unlocked(true);onUnlock?.({accountBinding:binding,passphrase:secret});
   }catch{Message('Could not unlock the offline workspace. Check the device passphrase.');}
   finally{Busy(false)}

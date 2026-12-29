@@ -35,6 +35,7 @@ export type OfflineOperation = {
   syncState: OfflineSyncState;
   lastErrorCode: string | null;
   serverReceipt: string | null;
+  syncStartedAt?: number;
 };
 
 const DB_NAME = 'jansahayak-offline-workflows';
@@ -181,6 +182,23 @@ export async function updateOfflineOperation(
       resolve(next);
     };
     request.onerror = () => reject(request.error ?? new Error('Could not update offline operation.'));
+  });
+}
+
+export async function claimQueuedOfflineOperation(operationId: string, accountBinding: string, now = Date.now()): Promise<OfflineOperation | null> {
+  if (!validId(operationId) || !accountBinding) throw new Error('Invalid operation claim.');
+  return transact<OfflineOperation | null>(OPERATIONS, 'readwrite', (store, resolve, reject) => {
+    const request = store.getAll();
+    request.onsuccess = () => {
+      const rows = request.result as OfflineOperation[];
+      const current = rows.find(row => row.operationId === operationId && row.accountBinding === accountBinding);
+      if (!current || current.syncState !== 'queued' || current.nextAttemptAt > now) { resolve(null); return; }
+      const acknowledged = new Set(rows.filter(row => row.accountBinding === accountBinding && row.syncState === 'acknowledged').map(row => row.operationId));
+      if (!current.dependsOn.every(id => acknowledged.has(id))) { resolve(null); return; }
+      const claimed: OfflineOperation = { ...current, syncState: 'uploading', attemptCount: current.attemptCount + 1, syncStartedAt: now };
+      store.put(claimed); resolve(claimed);
+    };
+    request.onerror = () => reject(request.error ?? new Error('Could not claim offline operation.'));
   });
 }
 
