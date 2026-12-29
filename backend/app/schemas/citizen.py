@@ -1,6 +1,7 @@
 from typing import Literal
 from uuid import UUID
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator, StrictBool
+
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, model_validator
 
 
 class Strict(BaseModel):
@@ -18,6 +19,8 @@ class DraftFields(Strict):
     category_candidate: UUID | None = None
     latitude: float | None = Field(None, ge=-90, le=90)
     longitude: float | None = Field(None, ge=-180, le=180)
+    # Versioned policy questions are stored by their stable field_id.
+    policy_answers: dict[str, object] = Field(default_factory=dict)
 
     @model_validator(mode="after")
     def coordinates_are_paired(self):
@@ -53,7 +56,4 @@ class Confirm(Strict):
         return value
 
     @model_validator(mode="after")
-    def photo_consent_requires_public_consent(self):
-        if self.public_photos_consent and not self.public_sharing_consent:
-            raise ValueError("Photo sharing requires public community sharing consent")
-        return self
+    def photo_consent_requires_public_c...[truncated]

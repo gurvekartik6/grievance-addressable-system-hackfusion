@@ -22,135 +22,17 @@ import VoiceInput from './voice-input';
 import {CitizenAssistant,CitizenProgress} from './agent-experience';
 import {CaseFacts,CaseHistory} from './case-presentation';
 export default function CitizenWorkspace(props:WorkspaceProps){
- const {token,lang,w,logout}=props;
- const {online,lowData}=usePwa();
- useEffect(()=>{const phone=process.env.NEXT_PUBLIC_EXOTEL_NUMBER;try{if(phone&&/^\+[1-9]\d{7,14}$/.test(phone))localStorage.setItem("js-helpline",phone);else localStorage.removeItem("js-helpline")}catch{}},[]);
- const controller=useWorkspaceController(props,'chat');
- const [telephone,Telephone]=useState(false);
- const [publicSharingConsent,PublicSharingConsent]=useState(false);
- const [publicPhotosConsent,PublicPhotosConsent]=useState(false);
- const [registrationEvidence,RegistrationEvidenceState]=useState(emptySite),[evidenceBusy,EvidenceBusy]=useState(false),[evidenceError,EvidenceError]=useState(''),[evidenceSaved,EvidenceSaved]=useState(false);
- const intakeLabels={en:['AI chatbot','Registration form','Telephone registration'],hi:['à¤à¤†à¤ˆ à¤šà¥ˆà¤Ÿà¤¬à¥‰à¤Ÿ','à¤ªà¤‚à¤œà¥€à¤•à¤°à¤£ à¤«à¥‰à¤°à¥à¤®','à¤«à¥‹à¤¨ à¤¸à¥‡ à¤¶à¤¿à¤•à¤¾à¤¯à¤¤ à¤¦à¤°à¥à¤œ à¤•à¤°à¥‡à¤‚'],mr:['à¤à¤†à¤¯ à¤šà¥…à¤Ÿà¤¬à¥‰à¤Ÿ','à¤¨à¥‹à¤‚à¤¦à¤£à¥€ à¤«à¥‰à¤°à¥à¤®','à¤«à¥‹à¤¨à¤¦à¥à¤µà¤¾à¤°à¥‡ à¤¤à¤•à¥à¤°à¤¾à¤° à¤¨à¥‹à¤‚à¤¦à¤µà¤¾'],gu:['àªàª†àªˆ àªšà«‡àªŸàª¬à«‹àªŸ','àª¨à«‹àª‚àª§àª£à«€ àª«à«‹àª°à«àª®','àª«à«‹àª¨ àª¦à«àªµàª¾àª°àª¾ àª«àª°àª¿àª¯àª¾àª¦ àª¨à«‹àª‚àª§àª¾àªµà«‹'],te:['à°à° à°šà°¾à°Ÿà±â€Œà°¬à°¾à°Ÿà±','à°¨à°®à±‹à°¦à± à°«à°¾à°°à°‚','à°«à±‹à°¨à± à°¦à±à°µà°¾à°°à°¾ à°«à°¿à°°à±à°¯à°¾à°¦à± à°¨à°®à±‹à°¦à±']}[lang];
- const {View,busy,InitialLoaded,api,run,submit,show,matches}=controller;
- const [voiceTranscript,VoiceTranscript]=useState(''),[progressId,ProgressId]=useState('');
- const [name,N]=useState(''),[categories,C]=useState<Category[]>([]),[fields,F]=useState<Fields>(empty),[draft,D]=useState<Draft|null>(null),[confirmed,CF]=useState(false),[receipt,R]=useState<unknown>(null),[savedDrafts,SavedDrafts]=useState<Draft[]|null>(null),[draftOffset,DraftOffset]=useState(0),[cases,setCases]=useState<Case[]>([]),[ref,Ref]=useState('');
- const [referenceMatches,ReferenceMatches]=useState<Case[]>([]),[referenceSearching,ReferenceSearching]=useState(false);
- const referenceSelection=useRef(false);
- const [sync,setSync]=useState(''),[device,setDevice]=useState<DeviceDraft|null>(null);
- function CS(items:Case[]){setCases(items);setSync(new Date().toISOString())}
- async function recover(d:DeviceDraft){
-  if(d.photo&&!/^data:image\/(jpeg|png|webp);base64,/.test(d.photo))throw Error();
-  const linked=await vault('link:'+d.id);
-  const saved=linked?await api<Draft>('/citizen/drafts/'+encodeURIComponent(linked)):null;
-  if(saved?.status==='submitted'&&!saved.receipt)throw Error();
-  setDevice(d);D(saved);DraftOperationId('');ConfirmationOperationId('');CF(false);R(saved?.receipt||null);VoiceTranscript('');
-  const useServer=saved&&(saved.receipt||window.confirm('Resume the online version? Cancel to review your device edits instead.'));
-  F(saved&&useServer?saved.draft_fields:{...empty,...saved?.draft_fields,description:d.text,locality_reference:d.place});
- }
- async function attach(){
-  const id=(receipt as {grievance_id?:string})?.grievance_id;
-  if(!device||!id)throw new ClientInputError('Use Site Evidence with your tracking reference.');
-  if(!window.confirm('Share this public site evidence with the department? Do not include private information.'))return false as const;
-  await api('/citizen/grievances/'+encodeURIComponent(id)+'/site-evidence','POST',{
-   latitude:null,longitude:null,landmark:device.landmark||'',photo:device.photo?.split(',')[1]||null,consent:true
-  });
-  setDevice(null);
- }
- const [caseOffset,CaseOffset]=useState(0),[timeline,Timeline]=useState<{status:string;at:string}[]>([]),[timelineId,TimelineId]=useState('');
- const [life,Life]=useState<Lifecycle|null>(null),[lifeId,LifeId]=useState(''),[lifeText,LifeText]=useState('');
- const [trackingError,TrackingError]=useState(false);
- const [offlineSession,OfflineSession]=useState<{accountBinding:string;passphrase:string}|null>(null);
- const [draftOperationId,DraftOperationId]=useState('');
- const [confirmationOperationId,ConfirmationOperationId]=useState('');
- const [trackingLoading,TrackingLoading]=useState(false);
- const refreshLock=useRef(false);
- const selected=cases.find(c=>c.grievance_id===lifeId);
- const displayedCases=ref.trim().length>0?referenceMatches:cases;
- const trackingVisible=show('tracking');
- useEffect(()=>{
-  if(!trackingVisible||!online||lowData)return;
-  let active=true;
-  const refresh=async()=>{
-   if(!active||refreshLock.current||busy||document.hidden)return;
-   refreshLock.current=true;
-   try{
-    const items=await api<Case[]>('/citizen/grievances?offset='+caseOffset+'&limit=50');
-    if(active){CS(items);TrackingError(false)}
-   }catch{if(active)TrackingError(true)}
-   finally{refreshLock.current=false}
-  };
-  const timer=setInterval(()=>void refresh(),30000);
-  const visible=()=>{if(!document.hidden)void refresh()};
-  document.addEventListener('visibilitychange',visible);
-  return()=>{active=false;clearInterval(timer);document.removeEventListener('visibilitychange',visible)};
- },[trackingVisible,online,lowData,token,caseOffset,busy]);
- useEffect(()=>{
-  if(referenceSelection.current){referenceSelection.current=false;ReferenceSearching(false);return}
-  const prefix=ref.trim();
-  if(prefix.length<1||!online){ReferenceMatches([]);ReferenceSearching(false);return}
-  let active=true;
-  const timer=setTimeout(async()=>{
-   ReferenceSearching(true);
-   try{
-    const items=await api<Case[]>('/citizen/grievances?prefix='+encodeURIComponent(prefix)+'&limit=100');
-    if(active)ReferenceMatches(items);
-   }catch{if(active)ReferenceMatches([])}
-   finally{if(active)ReferenceSearching(false)}
-  },250);
-  return()=>{active=false;clearTimeout(timer)};
- },[ref,online,token]);
- const lifeBase=(id:string)=>'/citizen/grievances/'+encodeURIComponent(id);
- const clearSelection=()=>{ProgressId('');Timeline([]);TimelineId('');Life(null);LifeId('');LifeText('')};
- const loadLife=async(id:string)=>{if(id!==lifeId){Life(null);LifeText('')}LifeId(id);Life(await api<Lifecycle>(lifeBase(id)+'/lifecycle'))};
- const openDetails=async(c:Case)=>{
-  TrackingLoading(true);TrackingError(false);
-  if(lifeId!==c.grievance_id){Timeline([]);TimelineId('');ProgressId('')}
-  try{
-   const results=await Promise.allSettled([loadLife(c.grievance_id),api<{status:string;at:string}[]>('/citizen/grievances/'+encodeURIComponent(c.tracking_reference)+'/timeline').then(events=>{Timeline(events);TimelineId(c.grievance_id)})]);
-   if(results.some(result=>result.status==='rejected'))TrackingError(true);
-  }finally{TrackingLoading(false)}
- };
- const actLife=async(path:string,body:unknown):Promise<false|void>=>{
-  if(!window.confirm(tr(lang,'Submit this action?')))return false as const;
-  if(!online){
-   if(!offlineSession)throw new ClientInputError('Unlock the encrypted offline tracking workspace before queuing this decision.');
-   const commandType=path.endsWith('/resolution/accept')?'CITIZEN_ACCEPT_RESOLUTION':path.endsWith('/resolution/dispute')?'CITIZEN_DISPUTE_RESOLUTION':'';
-   if(!commandType)throw new ClientInputError('This lifecycle action must be completed online.');
-   const operationId=crypto.randomUUID();
-   const encryptedPayload=await encryptOfflineValue(body,offlineSession.passphrase);
-   await enqueueOfflineOperation({operationId,accountBinding:offlineSession.accountBinding,actorRole:'citizen',
-    entityType:'grievance',entityId:lifeId,commandType,payloadVersion:1,
-    encryptedPayload,encryptionKeyId:'pbkdf2-aes-gcm-v1',
-    baseVersion:life?.version??null,dependsOn:[],createdAtClient:new Date().toISOString(),
-    attemptCount:0,nextAttemptAt:Date.now(),syncState:'queued',lastErrorCode:null,serverReceipt:null});
-   LifeText('');
-   controller.M('Decision securely queued. It is not official until the server acknowledges it after reconnection.');
-   return;
-  }
-  await api(lifeBase(lifeId)+path,'POST',body);Life(null);LifeText('');Timeline([]);TimelineId('');
-  CS(await api<Case[]>('/citizen/grievances?offset='+caseOffset+'&limit=50'));await loadLife(lifeId)
- };
- async function loadCategories(){
-  const result:Category[]=[];
-  for(let offset=0;offset<10000;offset+=100){
-   const page=await api<Category[]>('/categories?limit=100&offset='+offset);result.push(...page);
-   if(page.length<100)return result;
-  }
-  throw new ApiError(503);
- }
- useEffect(()=>{if(!online||controller.initialLoaded)return;void run(async()=>{const results=await Promise.allSettled([loadCategories().then(C),api<Case[]>('/citizen/grievances').then(CS),api<{profile:{full_name:string}|null}>('/me').then(me=>N(old=>old||me.profile?.full_name||''))]);const failed=results.find(result=>result.status==='rejected');if(failed?.status==='rejected')throw failed.reason;InitialLoaded(true)},true)},[token,online]);
- useEffect(()=>{let intent=new URLSearchParams(window.location.search).get('view');try{intent=intent||sessionStorage.getItem('jansahayak.citizen-view');sessionStorage.removeItem('jansahayak.citizen-view')}catch{}if(intent==='tracking'||intent==='register'||intent==='chat')View(intent)},[]);
- useEffect(()=>{if(!show('register')){Telephone(false);OfflineSession(null)}},[controller.view]);
- const field=(k:keyof Fields,v:string|number|null)=>{F(s=>({...s,[k]:v} as Fields));CF(false)};
- return <WorkspaceFrame controller={controller} props={props} route={0} menus={['chat','tracking','register','community','siteEvidence','assistance','profile','notifications','guide','overview']}>
- 
- {(show('chat')||show('register'))&&<Panel title={tr(lang,'Start complaint')}><div className="citizen-intake-options"><button type="button" aria-pressed={show('chat')&&!telephone} onClick={()=>{Telephone(false);View('chat')}}>{intakeLabels[0]}</button><button type="button" aria-pressed={show('register')&&!telephone} onClick={()=>{Telephone(false);View('register')}}>{intakeLabels[1]}</button><button type="button" aria-pressed={telephone} onClick={()=>{Telephone(true);View('register')}}>{intakeLabels[2]}</button></div><div className="citizen-intake-secondary"><button className="civic-outline" type="button" onClick={()=>{Telephone(false);View('tracking');void run(async()=>{CS(await api<Case[]>('/citizen/grievances'));CaseOffset(0)},true)}}>{tr(lang,'Track your complaint')}</button></div></Panel>}
- {show('register')&&telephone&&<Panel title={intakeLabels[2]}><CitizenContact token={token} lang={lang} logout={logout}/></Panel>}
- <div hidden={!show('chat')} className="pwa-conversation-container"><Panel title={w[4]}><CitizenConversation token={token} lang={lang} categories={categories} profileName={name} logout={logout} onForm={()=>{Telephone(false);View('register')}} onEvidence={()=>{View('siteEvidence');void run(async()=>{CS(await api<Case[]>('/citizen/grievances'));CaseOffset(0)},true)}} onTrack={()=>{View('tracking');void run(async()=>{CS(await api<Case[]>('/citizen/grievances'));CaseOffset(0)},true)}} onReloadCategories={()=>void run(async()=>C(await loadCategories()),true)}/></Panel></div>
- {show('assistance')&&<AssistedConsent {...props} onRecover={()=>View('register')}/>} {show('community')&&<CommunityIncidents {...props} onStart={()=>View('chat')}/>} {show('siteEvidence')&&<SiteEvidence {...props} owner online={online} cases={cases.map(c=>({id:c.grievance_id,reference:c.tracking_reference}))} onRefresh={()=>void run(async()=>{CS(await api<Case[]>('/citizen/grievances'));CaseOffset(0)},true)}/>} {show('profile')&&<Panel title={w[11]}><form onSubmit={submit(async()=>{await api('/citizen/profile','PUT',{full_name:name,preferred_language:lang})})}><label>{w[11]}<input required maxLength={180} value={name} onChange={e=>N(e.target.value)}/></label><button>{w[12]}</button></form><CitizenContact token={token} lang={lang} logout={logout}/></Panel>}
- {show('register')&&!telephone&&<Panel title={intakeLabels[1]}><OfflineCitizenCache token={token} lang={lang} online={online} value={{cases,life,lifeId,timeline,timelineId,lifeText,name,categories,fields,voiceTranscript,draft,draftOperationId,confirmationOperationId}} restore={(snapshot)=>{CS(snapshot.cases);Life(snapshot.life);LifeId(snapshot.lifeId||'');Timeline(snapshot.timeline||[]);TimelineId(snapshot.timelineId||'');LifeText(snapshot.lifeText||'');N(snapshot.name||'');C(snapshot.categories||[]);F(snapshot.fields||empty);VoiceTranscript(snapshot.voiceTranscript||'');D(snapshot.draft||null);DraftOperationId(snapshot.draftOperationId||'');ConfirmationOperationId(snapshot.confirmationOperationId||'');}} onUnlock={OfflineSession} onSynced={(context)=>void run(async()=>{
- CS(await api<Case[]>('/citizen/grievances?offset='+caseOffset+'&limit=50'));
- const acknowledged=await listOfflineOperations(context.accountBinding,['acknowledged']);
+ const {token,lang,w,logout}=prop¶»§q«^u½¹ÍĞmÉ•™•É•¹•5…Ñ¡•Ì±I•™•É•¹•5…Ñ¡•ÍtõÕÍ•MÑ…Ñ”ñ…Í•mtø¡mt¤±mÉ•™•É•¹•M•…É¡¥¹œ±I•™•É•¹•M•…É¡¥¹tõÕÍ•MÑ…Ñ”¡™…±Í”¤ì(½¹ÍĞÉ•™•É•¹•M•±•Ñ¥½¸õÕÍ•I•˜¡™…±Í”¤ì(½¹ÍĞmÍå¹Œ±Í•ÑMå¹tõÕÍ•MÑ…Ñ” œœ¤±m‘•Ù¥”±Í•Ñ•Ù¥•tõÕÍ•MÑ…Ñ”ñ•Ù¥•É…™Ññ¹Õ±°ø¡¹Õ±°¤ì(™Õ¹Ñ¥½¸L¡¥Ñ•µÌé…Í•mt¥íÍ•Ñ…Í•Ì¡¥Ñ•µÌ¤íÍ•ÑMå¹Œ¡¹•Ü…Ñ” ¤¹Ñ½%M=MÑÉ¥¹œ ¤¥ô(…Íå¹Œ™Õ¹Ñ¥½¸É•½Ù•È¡é•Ù¥•É…™Ğ¥ì(€¥˜¡¹Á¡½Ñ¼˜˜„½y‘…Ñ„é¥µ…•p¼¡©Á•ñÁ¹ñİ•‰À¤í‰…Í”ØĞ°¼¹Ñ•ÍĞ¡¹Á¡½Ñ¼¤¥Ñ¡É½ÜÉÉ½È ¤ì(€½¹ÍĞ±¥¹­•õ…İ…¥ĞÙ…Õ±Ğ ±¥¹¬èœ­¹¥¤ì(€½¹ÍĞÍ…Ù•õ±¥¹­•ı…İ…¥Ğ…Á¤ñÉ…™Ğø œ½¥Ñ¥é•¸½‘É…™ÑÌ¼œ­•¹½‘•UI%½µÁ½¹•¹Ğ¡±¥¹­•¤¤é¹Õ±°ì(€¥˜¡Í…Ù•ü¹ÍÑ…ÑÕÌôôôÍÕ‰µ¥ÑÑ•œ˜˜…Í…Ù•¹É••¥ÁĞ¥Ñ¡É½ÜÉÉ½È ¤ì(€Í•Ñ•Ù¥”¡¤í¡Í…Ù•¤íÉ…™Ñ=Á•É…Ñ¥½¹% œœ¤í½¹™¥Éµ…Ñ¥½¹=Á•É…Ñ¥½¹% œœ¤í¡™…±Í”¤íH¡Í…Ù•ü¹É••¥ÁÑññ¹Õ±°¤íY½¥•QÉ…¹ÍÉ¥ÁĞ œœ¤ì(€½¹ÍĞÕÍ•M•ÉÙ•ÈõÍ…Ù•˜˜¡Í…Ù•¹É••¥ÁÑññİ¥¹‘½Ü¹½¹™¥É´ I•ÍÕµ”Ñ¡”½¹±¥¹”Ù•ÉÍ¥½¸ü…¹•°Ñ¼É•Ù¥•Üå½ÕÈ‘•Ù¥”•‘¥ÑÌ¥¹ÍÑ•…¸œ¤¤ì(€¡Í…Ù•˜™ÕÍ•M•ÉÙ•ÈıÍ…Ù•¹‘É…™Ñ}™¥•±‘Ìéì¸¸¹•µÁÑä°¸¸¹Í…Ù•ü¹‘É…™Ñ}™¥•±‘Ì±‘•ÍÉ¥ÁÑ¥½¸é¹Ñ•áĞ±±½…±¥Ñå}É•™•É•¹”é¹Á±…•ô¤ì(ô(…Íå¹Œ™Õ¹Ñ¥½¸…ÑÑ…  ¥ì(€½¹ÍĞ¥ô¡É••¥ÁĞ…ÌíÉ¥•Ù…¹•}¥üéÍÑÉ¥¹ô¤ü¹É¥•Ù…¹•}¥ì(€¥˜ …‘•Ù¥•ñğ…¥¥Ñ¡É½Ü¹•Ü±¥•¹Ñ%¹ÁÕÑÉÉ½È UÍ”M¥Ñ”Ù¥‘•¹”İ¥Ñ å½ÕÈÑÉ…­¥¹œÉ•™•É•¹”¸œ¤ì(€¥˜ …İ¥¹‘½Ü¹½¹™¥É´ M¡…É”Ñ¡¥ÌÁÕ‰±¥ŒÍ¥Ñ”•Ù¥‘•¹”İ¥Ñ Ñ¡”‘•Á…ÉÑµ•¹Ğü¼¹½Ğ¥¹±Õ‘”ÁÉ¥Ù…Ñ”¥¹™½Éµ…Ñ¥½¸¸œ¤¥É•ÑÕÉ¸™…±Í”…Ì½¹ÍĞì(€…İ…¥Ğ…Á¤ œ½¥Ñ¥é•¸½É¥•Ù…¹•Ì¼œ­•¹½‘•UI%½µÁ½¹•¹Ğ¡¥¤¬œ½Í¥Ñ”µ•Ù¥‘•¹”œ°A=MPœ±ì(€€±…Ñ¥ÑÕ‘”é¹Õ±°±±½¹¥ÑÕ‘”é¹Õ±°±±…¹‘µ…É¬é‘•Ù¥”¹±…¹‘µ…É­ñğœœ±Á¡¾ÚîÆ­yÖÖW"—Ó°¢ÒÅ·&VbÆöæÆ–æRÇFö¶VåÒ“°¢6öç7BÆ–fT&6SÒ†–C§7G&–ær“Óârö6—F—¦Vâöw&–Wfæ6W2òr¶Væ6öFUU$”6ö×öæVçB†–B“°¢6öç7B6ÆV%6VÆV7F–öãÒ‚“Óçµ&öw&W74–B‚rr“µF–ÖVÆ–æR…µÒ“µF–ÖVÆ–æT–B‚rr“´Æ–fR†çVÆÂ“´Æ–fT–B‚rr“´Æ–fUFW‡B‚rr—Ó°¢6öç7BÆöDÆ–fSÖ7–æ2†–C§7G&–ær“Óç¶–b†–BÓÖÆ–fT–B—´Æ–fR†çVÆÂ“´Æ–fUFW‡B‚rr—ÔÆ–fT–B†–B“´Æ–fR†v—B“ÄÆ–fV7–6ÆSâ†Æ–fT&6R†–B’²röÆ–fV7–6ÆRr’—Ó°¢6öç7B÷VäFWF–Ç3Ö7–æ2†3¤66R“Óç°¢G&6¶–ætÆöF–ær‡G'VR“µG&6¶–ætW'&÷"†fÇ6R“°¢–b†Æ–fT–BÓÖ2æw&–Wfæ6Uö–B—µF–ÖVÆ–æR…µÒ“µF–ÖVÆ–æT–B‚rr“µ&öw&W74–B‚rr—Ğ¢G'—°¢6öç7B&W7VÇG3Öv—B&öÖ—6RæÆÅ6WGFÆVB…¶ÆöDÆ–fR†2æw&–Wfæ6Uö–B’Æ“Ç·7FGW3§7G&–æs¶C§7G&–æwÕµÓâ‚rö6—F—¦Vâöw&–Wfæ6W2òr¶Væ6öFUU$”6ö×öæVçB†2çG&6¶–æu÷&VfW&Væ6R’²r÷F–ÖVÆ–æRr’çF†Vâ†WfVçG3ÓçµF–ÖVÆ–æR†WfVçG2“µF–ÖVÆ–æT–B†2æw&–Wfæ6Uö–B—Ò•Ò“°¢–b‡&W7VÇG2ç6öÖR‡&W7VÇCÓç&W7VÇBç7FGW3ÓÓÒw&V¦V7FVBr’•G&6¶–ætW'&÷"‡G'VR“°¢Öf–æÆÇ—µG&6¶–ætÆöF–ær†fÇ6R—Ğ¢Ó°¢6öç7B7DÆ–fSÖ7–æ2‡Fƒ§7G&–ærÆ&öG“§Væ¶æ÷vâ“¥&öÖ—6SÆfÇ6WÇfö–CãÓç°¢–b‚v–æF÷ræ6öæf—&Ò‡G"†ÆærÂu7V&Ö—BF†—27F–öãòr’’—&WGW&âfÇ6R26öç7C°¢–b‚öæÆ–æR—°¢–b‚öffÆ–æU6W76–öâ—F‡&÷ræWr6Æ–VçD–çWDW'&÷"‚uVæÆö6²F†RVæ7'—FVBöffÆ–æRG&6¶–ærv÷&·76R&Vf÷&RVWV–ærF†—2FV6—6–öââr“°¢6öç7B6öÖÖæEG—S×F‚æVæG5v—F‚‚r÷&W6öÇWF–öâö66WBr“òt4•D•¤Tåô44UEõ$U4ôÅUD”ôâs§F‚æVæG5v—F‚‚r÷&W6öÇWF–öâöF—7WFRr“òt4•D•¤TåôD•5UDUõ$U4ôÅUD”ôâs¢rs°¢–b‚6öÖÖæEG—R—F‡&÷ræWr6Æ–VçD–çWDW'&÷"‚uF†—2Æ–fV7–6ÆR7F–öâ×W7B&R6ö×ÆWFVBöæÆ–æRâr“°¢6öç7B÷W&F–öä–CÖ7'—Fòç&æFöÕUT”B‚“°¢6öç7BVæ7'—FVE–ÆöCÖv—BVæ7'—kºwµçZ[™
+][OOš][K˜Ø]YÛÜWÚYOO\Ù[XİYØ]YÛÜOË˜ÛÙJNÂˆÛÛœİÛXŞQšY[ÏXØ]YÛÜTÛXŞOÜÛXŞPÛÛ™šYË™šY[Ë™š[\Š][OO˜Ø]YÛÜTÛXŞKœ™\]Z\™YÙšY[ËœÜ]
+	ß	ÊKš[˜ÛY\Ê][K™šY[ÚY
+JN–×NÂˆÛÛœİ]šY[˜ÙS[ÙOXØ]YÛÜTÛXŞOË™]šY[˜ÙWÛ[Ù_	Ù^\İ[™ÉÎÂˆÛÛœİÙ]ÛXŞP[œİÙ\JYœİš[™Ë˜[YNœİš[™ß[X™\Ÿ›ÛÛX[ŠOOÑŠÛOŠË‹‹›ÛÛXŞWØ[œİÙ\œÎË‹‹ŠÛœÛXŞWØ[œİÙ\œßßJKÚYN˜[Y__JJNĞÑŠ˜[ÙJ_NÂˆ™]\›ˆÛÜšÜÜXÙQœ˜[YHÛÛ›Û\^ØÛÛ›Û\ŸH›ÜÏ^Ü›ÜßH›İ]O^ÌHY[\Ï^ÖÉØÚ]	Ë	İ˜XÚÚ[™ÉË	Ü™YÚ\İ\‰Ë	ØÛÛ[][š]IË	ÜÚ]Q]šY[˜ÙIË	Ø\ÜÚ\İ[˜ÙIË	Ü›Ùš[IË	Û›İYšXØ][ÛœÉË	ÙİZYIË	Ûİ™\šY]É×_O‚ˆˆÊÚİÊ	ØÚ]	Ê_ÚİÊ	Ü™YÚ\İ\‰ÊJI‰[™[]O^İŠ[™Ë	Ôİ\ÛÛ\Z[	Ê_O]ˆÛ\ÜÓ˜[YOH˜Ú]^™[‹Z[ZÙK[Ü[ÛœÈ]Ûˆ\OH˜]Ûˆˆ\šXK\™\ÜÙY^ÜÚİÊ	ØÚ]	ÊI‰ˆ][\Û™_HÛÛXÚÏ^Ê
+OOÕ[\Û™J˜[ÙJNÕšY]Ê	ØÚ]	Ê__OÚ[ZÙSX™[ÖÌ_OØ]Û]Ûˆ\OH˜]Ûˆˆ\šXK\™\ÜÙY^ÜÚİÊ	Ü™YÚ\İ\‰ÊI‰ˆ][\Û™_HÛÛXÚÏ^Ê
+OOÕ[\Û™J˜[ÙJNÕšY]Ê	Ü™YÚ\İ\‰Ê__OÚ[ZÙSX™[ÖÌW_OØ]Û]Ûˆ\OH˜]Ûˆˆ\šXK\™\ÜÙY^İ[\Û™_HÛÛXÚÏ^Ê
+OOÕ[\Û™JYJNÕšY]Ê	Ü™YÚ\İ\‰Ê__OÚ[ZÙSX™[ÖÌ—_OØ]ÛÙ]]ˆÛ\ÜÓ˜[YOH˜Ú]^™[‹Z[ZÙK\ÙXÛÛ™\H]ÛˆÛ\ÜÓ˜[YOH˜Ú]šXË[İ][™Hˆ\OH˜]ÛˆˆÛÛXÚÏ^Ê
+OOÕ[\Û™J˜[ÙJNÕšY]Ê	İ˜XÚÚ[™ÉÊNİ›ÚY[Š\Ş[˜Ê
+OOĞÔÊ]ØZ]\OØ\ÙV×OŠ	ËØÚ]^™[‹ÙÜšY]˜[˜Ù\ÉÊJNĞØ\ÙSÙ™œÙ]
+
+_KYJ__OİŠ[™Ë	Õ˜XÚÈ[İ\ˆÛÛ\Z[	Ê_OØ]ÛÙ]Ô[™[ŸBˆÜÚİÊ	Ü™YÚ\İ\‰ÊI‰[\Û™I‰[™[]O^Ú[ZÙSX™[ÖÌ—_OÚ]^™[ÛÛXİÚÙ[^İÚí®éÜj×onst acknowledged=await listOfflineOperations(context.accountBinding,['acknowledged']);
  const created=acknowledged.find(item=>item.operationId===draftOperationId&&item.serverReceipt);
  if(created?.serverReceipt){
   const result=JSON.parse(created.serverReceipt) as {draft_id?:string};
@@ -166,88 +48,17 @@ export default function CitizenWorkspace(props:WorkspaceProps){
  {device.photo&&<img src={device.photo} alt={tr(lang,'Saved evidence')} style={{maxWidth:'100%',maxHeight:'14rem'}}/>}
  {!!receipt&&<button type="button" disabled={busy||!online} onClick={()=>run(attach)}>{tr(lang,'Attach to this receipt')}</button>}
  </aside>}
- <p className="civic-quote">{tr(lang,'Every concern deserves to be heard.')}</p><ol className="registration-steps" aria-label={tr(lang,'Registration progress')}>{['Describe issue','Review details','Registration complete'].map((label,i)=><li key={label} aria-current={i===(receipt?2:draft?1:0)?'step':undefined}>{i+1}. {tr(lang,label)}</li>)}</ol>{!receipt&&<><p className="civic-form-help">{tr(lang,'Complete the details below. Review your draft before submitting your grievance.')}</p><details className="civic-draft-recovery workspace-detail"><summary>{tr(lang,'Recover saved complaints')}</summary><p>{tr(lang,'Resume a saved draft or recover the reference of an already submitted complaint. Opening a draft replaces the current form.')}</p><button type="button" onClick={()=>run(async()=>{SavedDrafts(await api<Draft[]>('/citizen/drafts?limit=30'));DraftOffset(0)},true)}>{tr(lang,'Load saved complaints')}</button>{savedDrafts!==null&&<><button type="button" disabled={draftOffset===0} onClick={()=>run(async()=>{const next=Math.max(0,draftOffset-30);SavedDrafts(await api<Draft[]>('/citizen/drafts?limit=30&offset='+next));DraftOffset(next)},true)}>{tr(lang,'Previous page')}</button><button type="button" disabled={savedDrafts.length<30} onClick={()=>run(async()=>{const next=draftOffset+30;SavedDrafts(await api<Draft[]>('/citizen/drafts?limit=30&offset='+next));DraftOffset(next)},true)}>{tr(lang,'Next page')}</button>{savedDrafts.length===0&&<p>{tr(lang,'No saved complaints found.')}</p>}{savedDrafts.map(item=><article key={item.draft_id}><p>{item.draft_fields.description?.slice(0,140)||'â€”'} Â· {tr(lang,item.status.replaceAll('_',' '))} {item.created_at&&new Date(item.created_at).toLocaleDateString(lang)}</p><button type="button" onClick={()=>run(async()=>{if(!window.confirm(tr(lang,'Open saved complaint and replace the current form?')))return false;const next=await api<Draft>('/citizen/drafts/'+encodeURIComponent(item.draft_id));setDevice(null);D(next);F({description:next.draft_fields.description??'',locality_reference:next.draft_fields.locality_reference??'',category_candidate:next.draft_fields.category_candidate??''});CF(false);VoiceTranscript('');R(next.receipt||null)},true)}>{tr(lang,item.status==='submitted'?'Recover receipt':'Resume draft')}</button></article>)}</>}</details><p className="civic-safety-note">{tr(lang,'For an immediate threat to life or safety, contact local emergency services. This portal is not an emergency response service.')}</p>{categories.length===0&&<button type="button" onClick={()=>run(async()=>C(await api<Category[]>('/categories?limit=100')))}>{tr(lang,'Load categories')}</button>}<form onSubmit={submit(async()=>{if(device&&!draft&&await vault('link:'+device.id))throw new ClientInputError('Unlock the offline draft again to recover its saved version.');
-if(!name.trim())throw new ClientInputError('Enter your name before saving the complaint.');
-if(!validSite(registrationEvidence))throw new ClientInputError('Confirm authorized department access to the uploaded evidence, or remove the evidence.');
-if(!online){
- if(!offlineSession)throw new ClientInputError('Unlock encrypted offline tracking before saving a grievance.');
- const localId=crypto.randomUUID(),operationId=crypto.randomUUID();
- const profileOperationId=crypto.randomUUID();
- const encryptedProfile=await encryptOfflineValue({full_name:name.trim(),preferred_language:lang},offlineSession.passphrase);
- await enqueueOfflineOperation({operationId:profileOperationId,accountBinding:offlineSession.accountBinding,actorRole:'citizen',
-  entityType:'citizen_profile',entityId:profileOperationId,commandType:'CITIZEN_SAVE_PROFILE',payloadVersion:1,
-  encryptedPayload:encryptedProfile,encryptionKeyId:'pbkdf2-aes-gcm-v1',baseVersion:null,dependsOn:[],
-  createdAtClient:new Date().toISOString(),attemptCount:0,nextAttemptAt:Date.now(),
-  syncState:'queued',lastErrorCode:null,serverReceipt:null});
- const payload={language:lang,input_mode:voiceTranscript?'voice':'text',transcript:voiceTranscript||null,draft_fields:fields};
- const encryptedPayload=await encryptOfflineValue(payload,offlineSession.passphrase);
- await enqueueOfflineOperation({operationId,accountBinding:offlineSession.accountBinding,actorRole:'citizen',
-  entityType:'grievance_draft',entityId:localId,commandType:'CITIZEN_CREATE_DRAFT',payloadVersion:1,
-  encryptedPayload,encryptionKeyId:'pbkdf2-aes-gcm-v1',baseVersion:null,dependsOn:[profileOperationId],
-  createdAtClient:new Date().toISOString(),attemptCount:0,nextAttemptAt:Date.now(),
-  syncState:'queued',lastErrorCode:null,serverReceipt:null});
- const missing=[...(!fields.description.trim()?['description']:[]),...(!fields.locality_reference.trim()?['locality_reference']:[]),...(!fields.category_candidate?['category_candidate']:[])];
- const localDraft:Draft={draft_id:localId,version:1,status:missing.length?'needs_clarification':'awaiting_citizen_confirmation',draft_fields:fields,missing_fields:missing};
- DraftOperationId(operationId);D(localDraft);F(fields);CF(false);R(null);SavedDrafts(null);
- controller.M('Encrypted draft queued on this device. Synchronize to create the server draft, then review and explicitly confirm submission.');
- return;
-}
-await api('/citizen/profile','PUT',{full_name:name.trim(),preferred_language:lang});const next=await api<Draft>(draft?`/citizen/drafts/${draft.draft_id}`:'/citizen/drafts',draft?'PATCH':'POST',draft?{expected_draft_version:draft.version,draft_fields:fields}:{language:lang,input_mode:voiceTranscript?'voice':'text',transcript:voiceTranscript||null,draft_fields:fields},device&&!draft?'offline:'+device.id:undefined);if(device&&!draft){
- const key='link:'+device.id;
- try{await vault(key,'add',next.draft_id)}
- catch{throw new ClientInputError('Unlock the offline draft again to resume its linked complaint.')}
-}
-DraftOperationId('');D(next);F(next.draft_fields);CF(false);PublicSharingConsent(false);PublicPhotosConsent(false);R(null);SavedDrafts(null);RegistrationEvidenceState(emptySite);EvidenceSaved(false);EvidenceError('')})}><label htmlFor="grievance-name">{w[11]}</label><input id="grievance-name" required maxLength={180} value={name} onChange={e=>N(e.target.value)}/><label htmlFor="grievance-description">{w[5]}</label><textarea id="grievance-description" required maxLength={10000} value={fields.description} onChange={e=>{field('description',e.target.value);VoiceTranscript('')}}/>{!draft&&<VoiceInput token={token} lang={lang} onTranscript={value=>{VoiceTranscript(value);field('description',value)}}/>}<label>{w[6]}</label><SiteLocation lang={lang} value={{lat:fields.latitude?.toString()||'',lon:fields.longitude?.toString()||'',landmark:fields.locality_reference}} onChange={v=>{field('latitude',v.lat?Number(v.lat):null);field('longitude',v.lon?Number(v.lon):null);field('locality_reference',v.landmark)}}/><CitizenAssistant key={draft?.draft_id||'new'} token={token} lang={lang} fields={fields} onField={field} logout={logout}/><label htmlFor="grievance-category">{w[7]}</label><select id="grievance-category" aria-label={w[7]} required value={fields.category_candidate} onChange={e=>field('category_candidate',e.target.value)}><option value="">{w[13]}</option>{categories.map(c=><option key={c.id} value={c.id}>{c.code} Â· {tr(lang,c.name)}</option>)}</select><RegistrationEvidence lang={lang} site={registrationEvidence} change={value=>{RegistrationEvidenceState(value);EvidenceSaved(false);EvidenceError('')}} working={EvidenceBusy} disabled={busy||evidenceBusy||!!receipt}/><button disabled={!!receipt||categories.length===0||evidenceBusy||!validSite(registrationEvidence)}>{w[8]}</button>{categories.length===0&&<p role="alert">{tr(lang,"Categories unavailable. Retry loading categories before submitting.")}</p>}</form></>}{draft&&<>{!receipt&&<><h3>{w[14]}</h3><dl className="details"><div><dt>{w[5]}</dt><dd>{draft.draft_fields.description}</dd></div><div><dt>{w[6]}</dt><dd>{draft.draft_fields.locality_reference}</dd></div><div><dt>{w[7]}</dt><dd>{tr(lang,categories.find(c=>c.id===draft.draft_fields.category_candidate)?.name||w[13])}</dd></div></dl><p>{tr(lang,draft.status.replaceAll('_',' '))} Â· {tr(lang,'Missing fields')}: {draft.missing_fields.map(x=>tr(lang,x.replaceAll('_',' '))).join(', ')||'â€”'}</p><label className="civic-access-check civic-confirm-check"><input type="checkbox" checked={confirmed} onChange={e=>CF(e.target.checked)}/><span>{w[15]}</span></label><label className="civic-access-check"><input type="checkbox" checked={publicSharingConsent} onChange={e=>{PublicSharingConsent(e.target.checked);if(!e.target.checked)PublicPhotosConsent(false)}}/>{tr(lang,'I separately consent to a privacy-protected community summary. This is optional and does not affect department submission.')}</label><label className="civic-access-check"><input type="checkbox" checked={publicPhotosConsent} disabled={!publicSharingConsent} onChange={e=>PublicPhotosConsent(e.target.checked)}/>{tr(lang,'I separately consent to displaying my uploaded grievance photos and approved before/after evidence publicly after privacy and human review. This is optional.')}</label><button disabled={!confirmed||!!receipt||!!confirmationOperationId||draft.missing_fields.length>0||(Object.keys(fields) as (keyof Fields)[]).some(k=>fields[k]!==draft.draft_fields[k])} onClick={()=>run(async()=>{
- if(!online||draftOperationId){
-  if(!offlineSession)throw new ClientInputError('Unlock encrypted offline tracking before confirming submission.');
-  const operationId=crypto.randomUUID();
-  const payload={expected_draft_version:draft.version,citizen_confirmed:true,confirmed_fields:draft.draft_fields,public_sharing_consent:publicSharingConsent,public_photos_consent:publicPhotosConsent};
-  const encryptedPayload=await encryptOfflineValue(payload,offlineSession.passphrase);
-  await enqueueOfflineOperation({operationId,accountBinding:offlineSession.accountBinding,actorRole:'citizen',
-   entityType:'grievance_draft',entityId:draft.draft_id,commandType:'CITIZEN_CONFIRM_DRAFT',payloadVersion:1,
-   encryptedPayload,encryptionKeyId:'pbkdf2-aes-gcm-v1',baseVersion:draft.version,
-   dependsOn:draftOperationId?[draftOperationId]:[],createdAtClient:new Date().toISOString(),
-   attemptCount:0,nextAttemptAt:Date.now(),syncState:'queued',lastErrorCode:null,serverReceipt:null});
-  ConfirmationOperationId(operationId);
-  controller.M('Submission confirmation queued. The grievance will be officially submitted only after the server validates and acknowledges it.');
-  return;
- }
- const submitted=await api<{grievance_id:string}>(`/citizen/drafts/${draft.draft_id}/confirm`,'POST',{expected_draft_version:draft.version,citizen_confirmed:true,confirmed_fields:draft.draft_fields,public_sharing_consent:publicSharingConsent,public_photos_consent:publicPhotosConsent},'draft-confirm:'+draft.draft_id+':'+draft.version);R(submitted);EvidenceError('');EvidenceSaved(false);if(hasSite(registrationEvidence)){try{await api('/citizen/grievances/'+encodeURIComponent(submitted.grievance_id)+'/site-evidence','POST',{latitude:registrationEvidence.lat?Number(registrationEvidence.lat):null,longitude:registrationEvidence.lon?Number(registrationEvidence.lon):null,landmark:registrationEvidence.landmark.trim(),photo:registrationEvidence.photo||null,consent:true});EvidenceSaved(true);EvidenceError('')}catch(error){EvidenceError(error instanceof Error?error.message:'Evidence upload failed.');}}
-})}>{w[9]}</button></>}<button onClick={()=>{setDevice(null);DraftOperationId('');ConfirmationOperationId('');D(null);F(empty);CF(false);PublicSharingConsent(false);PublicPhotosConsent(false);R(null);VoiceTranscript('')}}>{tr(lang,'New draft')}</button>{receipt!==null&&<>{hasSite(registrationEvidence)&&!evidenceSaved&&<section role="alert"><p>{tr(lang,'Grievance registered. Your photo evidence still needs to be uploaded for department review.')}{evidenceError&&' '+evidenceError}</p><button type="button" disabled={!online||busy||evidenceBusy||!validSite(registrationEvidence)} onClick={()=>run(async()=>{const id=(receipt as {grievance_id?:string}).grievance_id;if(!id)throw new ClientInputError('Tracking identifier unavailable.');await api('/citizen/grievances/'+encodeURIComponent(id)+'/site-evidence','POST',{latitude:registrationEvidence.lat?Number(registrationEvidence.lat):null,longitude:registrationEvidence.lon?Number(registrationEvidence.lon):null,landmark:registrationEvidence.landmark.trim(),photo:registrationEvidence.photo||null,consent:true});EvidenceSaved(true);EvidenceError('')})}>{tr(lang,'Retry evidence upload')}</button></section>}{evidenceSaved&&<p role="status">{tr(lang,'Photo evidence saved for authorized department review. Public display remains controlled by your separate consent and review.')}</p>}<div className="receipt" role="status"><h3>{tr(lang,'Grievance registered')}</h3><p>{tr(lang,"Your complaint has been submitted. Keep the tracking reference for future updates.")}</p><ResultDetails lang={lang} value={receipt}/><button type="button" onClick={()=>downloadReceipt(receipt,lang)}>{tr(lang,'Download receipt')}</button></div><button onClick={()=>{View('tracking');ProgressId('');Timeline([]);void run(async()=>CS(await api<Case[]>('/citizen/grievances')))}}>{tr(lang,'Track your complaint')}</button></>}</>}</Panel>}
- {show('tracking')&&<Panel title={w[10]}>{trackingError&&<p role="status">{tr(lang,'Request failed.')} Â· {tr(lang,'Last updated')} {sync&&new Date(sync).toLocaleTimeString(lang)}</p>}<button disabled={caseOffset===0} onClick={()=>run(async()=>{const next=Math.max(0,caseOffset-50);CS(await api<Case[]>('/citizen/grievances?offset='+next+'&limit=50'));CaseOffset(next);clearSelection()})}>{tr(lang,'Previous page')}</button><button disabled={cases.length<50} onClick={()=>run(async()=>{const next=caseOffset+50;CS(await api<Case[]>('/citizen/grievances?offset='+next+'&limit=50'));CaseOffset(next);clearSelection()})}>{tr(lang,'Next page')}</button><button onClick={()=>run(async()=>{CS(await api<Case[]>('/citizen/grievances'));CaseOffset(0)})}>{w[10]}</button><form className="citizen-tracking-lookup" onSubmit={submit(async()=>{const item=await api<Case>('/citizen/grievances/'+encodeURIComponent(ref.trim()));referenceSelection.current=true;Ref(item.tracking_reference);ReferenceMatches([item]);clearSelection();Life(null);LifeId('');LifeText('')})}><label>{w[16]}<input data-testid="citizen-tracking-reference" autoComplete="off" required value={ref} onChange={e=>{referenceSelection.current=false;Ref(e.target.value);ReferenceMatches([])}}/></label>{referenceMatches.length>0&&<div className="citizen-reference-suggestions" role="listbox" aria-label={tr(lang,'Matching grievances')}>{referenceMatches.map(item=><button key={item.grievance_id} type="button" role="option" aria-selected="false" onClick={()=>{referenceSelection.current=true;Ref(item.tracking_reference);clearSelection();void run(()=>openDetails(item),true)}}><span className="citizen-reference-suggestion-main"><strong>{item.tracking_reference}</strong><small>{item.description}</small></span><span className="case-status">{citizenStatus(lang,item.status)}</span></button>)}</div>}{referenceSearching&&<small className="citizen-reference-searching" role="status">{tr(lang,'Searching grievancesâ€¦')}</small>}<button>{w[17]}</button></form>{ref.trim().length>0&&!referenceSearching&&referenceMatches.length===0&&<EmptyState message={tr(lang,'No matching grievances found.')}/>}{ref.trim().length<2&&cases.length===0&&!busy&&<EmptyState message={tr(lang,"No grievances loaded. Register a complaint or refresh your list.")}/>}{displayedCases.filter(c=>matches(c.tracking_reference+' '+c.description+' '+c.status)).map(c=><article key={c.grievance_id} className="service-case">
- <header className="service-case-header">
-  <div className="service-case-title"><b>{tr(lang,c.category_name||"Category")}</b><small>{tr(lang,'Grievance')}</small></div>
-  <span className="case-status">{citizenStatus(lang,c.status)}</span>
- </header>
- <div className="service-case-meta">
-  <div><span>{tr(lang,'Tracking reference')}</span><strong>{c.tracking_reference}</strong></div>
-  <div><span>{tr(lang,'Submitted at')}</span><strong>{new Date(c.submitted_at).toLocaleString(lang)}</strong></div>
- </div>
- <section className="service-case-summary" aria-label={tr(lang,'Complaint description')}>
-  <h4>{tr(lang,'Problem description')}</h4>
-  <p className="service-case-description">{c.description}</p>
- </section>
- <div className="service-case-facts"><CaseFacts lang={lang} grievance={c}/></div>
- <div className="service-case-controls">
-  <button type="button" onClick={()=>run(()=>openDetails(c),true)} aria-expanded={lifeId===c.grievance_id||timelineId===c.grievance_id||progressId===c.grievance_id}>{tr(lang,'Open grievance details')}</button>
-  <div className="m56-case-actions">
-   <button type="button" onClick={()=>downloadReceipt(c,lang)}>{tr(lang,'Download receipt')}</button>
-   <button type="button" onClick={()=>run(async()=>{Timeline([]);TimelineId('');ProgressId('');await loadLife(c.grievance_id)},true)}>{tr(lang,"View resolution / clarification")}</button>
-   <button type="button" className="civic-outline" onClick={()=>{ProgressId(old=>old===c.grievance_id?'':c.grievance_id);Timeline([]);TimelineId('')}}>{tr(lang,progressId===c.grievance_id?'Hide progress details':'View agent progress')}</button>
-   <button type="button" onClick={()=>run(async()=>{Timeline([]);TimelineId('');ProgressId('');Life(null);LifeId('');const events=await api<{status:string;at:string}[]>('/citizen/grievances/'+encodeURIComponent(c.tracking_reference)+'/timeline');Timeline(events);TimelineId(c.grievance_id)},true)}>{tr(lang,'Load timeline')}</button>
-  </div>
- </div>
- {((lifeId===c.grievance_id)||(timelineId===c.grievance_id)||(progressId===c.grievance_id))&&<section className="service-case-details" aria-live="polite"><h3>{tr(lang,'Open grievance details')}</h3>
- {trackingLoading&&<Skeleton/>}
- {trackingError&&<p role="alert">{tr(lang,'Request failed.')} {selected&&<button type="button" onClick={()=>run(()=>openDetails(selected),true)}>{tr(lang,'Retry')}</button>}</p>}
- {selected&&<><CaseFacts lang={lang} grievance={selected}/><button type="button" onClick={()=>downloadReceipt(selected,lang)}>{tr(lang,'Download receipt')}</button><button type="button" onClick={()=>ProgressId(old=>old===lifeId?'':lifeId)}>{tr(lang,'View agent progress')}</button></>}
- {timelineId&&<CaseHistory lang={lang} events={timeline}/>}
- {progressId&&<CitizenProgress key={progressId} token={token} id={progressId} lang={lang} logout={logout}/>}
- <p className="service-selected">{tr(lang,'Tracking reference')}: {cases.find(c=>c.grievance_id===lifeId)?.tracking_reference||'â€”'}</p>{life&&<><p className="service-selected">{citizenStatus(lang,life.status)}</p>{life.updates&&<CitizenUpdates lang={lang} data={life.updates}/>}{life.resolution&&<div><p>{tr(lang,'Resolution')}: {life.resolution}</p><button type="button" onClick={()=>{const c=cases.find(x=>x.grievance_id===lifeId);downloadResolution(c?.tracking_reference||'',life.resolution||'',life.status,lang)}}>{tr(lang,'Download resolution summary')}</button></div>}{life.question&&<p>{tr(lang,'Clarification')}: {life.question}</p>}{life.dispute&&<p>{tr(lang,'Dispute')}: {life.dispute}</p>}
- {['resolved','awaiting_clarification'].includes(life.status)&&<label>{tr(lang,'Response or decision reason')}<textarea maxLength={4000} value={lifeText} onChange={e=>LifeText(e.target.value)}/></label>}
-  {life.status==='resolved'&&<><button onClick={()=>run(()=>actLife('/resolution/accept',{version:life.version}))}>{tr(lang,"Accept and close")}</button><button disabled={!lifeText.trim()} onClick={()=>run(()=>actLife('/resolution/dispute',{version:life.version,text:lifeText}))}>{tr(lang,"Dispute resolution")}</button></>}
- {life.status==='awaiting_clarification'&&<button disabled={!lifeText.trim()} onClick={()=>run(()=>actLife('/clarification',{version:life.version,text:lifeText}))}>{tr(lang,"Submit clarification")}</button>}</>}</section>}</article>)}</Panel>}
-
- </WorkspaceFrame>
-}
-
+ <p className="civic-quote">{tr(lang,'Every concern deserves to be heard.')}</p><ol¶»§q«^u…™•Ñäµ¹½Ñ”ˆùíÑÈ¡±…¹œ°½È…¸¥µµ•‘¥…Ñ”Ñ¡É•…ĞÑ¼±¥™”½ÈÍ…™•Ñä°½¹Ñ…Ğ±½…°•µ•É•¹äÍ•ÉÙ¥•Ì¸Q¡¥ÌÁ½ÉÑ…°¥Ì¹½Ğ…¸•µ•É•¹äÉ•ÍÁ½¹Í”Í•ÉÙ¥”¸œ¥ôğ½Àùí…Ñ•½É¥•Ì¹±•¹Ñ ôôôÀ˜˜ñ‰ÕÑÑ½¸ÑåÁ”ô‰‰ÕÑÑ½¸ˆ½¹±¥¬õì ¤ôùÉÕ¸¡…Íå¹Œ ¤ôù¡…İ…¥Ğ…Á¤ñ…Ñ•½Éåmtø œ½…Ñ•½É¥•Ìı±¥µ¥ĞôÄÀÀœ¤¤¥ôùíÑÈ¡±…¹œ°1½……Ñ•½É¥•Ìœ¥ôğ½‰ÕÑÑ½¸ùôñ™½É´½¹MÕ‰µ¥ĞõíÍÕ‰µ¥Ğ¡…Íå¹Œ ¤ôùí¥˜¡‘•Ù¥”˜˜…‘É…™Ğ˜™…İ…¥ĞÙ…Õ±Ğ ±¥¹¬èœ­‘•Ù¥”¹¥¤¥Ñ¡É½Ü¹•Ü±¥•¹Ñ%¹ÁÕÑÉÉ½È U¹±½¬Ñ¡”½™™±¥¹”‘É…™Ğ……¥¸Ñ¼É•½Ù•È¥ÑÌÍ…Ù•Ù•ÉÍ¥½¸¸œ¤ì)¥˜ …¹…µ”¹ÑÉ¥´ ¤¥Ñ¡É½Ü¹•Ü±¥•¹Ñ%¹ÁÕÑÉÉ½È ¹Ñ•Èå½ÕÈ¹…µ”‰•™½É”Í…Ù¥¹œÑ¡”½µÁ±…¥¹Ğ¸œ¤ì)¥˜ …Ù…±¥‘M¥Ñ”¡É•¥ÍÑÉ…Ñ¥½¹Ù¥‘•¹”¤¥Ñ¡É½Ü¹•Ü±¥•¹Ñ%¹ÁÕÑÉÉ½È ½¹™¥É´…ÕÑ¡½É¥é•‘•Á…ÉÑµ•¹Ğ…•ÍÌÑ¼Ñ¡”ÕÁ±½…‘••Ù¥‘•¹”°½ÈÉ•µ½Ù”Ñ¡”•Ù¥‘•¹”¸œ¤ì)¥˜ …½¹±¥¹”¥ì(¥˜ …½™™±¥¹•M•ÍÍ¥½¸¥Ñ¡É½Ü¹•Ü±¥•¹Ñ%¹ÁÕÑÉÉ½È U¹±½¬•¹ÉåÁÑ•½™™±¥¹”ÑÉ…­¥¹œ‰•™½É”Í…Ù¥¹œ„É¥•Ù…¹”¸œ¤ì(½¹ÍĞ±½…±%õÉåÁÑ¼¹É…¹‘½µUU% ¤±½Á•É…Ñ¥½¹%õÉåÁÑ¼¹É…¹‘½µUU% ¤ì(½¹ÍĞÁÉ½™¥±•=Á•É…Ñ¥½¹%õÉåÁÑ¼¹É…¹‘½µUU% ¤ì(½¹ÍĞ•¹ÉåÁÑ•‘AÉ½™¥±”õ…İ…¥Ğ•¹ÉåÁÑ=™™±¥¹•Y…±Õ”¡í™Õ±±}¹…µ”é¹…µ”¹ÑÉ¥´ ¤±ÁÉ•™•ÉÉ•‘}±…¹Õ…”é±…¹ô±½™™±¥¹•M•ÍÍ¥½¸¹Á…ÍÍÁ¡É…Í”¤ì(…İ…¥Ğ•¹ÅÕ•Õ•=™™±¥¹•=Á•É…Ñ¥½¸¡í½Á•É…Ñ¥½¹%éÁÉ½™¥±•=Á•É…Ñ¥½¹%±…½Õ¹Ñ	¥¹‘¥¹œé½™™±¥¹•M•ÍÍ¥½¸¹…½Õ¹Ñ	¥¹‘¥¹œ±…Ñ½ÉI½±”è¥Ñ¥é•¸œ°(€•¹Ñ¥ÑåQåÁ”è¥Ñ¥é•¹}ÁÉ½™¥±”œ±•¹Ñ¥Ñå%éÁÉ½™¥±•=Á•É…Ñ¥½¹%±½µµ…¹‘QåÁ”è%Q%i9}MY}AI=%1œ±Á…å±½…‘Y•ÉÍ¥½¸èÄ°(€•¹ÉåÁÑ•‘A…å±½…é•¹ÉåÁÑ•‘AÉ½™¥±”±•¹ÉåÁÑ¥½¹-•å%èÁ‰­‘˜Èµ…•Ìµ´µØÄœ±‰…Í•Y•ÉÍ¥½¸é¹Õ±°±‘•Á•¹‘Í=¸émt°(€É•…Ñ•‘Ñ±¥•¹Ğé¹•Ü…Ñ” ¤¹Ñ½%M=MÑÉ¥¹œ ¤±…ÑÑ•µÁÑ¾ÚîÆ­y×ÓÂöÆ&VÃãÆ–çWB–CÒ&w&–Wfæ6RÖæÖR"&WV—&VBÖ„ÆVæwFƒ×³ƒÒfÇVS×¶æÖWÒöä6†ævS×¶SÓäâ†RçF&vWBçfÇVR—ÒóãÆÆ&VÂ‡FÖÄf÷#Ò&w&–Wfæ6RÖFW67&—F–öâ#ç·u³U×ÓÂöÆ&VÃãÇFW‡F&V–CÒ&w&–Wfæ6RÖFW67&—F–öâ"&WV—&VBÖ„ÆVæwFƒ×³ÒfÇVS×¶f–VÆG2æFW67&—F–öçÒöä6†ævS×¶SÓç¶f–VÆB‚vFW67&—F–öârÆRçF&vWBçfÇVR“µfö–6UG&ç67&—B‚rr—×Òóç²G&gBbcÅfö–6T–çWBFö¶Vã×·Fö¶VçÒÆæs×¶ÆæwÒöåG&ç67&—C×·fÇVSÓçµfö–6UG&ç67&—B‡fÇVR“¶f–VÆB‚vFW67&—F–öârÇfÇVR—×ÒóçÓÆÆ&VÃç·u³e×ÓÂöÆ&VÃãÅ6—FTÆö6F–öâÆæs×¶ÆæwÒfÇVS×·¶ÆC¦f–VÆG2æÆF—GVFSòçFõ7G&–ær‚—ÇÂrrÆÆöã¦f–VÆG2æÆöæv—GVFSòçFõ7G&–ær‚—ÇÂrrÆÆæFÖ&³¦f–VÆG2æÆö6Æ—G•÷&VfW&Væ6W×Òöä6†ævS×·cÓç¶f–VÆB‚vÆF—GVFRrÇbæÆCôçVÖ&W"‡bæÆB“¦çVÆÂ“¶f–VÆB‚vÆöæv—GVFRrÇbæÆöãôçVÖ&W"‡bæÆöâ“¦çVÆÂ“¶f–VÆB‚vÆö6Æ—G•÷&VfW&Væ6RrÇbæÆæFÖ&²—×ÒóãÄ6—F—¦Vä76—7FçB¶W“×¶G&gCòæG&gEö–GÇÂvæWrwÒFö¶Vã×·Fö¶VçÒÆæs×¶ÆæwÒf–VÆG3×¶f–VÆG7Òöäf–VÆC×¶f–VÆGÒÆöv÷WC×¶Æöv÷WGÒóãÆÆ&VÂ‡FÖÄf÷#Ò&w&–Wfæ6RÖ6FVv÷'’#ç·u³u×ÓÂöÆ&VÃãÇ6VÆV7B–CÒ&w&–Wfæ6RÖ6FVv÷'’"&–ÖÆ&VÃ×·u³u×Ò&WV—&VBfÇVS×¶f–VÆG2æ6FVv÷'•ö6æF–FFWÒöä6†ævS×¶SÓæf–VÆB‚v6FVv÷'•ö6æF–FFRrÆRçF&vWBçfÇVR—ÓãÆ÷F–öâfÇVSÒ"#ç·u³5×ÓÂö÷F–öãç¶6FVv÷&–W2æÖ†3ÓãÆ÷F–öâ¶W“×¶2æ–GÒfÇVS×¶2æ–GÓç¶2æ6öFWÒ+r·G"†ÆærÆ2ææÖR—ÓÂö÷F–öãâ—ÓÂ÷6VÆV7Cç·öÆ–7”f–VÆG2æÆVæwFƒãbcÆf–VÆG6WB6Æ74æÖSÒ'öÆ–7’Ö–çF¶RÖf–VÆG2#ãÆÆVvVæCç·G"†ÆærÂtFF—F–öæÂöÆ–7’VW7F–öç2r—Ò+rg·öÆ–7”6öæf–rçfW'6–öçÓÂöÆVvVæCç·öÆ–7”f–VÆG2æÖ†FVcÓç¶6öç7BfÇVSÖf–VÆG2çöÆ–7•öç7vW'3òå¶FVbæf–VÆEö–EÓ¶6öç7B&ævSÖFVbæ6öç7G&–çBæÖF6‚‚õâ…ÆB²•ÂåÂâ…ÆB²’Bò“¶6öç7B6†ö–6[kºwµçOOOIØ™Y›Ü™WØY\‰É‰ŠX™Y›Ü™Q]šY[˜ÙKœİßX™Y›Ü™Q]šY[˜ÙK˜ÛÛœÙ[XY\‘]šY[˜ÙKœİßXY\‘]šY[˜ÙK˜ÛÛœÙ[
+J_OİÖÎ_OØ]ÛØØ]YÛÜšY\Ë›[™İOOL	‰›ÛOH˜[\İŠ[™ËØ]YÛÜšY\È[˜]˜Z[X›Kˆ™]HØY[™ÈØ]YÛÜšY\È™Y›Ü™HİX›Z][™ËˆŠ_OÜŸOÙ›Ü›OÏŸ^Ù˜Y	‰È\™XÙZ\	‰ÏİÖÌM_OÚÏÛ\ÜÓ˜[YOH™]Z[È]İÖÍW_OÙÙ˜Y™˜YÙšY[Ë™\ØÜš\[ÛŸOÙÙ]]İÖÍ—_OÙÙ˜Y™˜YÙšY[Ë›ØØ[]WÜ™Y™\™[˜Ù_OÙÙ]]İÖÍ×_OÙİŠ[™ËØ]YÛÜšY\Ë™š[™
+ÏO˜ËšYOOY˜Y™˜YÙšY[Ë˜Ø]YÛÜWØØ[™Y]JOË›˜[Y_ÖÌL×J_OÙÙ]ÙİŠ[™Ë˜Yœİ]\Ëœ™\XÙP[
+	×ÉË	È	ÊJ_H0­ÈİŠ[™Ë	ÓZ\ÜÚ[™ÈšY[ÉÊ_NˆÙ˜Y›Z\ÜÚ[™×ÙšY[Ë›X\
+OŠ[™Ëœ™\XÙP[
+	×ÉË	È	ÊJJKš›Ú[Š	Ë	Ê_	ø %	ßOÜX™[Û\ÜÓ˜[YOH˜Ú]šXËXXØÙ\ÜËXÚXÚÈÚ]šXËXÛÛ™š\›KXÚXÚÈ[œ]\OH˜ÚXÚØ›ŞˆÚXÚÙY^ØÛÛ™š\›YYHÛÚ[™ÙO^ÙOOÑŠK\™Ù]˜ÚXÚÙY
+_KÏÜ[İÖÌMW_OÜÜ[ÛX™[X™[Û\ÜÓ˜[YOH˜Ú]šXËXXØÙ\ÜËXÚXÚÈ[œ]\OH˜ÚXÚØ›ŞˆÚXÚÙY^ÜX›XÔÚ\š[™ĞÛÛœÙ[HÛÚ[™ÙO^ÙOOÔX›XÔÚ\š[™ĞÛÛœÙ[
+K\™Ù]˜ÚXÚÙY
+NÚYŠYK\™Ù]˜ÚXÚÙY
+TX›XÔİÜĞÛÛœÙ[
+˜[ÙJ__KÏİŠ[™Ë	ÒHÙ\\˜][HÛÛœÙ[ÈHš]˜XŞK\›İXİYÛÛ[][š]Hİ[[X\Kˆ\È\ÈÜ[Û˜[[™Ù\È›İY™™Xİ\\Y[İX›Z\ÜÚ[Û‹‰Ê_OÛX™[X™[Û\ÜÓ˜[YOH˜Ú]šXËXXØÙ\ÜËXÚXÚÈ[œ]\OH˜ÚXÚØ›ŞˆÚXÚÙY^ÜX›XÔİÜĞÛÛœÙ[H\ØX›Y^È\X›XÔÚ\š[™ĞÛÛœÙ[HÛÚ[™ÙO^ÙOO”X›XÔİÜĞÛÛœÙ[
+K\™Ù]˜ÚXÚÙY
+_KÏİŠ[™Ë	ÒHÙ\\˜][HÛÛœÙ[È\Ü^Z[™È^H\ØYYí®éÜj×em.site.lat?Number(item.site.lat):null,longitude:item.site.lon?Number(item.site.lon):null,landmark:item.site.landmark.trim(),photo:item.site.photo||null,evidence_stage:item.stage,consent:true});}EvidenceSaved(true)}catch(error){EvidenceError(error instanceof Error?error.message:'Evidence upload failed.');}
+})}>{w[9]}</button></>}<button onClick={()=>{setDevice(null);DraftOperationId('');ConfirmationOperationId('');D(null);F(empty);CF(false);PublicSharingConsent(false);PublicPhotosConsent(false);R(null);VoiceTranscript('')}}>{tr(lang,'New draft')}</button>{receipt!==null&&<>{hasSite(registrationEvidence)&&!evidenceSaved&&<section role="alert"><p>{tr(lang,'Grievance registered. Your photo evidence still needs to be uploaded for department review.')}{evidenceError&&' '+evidenceError}</p><button type="button" disabled={!online||busy||evidenceBusy||!validSite(registrationEvidence)} onClick={()=>run(async()=>{const id=(receipt as {grievance_id?:string}).grievance_id;if(!id)throw new ClientInputError('Tracking identifier unavailable.');const retryItems=evidenceMode==='before_after'?[{site:beforeEvidence,stage:'before'},{site:afterEvidence,stage:'after'}]:[{site:registrationEvidence,stage:'general'}];for(const item of retryItems){if(!hasSite(item.site))continue;await api('/citizen/grievances/'+encodeURIComponent(id)+'/site-evidence','POST',{latitude:item.site.lat?Number(item.site.lat):null,longitude:item.site.lon?Number(item.site.lon):null,landmark:item.site.landmark.trim(),photo:ite¶»§q«^uíÉ•™•É•¹•5…Ñ¡•Ì¹µ…À¡¥Ñ•´ôøñ‰ÕÑÑ½¸­•äõí¥Ñ•´¹É¥•Ù…¹•}¥‘ôÑåÁ”ô‰‰ÕÑÑ½¸ˆÉ½±”ô‰½ÁÑ¥½¸ˆ…É¥„µÍ•±•Ñ•ô‰™…±Í”ˆ½¹±¥¬õì ¤ôùíÉ•™•É•¹•M•±•Ñ¥½¸¹ÕÉÉ•¹ĞõÑÉÕ”íI•˜¡¥Ñ•´¹ÑÉ…­¥¹}É•™•É•¹”¤í±•…ÉM•±•Ñ¥½¸ ¤íÙ½¥ÉÕ¸  ¤ôù½Á•¹•Ñ…¥±Ì¡¥Ñ•´¤±ÑÉÕ”¥õôøñÍÁ…¸±…ÍÍ9…µ”ô‰¥Ñ¥é•¸µÉ•™•É•¹”µÍÕ•ÍÑ¥½¸µµ…¥¸ˆøñÍÑÉ½¹œùí¥Ñ•´¹ÑÉ…­¥¹}É•™•É•¹•ôğ½ÍÑÉ½¹œøñÍµ…±°ùí¥Ñ•´¹‘•ÍÉ¥ÁÑ¥½¹ôğ½Íµ…±°øğ½ÍÁ…¸øñÍÁ…¸±…ÍÍ9…µ”ô‰…Í”µÍÑ…ÑÕÌˆùí¥Ñ¥é•¹MÑ…ÑÕÌ¡±…¹œ±¥Ñ•´¹ÍÑ…ÑÕÌ¥ôğ½ÍÁ…¸øğ½‰ÕÑÑ½¸ø¥ôğ½‘¥ØùõíÉ•™•É•¹•M•…É¡¥¹œ˜˜ñÍµ…±°±…ÍÍ9…µ”ô‰¥Ñ¥é•¸µÉ•™•É•¹”µÍ•…É¡¥¹œˆÉ½±”ô‰ÍÑ…ÑÕÌˆùíÑÈ¡±…¹œ°M•…É¡¥¹œÉ¥•Ù…¹•ÏŠ˜œ¥ôğ½Íµ…±°ùôñ‰ÕÑÑ½¸ùíİlÄİuôğ½‰ÕÑÑ½¸øğ½™½É´ùíÉ•˜¹ÑÉ¥´ ¤¹±•¹Ñ øÀ˜˜…É•™•É•¹•M•…É¡¥¹œ˜™É•™•É•¹•5…Ñ¡•Ì¹±•¹Ñ ôôôÀ˜˜ñµÁÑåMÑ…Ñ”µ•ÍÍ…”õíÑÈ¡±…¹œ°9¼µ…Ñ¡¥¹œÉ¥•Ù…¹•Ì™½Õ¹¸œ¥ô¼ùõíÉ•˜¹ÑÉ¥´ ¤¹±•¹Ñ ğÈ˜™…Í•Ì¹±•¹Ñ ôôôÀ˜˜…‰ÕÍä˜˜ñµÁÑåMÑ…Ñ”µ•ÍÍ…”õíÑÈ¡±…¹œ°‰9¼É¥•Ù…¹•Ì±½…‘•¸I•¥ÍÑ•È„½µÁ±…¥¹Ğ½ÈÉ•™É•Í å½ÕÈ±¥ÍĞ¸ˆ¥ô¼ùõí‘¥ÍÁ±…å•‘…Í•Ì¹™¥±Ñ•È¡Œôùµ…Ñ¡•Ì¡Œ¹ÑÉ…­¥¹}É•™•É•¹”¬œ€œ­Œ¹‘•ÍÉ¥ÁÑ¥½¸¬œ€œ­Œ¹ÍÑ…ÑÕÌ¤¤¹µ…À¡Œôøñ…ÉÑ¥±”­•äõíŒ¹É¥•Ù…¹•}¥‘ô±…ÍÍ9…µ”ô‰Í•ÉÙ¥”µ…Í”ˆø(€ñ¡•…‘•È±…ÍÍ9…µ”ô‰Í•ÉÙ¥”µ…Í”µ¡•…‘•Èˆø(€€ñ‘¥Ø±…ÍÍ9…µ”ô‰Í•ÉÙ¥”µ…Í”µÑ¥Ñ±”ˆøñˆùíÑÈ¡±…¹œ±Œ¹…Ñ•½Éå}¹…µ•ñğ‰…Ñ•½Éäˆ¥ôğ½ˆøñÍµ…±°ùíÑÈ¡±…¹œ°É¥•Ù…¹”œ¥ôğ½Íµ…±°øğ½‘¥Øø(€€ñÍÁ…¸±…ÍÍ9…µ”ô‰…Í”µÍÑ…ÑÕÌˆùí¥Ñ¥é•¹MÑ…ÑÕÌ¡±…¹œ±Œ¹ÍÑ…ÑÕÌ¥ôğ½ÍÁ…¸ø(€ğ½¡•…‘•Èø(€ñ‘¥Ø±…ÍÍ9…µ”ô‰Í•ÉÙ¥”µ…Í”µµ•Ñ„ˆø(€€ñ‘¥ØøñÍÁ…¸ùíÑÈ¡±…¹œ°QÉ…­¥¹œÉ•™•É•¹”œ¥ôğ½ÍÁ…¸øñÍÑÉ½¹œùíŒ¹ÑÉ…­¥¹}É•™•É•¹•ôğ½ÍÑÉ½¹œøğ½‘¥Øø(€€ñ‘¥ØøñÍÁ…¸ùíÑÈ¡±…¹œ°MÕ‰µ¥ÑÑ•…Ğœ¥ôğ½ÍÁ…¸øñÍÑÉ½¹œùí¹•Ü†ÚîÆ­yÒÆæs×¶ÆæwÒWfVçG3×·F–ÖVÆ–æWÒóçĞ¢·&öw&W74–BbcÄ6—F—¦Vå&öw&W72¶W“×·&öw&W74–GÒFö¶Vã×·Fö¶VçÒ–C×·&öw&W74–GÒÆæs×¶ÆæwÒÆöv÷WC×¶Æöv÷WGÒóçĞ¢Ç6Æ74æÖSÒ'6W'f–6R×6VÆV7FVB#ç·G"†ÆærÂuG&6¶–ær&VfW&Væ6Rr—Ó¢¶66W2æf–æB†3Óæ2æw&–Wfæ6Uö–CÓÓÖÆ–fT–B“òçG&6¶–æu÷&VfW&Væ6WÇÂ~(	BwÓÂ÷ç¶Æ–fRbcÃãÇ6Æ74æÖSÒ'6W'f–6R×6VÆV7FVB#ç¶6—F—¦Vå7FGW2†ÆærÆÆ–fRç7FGW2—ÓÂ÷ç¶Æ–fRçWFFW2bcÄ6—F—¦VåWFFW2Ææs×¶ÆæwÒFF×¶Æ–fRçWFFW7Òóç×¶Æ–fRç&W6öÇWF–öâbcÆF—cãÇç·G"†ÆærÂu&W6öÇWF–öâr—Ó¢¶Æ–fRç&W6öÇWF–öçÓÂ÷ãÆ'WGFöâG—SÒ&'WGFöâ"öä6Æ–6³×²‚“Óç¶6öç7B3Ö66W2æf–æB‡ƒÓç‚æw&–Wfæ6Uö–CÓÓÖÆ–fT–B“¶F÷væÆöE&W6öÇWF–öâ†3òçG&6¶–æu÷&VfW&Væ6WÇÂrrÆÆ–fRç&W6öÇWF–öçÇÂrrÆÆ–fRç7FGW2ÆÆær—×Óç·G"†ÆærÂtF÷væÆöB&W6öÇWF–öâ7VÖÖ'’r—ÓÂö'WGFöããÂöF—cç×¶Æ–fRçVW7F–öâbcÇç·G"†ÆærÂt6Æ&–f–6F–öâr—Ó¢¶Æ–fRçVW7F–öçÓÂ÷ç×¶Æ–fRæF—7WFRbcÇç·G"†ÆærÂtF—7WFRr—Ó¢¶Æ–fRæF—7WFWÓÂ÷çĞ¢µ²w&W6öÇfVBrÂvv—F–æuö6Æ&–f–6F–öâuÒæ–æ6ÇVFW2†Æ–fRç7FGW2’bcÆÆ&VÃç·G"†ÆærÂu&W7öç6R÷"FV6—6–öâ&V6öâr—ÓÇFW‡F&VÖ„ÆVæwFƒ×³CÒfÇVS×¶Æ–fUFW‡GÒöä6†ævS×¶SÓäÆ–fUFW‡B†RçF&vWBçfÇVR—ÒóãÂöÆ&VÃçĞ¢¶Æ–fRç7FGW3ÓÓÒw&W6öÇfVBrbcÃãÆ'WGFöâöä6Æ–6³×²‚“Óç'Vâ‚‚“Óæ7DÆ–fR‚r÷&W6öÇWF–öâö66WBrÇ·fW'6–öã¦Æ–fRçfW'6–öçÒ’—Óç·G"†ÆærÂ$66WBæB6Æ÷6R"—ÓÂö'WGFöããÆ'WGFöâF—6&ÆVC×²Æ–fUFW‡BçG&–Ò‚—Òöä6Æ–6³×²‚“Óç'Vâ‚‚“Óæ7DÆ–fR‚r÷&W6öÇWF–öâöF—7WFRrÇ·fW'6–öã¦Æ–fRçfW'6–öâÇFW‡C¦Æ–fUFW‡GÒ’—Óç·G"†ÆærÂ$F—7WFR&W6öÇWF–öâ"—ÓÂö'WGFöããÂóçĞ¢¶Æ–fRç7FGW3ÓÓÒvv—F–æuö6Æ&–f–6F–öârbcÆ'WGFöâF—6&ÆVC×²Æ–fUFW‡BçG&–Ò‚—Òöä6Æ–6³×²‚“Óç'Vâ‚‚“Óæ7DÆ–fR‚rö6Æ&–f–6F–öârÇ»kºwµç
