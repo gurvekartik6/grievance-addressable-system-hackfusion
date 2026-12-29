@@ -763,7 +763,10 @@ async def publication_status(db, gid, actor):
         reviewer(actor, d)
         if not eligible(g, c):
             return {"status": "unavailable", "eligible": False, "subscribers": 0, "affected": 0}
-        allowed = await group(db, g, c)
+        # Publication eligibility is intentionally independent of incident grouping.
+        # A single citizen's consent plus department approval is sufficient to publish;
+        # the three-distinct-citizen threshold remains exclusive to group().
+        allowed = ordinary(g, c)
         row = await db.scalar(
             select(IdempotencyRecord).where(
                 IdempotencyRecord.scope == PUBLIC, IdempotencyRecord.resource_id == gid

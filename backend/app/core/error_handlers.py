@@ -34,7 +34,7 @@ SAFE_RULES = frozenset({
     'Approval no longer pending',
     'Invitation no longer pending',
 
-    'Resolution evidence exceeds the upload limit.','Continue securely in the portal','Consent unavailable or expired','Three distinct confirmed citizens are required for publication','Subscription limit reached','Citizen photo limit reached','Transfer requires an ordinary unassigned triage case','Channel not available for this account','A matching verified sign-in email is required','Verification already pending. Wait for expiry or withdraw consent to restart.','Verify channel first','External intake unavailable','Review current draft version first','Choose an exact category','Incident relationship changed','Incident cases are no longer compatible','Incident group requires independent review',
+    'Resolution evidence exceeds the upload limit.','Continue securely in the portal','Consent unavailable or expired','Subscription limit reached','Citizen photo limit reached','Transfer requires an ordinary unassigned triage case','Channel not available for this account','A matching verified sign-in email is required','Verification already pending. Wait for expiry or withdraw consent to restart.','Verify channel first','External intake unavailable','Review current draft version first','Choose an exact category','Incident relationship changed','Incident cases are no longer compatible','Incident group requires independent review',
     "Before and after observations must be paired",
     "Before and after photos must be paired",
     "Before and after photos must differ",

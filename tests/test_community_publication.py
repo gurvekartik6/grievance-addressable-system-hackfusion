@@ -67,6 +67,12 @@ async def check_publication(db):
     await incidents.set_public_consent(db, cases[0], actor, True)
     publication = await incidents.publish(db, cases[0], reviewer, True, "A public water pipe issue has been reported in the approved locality.")
     pid = UUID(publication["id"])
+    # Publication eligibility must not inherit the separate three-citizen grouping threshold.
+    root = await db.get(Grievance, cases[0])
+    category = await db.get(GrievanceCategory, cat)
+    assert not await incidents.group(db, root, category)
+    status = await incidents.publication_status(db, cases[0], reviewer)
+    assert status["status"] == "published" and status["eligible"] is True
     assert (await incidents.subscribe(db, pid, actor, True, True))["status"] == "subscribed"
     management = await incidents.public_publication_management(db, reviewer)
     managed = next(item for item in management['publications'] if item['public_id'] == str(pid))
