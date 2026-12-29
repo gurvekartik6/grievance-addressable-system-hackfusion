@@ -10,7 +10,7 @@ from sqlalchemy import select
 from backend.app.core.auth import Principal
 from backend.app.models.registry import (
     Citizen, Department, Grievance, GrievanceCategory, GrievanceDepartment,
-    GrievanceRelation, Permission, Role, RolePermission, User, UserRole,
+    Permission, Role, RolePermission, User, UserRole,
 )
 from backend.app.services import community_incidents as incidents
 from backend.app.services import community_participation as participation
