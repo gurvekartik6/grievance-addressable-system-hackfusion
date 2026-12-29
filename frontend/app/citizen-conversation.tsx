@@ -38,7 +38,7 @@ export default function CitizenConversation({token,lang,categories,profileName,l
  const [stage,Stage]=useState<Stage>('issue'),[fields,Fields]=useState<Fields>(empty),[name,Name]=useState(''),[answer,Answer]=useState(''),[candidates,Candidates]=useState<Candidate[]>([]),[busy,Busy]=useState(false),[message,Message]=useState(''),[saved,Saved]=useState<Draft|null>(null),[receipt,Receipt]=useState<Receipt|null>(null),[voice,Voice]=useState(false);
  const [advisory,AdvisoryState]=useState<Advisory|null>(null),[assistanceUnavailable,AssistanceUnavailable]=useState(false);
  const [duplicateMatches,DuplicateMatches]=useState<Array<{public_id:string;category:string;locality:string;summary:string}>>([]),[duplicateLoading,DuplicateLoading]=useState(false),[duplicateUnavailable,DuplicateUnavailable]=useState(false),[duplicateRetry,RetryDuplicateCheck]=useState(0);
- const [detailsConfirmed,DetailsConfirmed]=useState(false),[publicSharingConsent,PublicSharingConsent]=useState(false),[publicPhotosConsent,PublicPhotosConsent]=useState(false),[externalAiConsent,ExternalAiConsent]=useState(false);
+ const [detailsConfirmed,DetailsConfirmed]=useState(false),[publicSharingConsent,PublicSharingConsent]=useState(false),[publicPhotosConsent,PublicPhotosConsent]=useState(false);
  const [siteReason,setSiteReason]=useState('');
  const [siteSaved,setSiteSaved]=useState(false);
  const [site,Site]=useState(emptySite),[processing,Processing]=useState(false),[siteFailed,SiteFailed]=useState(false);
@@ -52,7 +52,7 @@ export default function CitizenConversation({token,lang,categories,profileName,l
   if(pending.current||submissionUnknown||!['issue','place','name','category','review'].includes(copy.stage))return;
   checkRemote.current=!!copy.saved;createKey.current=copy.createKey;
   creation.current=copy.creation;patch.current=copy.patch;confirmation.current=null;setSaved(copy.saved);
-  Fields(copy.fields);Stage(copy.stage);Answer(copy.answer);Name(copy.name);Site({...copy.site,consent:false});DetailsConfirmed(!!copy.detailsConfirmed);PublicSharingConsent(!!copy.publicSharingConsent);PublicPhotosConsent(!!copy.publicPhotosConsent);ExternalAiConsent(false);
+  Fields(copy.fields);Stage(copy.stage);Answer(copy.answer);Name(copy.name);Site({...copy.site,consent:false});DetailsConfirmed(!!copy.detailsConfirmed);PublicSharingConsent(!!copy.publicSharingConsent);PublicPhotosConsent(!!copy.publicPhotosConsent);
   markLocal(true);Previous(null);Candidates([]);AdvisoryState(null);Message('');SiteFailed(false);
  }
  async function uploadSite(id:string){
@@ -149,7 +149,7 @@ export default function CitizenConversation({token,lang,categories,profileName,l
   const controller=new AbortController();
   advisoryRequest.current=controller;Analyzing(true);
   try{
-   const result=await server<Assistance>('/citizen/intake-assistance','POST',{description:next.description,locality_reference:next.locality_reference,category_candidate:next.category_candidate||null,external_ai_consent:externalAiConsent},undefined,65000,controller.signal);
+   const result=await server<Assistance>('/citizen/intake-assistance','POST',{description:next.description,locality_reference:next.locality_reference,category_candidate:next.category_candidate||null,external_ai_consent:false},undefined,65000,controller.signal);
    Candidates(result.candidates||[]);AdvisoryState(result.structured_draft||null);AssistanceUnavailable(false);
    return result.structured_draft||null;
   }catch(e){
@@ -301,7 +301,7 @@ export default function CitizenConversation({token,lang,categories,profileName,l
  function reset(){
   if(pending.current||submissionUnknown)return;
   if(((stage!=='done'&&(fields.description||answer.trim()||hasSite(site)))||siteFailed)&&!window.confirm(t('Start a new conversation? Unsaved answers will be cleared.')))return;
-  ConversationLanguage('');ExternalAiConsent(false);newSession(n=>n+1);createKey.current="";checkRemote.current=false;
+  ConversationLanguage('');newSession(n=>n+1);createKey.current="";checkRemote.current=false;
   Site(emptySite);SiteFailed(false);setSiteSaved(false);setSiteReason('');DetailsConfirmed(false);PublicSharingConsent(false);PublicPhotosConsent(false);Previous(null);Stage('issue');Fields(empty);Name('');Answer('');Candidates([]);AdvisoryState(null);AssistanceUnavailable(false);setSaved(null);creation.current=null;patch.current=null;confirmation.current=null;setUnknown(false);markLocal(!navigator.onLine);Receipt(null);Message('');Voice(false);
  }
  const bubble=(question:string,value:string)=><><div className="conversation-bubble assistant">{t(question)}</div><div className="conversation-bubble citizen">{value}</div></>;
@@ -331,9 +331,8 @@ export default function CitizenConversation({token,lang,categories,profileName,l
   {index<3&&!submissionUnknown&&<form onSubmit={advance} className="conversation-compose">
    <label htmlFor="conversation-answer">{t('Your answer')}</label>
    {stage==='issue'&&topic&&<p><strong>{t(topic)}</strong> <button type="button" onClick={()=>{setTopic('');Answer(v=>v.startsWith(t(topic)+' — ')?v.slice(t(topic).length+3):v)}}>{t('Change category')}</button></p>}
-   {stage==='issue'?<textarea placeholder={topic?t(topic):undefined} ref={el=>{answerRef.current=el}} id="conversation-answer" rows={3} required maxLength={10000} value={answer} disabled={busy} onChange={e=>{ExternalAiConsent(false);Answer(e.target.value)}}/>:<input ref={el=>{answerRef.current=el}} id="conversation-answer" required maxLength={stage==='place'?100:180} value={answer} disabled={busy} onChange={e=>Answer(e.target.value)}/>}
-   {stage==='issue'&&<label className="civic-access-check"><input type="checkbox" checked={externalAiConsent} disabled={busy||!online||lowData} onChange={e=>ExternalAiConsent(e.target.checked)}/><span>{t('I agree to send this complaint description to Google Gemini for category suggestions. If I do not agree, JanSahayak uses local processing. Sensitive complaints stay local.')}</span></label>}
-   {online&&!lowData&&<VoiceInput key={stage} token={token} disabled={busy} lang={lang} onTranscript={value=>{if(stage==='issue')ExternalAiConsent(false);Answer(value.slice(0,stage==='issue'?10000:stage==='place'?100:180));Voice(true)}}/>}
+   {stage==='issue'?<textarea placeholder={topic?t(topic):undefined} ref={el=>{answerRef.current=el}} id="conversation-answer" rows={3} required maxLength={10000} value={answer} disabled={busy} onChange={e=>Answer(e.target.value)}/>:<input ref={el=>{answerRef.current=el}} id="conversation-answer" required maxLength={stage==='place'?100:180} value={answer} disabled={busy} onChange={e=>Answer(e.target.value)}/>}
+   {online&&!lowData&&<VoiceInput key={stage} token={token} disabled={busy} lang={lang} onTranscript={value=>{Answer(value.slice(0,stage==='issue'?10000:stage==='place'?100:180));Voice(true)}}/>}
    <button type="submit" disabled={busy||!answer.trim()}>{t('Next')}</button>
   </form>}
   {stage==='category'&&!submissionUnknown&&<div className="conversation-choices">
