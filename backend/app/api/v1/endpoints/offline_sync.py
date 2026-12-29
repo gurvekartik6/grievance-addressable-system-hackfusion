@@ -31,9 +31,9 @@ class OfflineCommand(BaseModel):
     model_config = ConfigDict(extra="forbid")
     operation_id: UUID
     command_type: str = Field(min_length=1, max_length=80)
-    entity_type: str = Field(min_length=1, max_length=80)
+    entity_type: str | None = Field(default=None, min_length=1, max_length=80)
     entity_id: UUID | None = None
-    payload_version: int = Field(ge=1, le=1)
+    payload_version: int = Field(default=1, ge=1, le=1)
     base_version: int | None = Field(default=None, ge=0)
     payload: dict[str, Any]
     depends_on: list[UUID] = Field(default_factory=list, max_length=20)
@@ -88,11 +88,12 @@ async def synchronize(data: OfflineBatch, response: Response,
                     "CITIZEN_ACCEPT_RESOLUTION", "CITIZEN_DISPUTE_RESOLUTION",
                 ) else None
             )
-            if expected_entity is None or item.entity_type != expected_entity:
+            if expected_entity is None or (item.entity_type is not None and item.entity_type != expected_entity):
                 raise HTTPException(422, "Offline command entity type mismatch")
             version_value = payload.get("expected_draft_version") if item.command_type == "CITIZEN_CONFIRM_DRAFT" else payload.get("version")
             versioned = item.command_type not in ("CITIZEN_SAVE_PROFILE", "CITIZEN_CREATE_DRAFT")
-            if versioned and (not isinstance(version_value, int) or isinstance(version_value, bool) or item.base_version != version_value):
+            if versioned and (not isinstance(version_value, int) or isinstance(version_value, bool)
+                              or (item.base_version is not None and item.base_version != version_value)):
                 raise HTTPException(409, "Offline base version does not match the submitted command version")
             if not versioned and item.base_version is not None:
                 raise HTTPException(422, "Unexpected base version for this offline command")
