@@ -82,3 +82,10 @@ html[data-service-theme=dark] .community-post:hover{box-shadow:0 14px 34px rgb(0
     align-items:center;
   }
 }
+
+.community-location-button{display:inline-flex;align-items:center;justify-content:center;min-height:2.65rem;padding:.65rem .95rem;border:1px solid var(--service-brand);border-radius:.7rem;background:var(--service-surface);color:var(--service-brand);font:inherit;font-size:.86rem;font-weight:750;cursor:pointer}
+.community-location-button:hover:not(:disabled){background:var(--service-soft)}
+.community-location-button:disabled{opacity:.65;cursor:wait}
+.community-location-result,.community-location-message{flex-basis:100%;margin:.1rem 0;color:var(--service-muted);font-size:.82rem;line-height:1.55}
+.community-location-result small{display:inline-block;margin-left:.35rem;color:var(--service-muted);font-size:.72rem}
+.community-location-button:focus-visible{outline:3px solid var(--service-accent);outline-offset:3px}

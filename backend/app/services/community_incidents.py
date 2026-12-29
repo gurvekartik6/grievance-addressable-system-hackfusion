@@ -171,6 +171,26 @@ async def set_public_consent(db, gid, actor, enabled, include_photos=False):
         if publication and publication.status == "published":
             publication.status = "withdrawn"
             await db.execute(text("UPDATE public_grievance_search_documents SET publication_status='withdrawn', withdrawn_at=now(), summary_embedding=NULL, embedding_model=NULL, updated_at=now() WHERE grievance_id=:gid"), {"gid": gid})
+            # Consent withdrawal invalidates the public post and informs active subscribers.
+            subscribers = (
+                await db.scalars(
+                    select(IdempotencyRecord)
+                    .where(
+                        IdempotencyRecord.scope == SUB + str(publication.id),
+                        IdempotencyRecord.status == "subscribed",
+                    )
+                    .limit(MAX_SUBSCRIBERS)
+                )
+            ).all()
+            for subscriber in subscribers:
+                if subscriber.resource_id and await active_citizen(db, subscriber.resource_id):
+                    db.add(Notification(
+                        recipient_user_id=subscriber.resource_id,
+                        channel="in_app",
+                        template_key="community.incident_unavailable",
+                        status="pending",
+                        payload={},
+                    ))
         audit(db, actor, "community.public_consent_withdrawn", "grievance", gid)
         return {
             "consented": False,

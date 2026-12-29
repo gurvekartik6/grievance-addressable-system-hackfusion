@@ -1,7 +1,8 @@
 from uuid import UUID
 from datetime import datetime
 from typing import Literal
-from fastapi import APIRouter, Depends, Query, Response
+import httpx
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, StrictBool, StrictInt, Field, model_validator
 from backend.app.core.auth import principal
 from backend.app.infrastructure.database.session import get_db_session
@@ -58,6 +59,64 @@ async def possible_duplicates(
     data: PossibleDuplicates, actor=Depends(principal), db=Depends(get_db_session)
 ):
     return await svc.possible_duplicates(db, actor, data.description, data.locality, data.category)
+
+
+class LocationLookup(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    latitude: float = Field(ge=-90, le=90)
+    longitude: float = Field(ge=-180, le=180)
+
+
+def _public_locality_label(address: dict) -> dict:
+    """Return broad locality labels only; never expose a street-level geocode result."""
+    locality = (
+        address.get("city") or address.get("town") or address.get("village")
+        or address.get("municipality") or address.get("suburb")
+        or address.get("county") or address.get("state_district")
+    )
+    if not isinstance(locality, str) or not locality.strip():
+        raise HTTPException(404, "No readable locality was found for these coordinates")
+    district = address.get("county") or address.get("state_district")
+    parts = []
+    for value in (locality, district, address.get("state"), address.get("country")):
+        if isinstance(value, str) and value.strip() and value.strip().casefold() not in {
+            part.casefold() for part in parts
+        }:
+            parts.append(value.strip())
+    return {"locality": locality.strip()[:100], "display_name": ", ".join(parts)[:240]}
+
+
+@router.post("/community/location/reverse-geocode")
+async def reverse_geocode_location(request: Request, data: LocationLookup):
+    # Coordinates are transient POST-body data and are never written to the database.
+    await svc.take_quota(
+        request.client.host if request.client else "unknown",
+        "community_reverse_geocode",
+        10,
+    )
+    try:
+        async with httpx.AsyncClient(timeout=6.0, follow_redirects=False) as client:
+            response = await client.get(
+                "https://nominatim.openstreetmap.org/reverse",
+                params={
+                    "format": "jsonv2", "lat": data.latitude, "lon": data.longitude,
+                    "zoom": 14, "addressdetails": 1,
+                },
+                headers={
+                    "User-Agent": "JanSahayakAI/1.0",
+                    "Referer": request.headers.get("origin", ""),
+                    "Accept": "application/json",
+                    "Accept-Language": request.headers.get("accept-language", "en"),
+                },
+            )
+            response.raise_for_status()
+            payload = response.json()
+    except httpx.HTTPError as exc:
+        raise HTTPException(503, "Location address lookup is temporarily unavailable") from exc
+    address = payload.get("address") if isinstance(payload, dict) else None
+    if not isinstance(address, dict):
+        raise HTTPException(404, "No readable locality was found for these coordinates")
+    return _public_locality_label(address)
 
 
 @router.get("/community/public-incidents")

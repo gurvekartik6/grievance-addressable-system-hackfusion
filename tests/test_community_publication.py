@@ -88,6 +88,12 @@ async def check_publication(db):
     async with db.begin():
         indexed_status = await db.execute(__import__('sqlalchemy').text('SELECT publication_status FROM public_grievance_search_documents WHERE grievance_id=:gid'), {'gid': cases[0]})
         assert indexed_status.scalar_one() == 'withdrawn'
+        from backend.app.models.registry import Notification
+        notices = await db.scalar(select(__import__('sqlalchemy').func.count()).select_from(Notification).where(
+            Notification.recipient_user_id == users[0],
+            Notification.template_key == 'community.incident_unavailable',
+        ))
+        assert notices == 1
     async with db.begin():
         assert not any(v["id"] == str(pid) for v in (await incidents.listing(db, actor, 0))["incidents"])
         assert not any(v["id"] == str(pid) for v in (await incidents.public_listing(db, 0))["incidents"])

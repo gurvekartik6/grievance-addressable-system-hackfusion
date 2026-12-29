@@ -8,7 +8,8 @@
     "audit:i18n": "node --experimental-strip-types tests/i18n.cjs",
     "verify:production": "node tests/production-authenticated.cjs",
     "check:syntax": "node scripts/check-syntax.cjs",
-    "prebuild": "npm run check:syntax"
+    "prebuild": "npm run check:syntax",
+    "test:e2e:community-location": "node tests/community-location.e2e.cjs"
   },
   "dependencies": {
     "next": "^15.5.0",
