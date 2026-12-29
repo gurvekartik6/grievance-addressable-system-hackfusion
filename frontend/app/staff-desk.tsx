@@ -28,8 +28,6 @@ export default function StaffDesk({ department, ...props }: WorkspaceProps & { d
     [filter, setFilter] = useState(emptyFilter);
   const detailPanel=useRef<HTMLDivElement>(null);
   const [selected, select] = useState<Detail | null>(null);
-  const [officerNote, setOfficerNote] = useState('');
-  const [officerNoteBusy, setOfficerNoteBusy] = useState(false);
   const [coordinationDraft,setCoordinationDraft] = useState<{caseId:string;version:number;departmentId:string;justification:string;requiredAction:string}|null>(null);
   const [cachedDetails, setCachedDetails] = useState<Record<string, Detail>>({});
   useEffect(()=>{
@@ -207,7 +205,7 @@ export default function StaffDesk({ department, ...props }: WorkspaceProps & { d
               key={selected.id + selected.version} {...props} item={selected} department={department}
               onCoordinationRecommendation={(draft)=>{setCoordinationDraft(draft);select(null);change('coordination');}}
               back={back} refresh={() => open(selected.id)} act={act}
-              />{!department && <form className="policy-officer-note" onSubmit={async event => { event.preventDefault(); if (!selected || officerNoteBusy || officerNote.trim().length < 10) return; setOfficerNoteBusy(true); try { await api('/policy-releases/grievances/' + encodeURIComponent(selected.id) + '/officer-note', 'POST', { note: officerNote.trim(), expected_grievance_version: selected.version }); setOfficerNote(''); await detail(selected.id); controller.M('Officer note recorded as verified policy evidence.'); } catch (error) { controller.M(error instanceof Error ? error.message : 'Could not save officer note.'); } finally { setOfficerNoteBusy(false); } }}><h3>{t('Policy evidence officer note')}</h3><p>{t('Use this only when the active category policy requires an officer note. The note is stored as verified evidence and audit history.')}</p><label>{t('Officer note')}<textarea value={officerNote} onChange={event => setOfficerNote(event.target.value)} minLength={10} maxLength={4000} rows={4} required /></label><button type="submit" disabled={officerNoteBusy || officerNote.trim().length < 10 || !online}>{officerNoteBusy ? t('Saving') : t('Record officer note')}</button></form>}</div>
+              /></div>}
           </div>
         ))}
       {department && show('team') && <Team {...props} />}
