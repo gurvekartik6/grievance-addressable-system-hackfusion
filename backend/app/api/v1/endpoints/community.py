@@ -110,6 +110,11 @@ async def public_publication(gid: UUID, data: Publish, actor=Depends(principal),
     return await svc.publish(db, gid, actor, data.enabled, data.public_summary)
 
 
+@router.get("/department/community-public-incidents/publication-management")
+async def public_publication_management(actor=Depends(principal), db=Depends(get_db_session)):
+    return await svc.public_publication_management(db, actor)
+
+
 @router.get("/department/community-public-incidents/review")
 async def public_review_queue(actor=Depends(principal), db=Depends(get_db_session)):
     return await svc.public_review_queue(db, actor)

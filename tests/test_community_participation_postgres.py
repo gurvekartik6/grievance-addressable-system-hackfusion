@@ -17,6 +17,7 @@ async def test_activity_volunteer_and_rating_lifecycle():
     from backend.app.infrastructure.database.session import AsyncSessionFactory
     ids=[uuid4() for _ in range(9)]
     manager_id,a_id,b_id,dep_id,role_id,perm_id,cat_id,person_id,gid=ids
+    person_b_id=uuid4()
     manager=Principal(frozenset({("department:manage",dep_id)}),manager_id)
     a=Principal(frozenset({("citizen:self",None)}),a_id)
     b=Principal(frozenset({("citizen:self",None)}),b_id)
@@ -34,7 +35,7 @@ async def test_activity_volunteer_and_rating_lifecycle():
                     db.add(permission)
                     await db.flush()
                 db.add_all([RolePermission(role_id=role_id,permission_id=permission.id),UserRole(user_id=a_id,role_id=role_id),
-                    UserRole(user_id=b_id,role_id=role_id),Citizen(id=person_id,user_id=a_id),
+                    UserRole(user_id=b_id,role_id=role_id),Citizen(id=person_id,user_id=a_id),Citizen(id=person_b_id,user_id=b_id),
                     GrievanceCategory(id=cat_id,code=cat_id.hex,name="QA category",responsible_department_id=dep_id,sla_days=3)])
                 await db.flush()
                 db.add_all([Grievance(id=gid,public_reference="QA-"+gid.hex,citizen_id=person_id,category_id=cat_id,
@@ -64,5 +65,21 @@ async def test_activity_volunteer_and_rating_lifecycle():
             completed_activity = next(x for x in public_activities if x["id"] == str(activity))
             assert completed_activity["status"] == "completed"
             assert completed_activity["department_name"] == "QA department " + dep_id.hex
+            profile_a=await svc.contribution_profile(db,a)
+            profile_b=await svc.contribution_profile(db,b)
+            assert profile_a["counts"]["resolved_grievances"] == 1
+            assert profile_a["counts"]["activities_joined"] == 0
+            assert profile_b["counts"]["activities_joined"] == 1
+            assert profile_b["counts"]["improvements_verified"] == 1
+            visibility={"public":True,"resolved_grievances":True,"issues_supported":False,
+                "activities_joined":True,"improvements_verified":True}
+            await svc.set_profile_visibility(db,b,visibility)
+            public_profile=await svc.public_contribution_profile(db,b_id)
+            assert public_profile["counts"]["activities_joined"] == 1
+            assert public_profile["counts"]["issues_supported"] is None
+            await svc.set_profile_visibility(db,b,{**visibility,"public":False})
+            with pytest.raises(HTTPException) as hidden:
+                await svc.public_contribution_profile(db,b_id)
+            assert hidden.value.status_code == 404
     finally:
         await dispose_database_engine()

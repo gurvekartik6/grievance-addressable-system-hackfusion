@@ -170,6 +170,7 @@ async def set_public_consent(db, gid, actor, enabled, include_photos=False):
         )
         if publication and publication.status == "published":
             publication.status = "withdrawn"
+            await db.execute(text("UPDATE public_grievance_search_documents SET publication_status='withdrawn', withdrawn_at=now(), summary_embedding=NULL, embedding_model=NULL, updated_at=now() WHERE grievance_id=:gid"), {"gid": gid})
         audit(db, actor, "community.public_consent_withdrawn", "grievance", gid)
         return {
             "consented": False,
@@ -869,6 +870,55 @@ async def public_publication_queue(db, actor):
             "suggested_public_summary": f"Municipal {category.name} issue reported in the approved locality.",
         })
     return {"incidents": result}
+
+
+async def public_publication_management(db, actor):
+    """Department-only lifecycle view for published, expired and withdrawn posts."""
+    rows = (await db.scalars(
+        select(IdempotencyRecord)
+        .where(
+            IdempotencyRecord.scope == PUBLIC,
+            IdempotencyRecord.status.in_(("published", "withdrawn")),
+            IdempotencyRecord.resource_id.is_not(None),
+        )
+        .order_by(IdempotencyRecord.created_at.desc())
+        .limit(150)
+    )).all()
+    result = []
+    for publication in rows:
+        root, category, department_id = await context(db, publication.resource_id)
+        if not root or not category or not eligible(root, category) or not ordinary(root, category):
+            continue
+        try:
+            reviewer(actor, department_id)
+        except Exception:
+            continue
+        owner = await db.scalar(select(Citizen.user_id).where(Citizen.id == root.citizen_id))
+        consent = await db.scalar(select(IdempotencyRecord.id).where(
+            IdempotencyRecord.scope == CONSENT + str(root.id),
+            IdempotencyRecord.resource_id == owner,
+            IdempotencyRecord.status == "consented",
+        ).limit(1)) if owner else None
+        expires = publication.expires_at
+        expired = not expires or expires <= now()
+        status = "withdrawn" if publication.status == "withdrawn" else ("expired" if expired else "published")
+        department = await db.get(Department, department_id)
+        if not department or not department.is_active:
+            continue
+        summary = await db.execute(text(
+            "SELECT approved_summary FROM public_grievance_search_documents WHERE grievance_id=:gid AND public_id=:pid"
+        ), {"gid": root.id, "pid": publication.id})
+        result.append({
+            "grievance_id": str(root.id),
+            "public_id": str(publication.id),
+            "category": category.name,
+            "department": department.name,
+            "publication_status": status,
+            "consent_active": bool(consent),
+            "expires_at": expires.isoformat() if expires else None,
+            "public_summary": summary.scalar_one_or_none(),
+        })
+    return {"publications": result}
 
 
 async def public_review_queue(db, actor):

@@ -1,4 +1,4 @@
-"""Exercise the actual publication threshold against migrated disposable PostgreSQL."""
+"""Exercise citizen consent, department publication and withdrawal on disposable PostgreSQL."""
 import os
 from datetime import datetime, timedelta, timezone
 from uuid import UUID, uuid4
@@ -18,7 +18,7 @@ from backend.app.services import community_participation as participation
 
 @pytest.mark.skipif(os.getenv("RUN_DB_INTEGRATION") != "1", reason="Disposable PostgreSQL only")
 @pytest.mark.asyncio
-async def test_three_citizens_publication_and_withdrawal():
+async def test_consent_based_publication_and_withdrawal():
     from backend.app.infrastructure.database.engine import dispose_database_engine
     from backend.app.infrastructure.database.session import AsyncSessionFactory
 
@@ -60,13 +60,7 @@ async def check_publication(db):
         await db.flush()
         for gid in cases:
             db.add(GrievanceDepartment(grievance_id=gid, department_id=dept, involvement_type="primary"))
-    for gid in cases[1:]:
-        with pytest.raises(HTTPException) as error:
-            await incidents.publish(db, cases[0], reviewer, True)
-        assert error.value.status_code == 409
-        async with db.begin():
-            db.add(GrievanceRelation(source_grievance_id=gid, target_grievance_id=cases[0],
-                relation_type="related_incident", confirmation_status="confirmed"))
+    # One explicitly consenting citizen is sufficient; no three-citizen threshold.
     with pytest.raises(HTTPException) as missing_consent:
         await incidents.publish(db, cases[0], reviewer, True)
     assert missing_consent.value.status_code == 409
@@ -74,6 +68,9 @@ async def check_publication(db):
     publication = await incidents.publish(db, cases[0], reviewer, True, "A public water pipe issue has been reported in the approved locality.")
     pid = UUID(publication["id"])
     assert (await incidents.subscribe(db, pid, actor, True, True))["status"] == "subscribed"
+    management = await incidents.public_publication_management(db, reviewer)
+    managed = next(item for item in management['publications'] if item['public_id'] == str(pid))
+    assert managed['publication_status'] == 'published' and managed['consent_active'] is True
     supporter = Principal(frozenset({("citizen:self", None)}), users[1])
     assert (await participation.support_issue(db, supporter, pid, True))["support_count"] == 1
     assert (await participation.support_issue(db, supporter, pid, True))["support_count"] == 1
@@ -88,6 +85,9 @@ async def check_publication(db):
         assert view["affected"] and view["subscribed"]
         assert "Synthetic ward" not in str(view) and cases[0].hex not in str(view)
     await incidents.set_public_consent(db, cases[0], actor, False)
+    async with db.begin():
+        indexed_status = await db.execute(__import__('sqlalchemy').text('SELECT publication_status FROM public_grievance_search_documents WHERE grievance_id=:gid'), {'gid': cases[0]})
+        assert indexed_status.scalar_one() == 'withdrawn'
     async with db.begin():
         assert not any(v["id"] == str(pid) for v in (await incidents.listing(db, actor, 0))["incidents"])
         assert not any(v["id"] == str(pid) for v in (await incidents.public_listing(db, 0))["incidents"])
