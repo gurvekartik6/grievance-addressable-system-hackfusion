@@ -25,6 +25,13 @@ class PublicConsent(Publish):
     include_photos: StrictBool = False
 
 
+class PossibleDuplicates(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    description: str = Field(min_length=12, max_length=10000)
+    locality: str = Field(min_length=2, max_length=160)
+    category: str = Field(min_length=1, max_length=120)
+
+
 @router.get("/citizen/community-incidents")
 async def listing(
     offset: int = Query(0, ge=0, le=10000), actor=Depends(principal), db=Depends(get_db_session)
@@ -46,14 +53,11 @@ async def public_consent(
     return await svc.set_public_consent(db, gid, actor, data.enabled, data.include_photos)
 
 
-@router.get("/citizen/grievances/possible-duplicates")
+@router.post("/citizen/grievances/possible-duplicates")
 async def possible_duplicates(
-    description: str = Query(..., min_length=12, max_length=10000),
-    locality: str = Query(..., min_length=2, max_length=160),
-    category: str = Query(..., min_length=1, max_length=120),
-    actor=Depends(principal), db=Depends(get_db_session),
+    data: PossibleDuplicates, actor=Depends(principal), db=Depends(get_db_session)
 ):
-    return await svc.possible_duplicates(db, actor, description, locality, category)
+    return await svc.possible_duplicates(db, actor, data.description, data.locality, data.category)
 
 
 @router.get("/community/public-incidents")

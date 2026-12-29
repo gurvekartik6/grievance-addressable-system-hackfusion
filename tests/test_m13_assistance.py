@@ -28,3 +28,36 @@ def test_protection_questionnaire_negative_and_real_risk():
     assert protected_description('Water supply interrupted.\nIs anyone in immediate danger? No\nDomestic violence reported.')
     for description in ('घरेलू हिंसा', 'कौटुंबिक हिंसा', 'ઘરેલુ હિંસા', 'గృహ హింస'):
         assert protected_description(description + '\nIs anyone in immediate danger? No')
+
+
+
+@pytest.mark.asyncio
+async def test_gemini_category_hint_requires_explicit_consent_and_skips_protected(monkeypatch):
+    from types import SimpleNamespace
+    from backend.app.agents.assistance import gemini_category_hint
+    calls=[]
+    class FakeGemini:
+        model='gemini-test-model'
+        def classify(self,description,categories):
+            calls.append((description,categories))
+            return SimpleNamespace(category_id='C001')
+    monkeypatch.setattr('backend.app.agents.gemini.Gemini',FakeGemini)
+    candidates=[{'id':'C001','name':'Roads','protected':False}]
+    assert await gemini_category_hint('Road damage',candidates,consent=False,protected=False) is None
+    assert await gemini_category_hint('Road damage',candidates,consent=True,protected=True) is None
+    assert calls==[]
+    result=await gemini_category_hint('Road damage',candidates,consent=True,protected=False)
+    assert result=={'category_id':'C001','category_name':'Roads','model':'gemini-test-model'}
+    assert len(calls)==1
+
+
+@pytest.mark.asyncio
+async def test_gemini_category_hint_falls_back_when_provider_fails(monkeypatch):
+    from backend.app.agents.assistance import gemini_category_hint
+    class FailedGemini:
+        model='gemini-test-model'
+        def classify(self,*args):
+            raise RuntimeError('provider unavailable')
+    monkeypatch.setattr('backend.app.agents.gemini.Gemini',FailedGemini)
+    result=await gemini_category_hint('Road damage',[{'id':'C001','name':'Roads','protected':False}],consent=True,protected=False)
+    assert result is None

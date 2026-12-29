@@ -485,21 +485,21 @@ async def possible_duplicates(db, actor, description, locality, category):
     citizen(actor)
     if not await active_citizen(db, actor.user_id): fail(403, "Active citizen account required")
     area = " ".join(locality.casefold().split())
-    rows = (await db.execute(text("SELECT grievance_id,public_id,category,locality,approved_summary,summary_embedding FROM public_grievance_search_documents WHERE publication_status='published' AND lower(category)=lower(:category) AND (lower(:area)=lower(locality) OR lower(:area) LIKE '%'||lower(locality)||'%' OR lower(locality) LIKE '%'||lower(:area)||'%') ORDER BY reviewed_at DESC LIMIT 100"), {"category":category,"area":area})).mappings().all()
+    rows = (await db.execute(text("SELECT grievance_id,public_id,category,locality,approved_summary,summary_embedding,embedding_model FROM public_grievance_search_documents WHERE publication_status='published' AND lower(category)=lower(:category) AND (lower(:area)=lower(locality) OR lower(:area) LIKE '%'||lower(locality)||'%' OR lower(locality) LIKE '%'||lower(:area)||'%') ORDER BY reviewed_at DESC LIMIT 100"), {"category":category,"area":area})).mappings().all()
     if not rows: return {"matches":[],"matching_basis":"multilingual_semantic_category_locality","semantic_search":True}
     try:
         query_vector=await embed_public_text(description)
-        pending=[row for row in rows if not isinstance(row["summary_embedding"],list) and isinstance(row["approved_summary"],str) and row["approved_summary"].strip()]
+        pending=[row for row in rows if (not isinstance(row["summary_embedding"],list) or row["embedding_model"] != MODEL_NAME) and isinstance(row["approved_summary"],str) and row["approved_summary"].strip()]
         generated=await embed_public_texts([row["approved_summary"] for row in pending]) if pending else []
         generated_by_public_id={}
         for row,vector in zip(pending,generated):
             generated_by_public_id[str(row["public_id"])]=vector
-            await db.execute(text("UPDATE public_grievance_search_documents SET summary_embedding=CAST(:embedding AS jsonb),embedding_model=:model,updated_at=now() WHERE grievance_id=:gid AND public_id=:pid AND publication_status='published' AND summary_embedding IS NULL"), {"embedding":__import__("json").dumps(vector),"model":MODEL_NAME,"gid":row["grievance_id"],"pid":row["public_id"]})
+            await db.execute(text("UPDATE public_grievance_search_documents SET summary_embedding=CAST(:embedding AS jsonb),embedding_model=:model,updated_at=now() WHERE grievance_id=:gid AND public_id=:pid AND publication_status='published' AND (summary_embedding IS NULL OR embedding_model IS DISTINCT FROM :model)"), {"embedding":__import__("json").dumps(vector),"model":MODEL_NAME,"gid":row["grievance_id"],"pid":row["public_id"]})
     except Exception:
         return {"matches":[],"matching_basis":"multilingual_semantic_category_locality","semantic_search":False,"note":"Public summary matching is temporarily unavailable. You can still submit your complaint."}
     ranked=[]
     for row in rows:
-        vector=row["summary_embedding"] if isinstance(row["summary_embedding"],list) else generated_by_public_id.get(str(row["public_id"]))
+        vector=row["summary_embedding"] if isinstance(row["summary_embedding"],list) and row["embedding_model"] == MODEL_NAME else generated_by_public_id.get(str(row["public_id"]))
         if isinstance(vector,list) and len(vector)==len(query_vector):
             score=sum(float(a)*float(b) for a,b in zip(query_vector,vector))
             if score>=0.55: ranked.append((score,row))

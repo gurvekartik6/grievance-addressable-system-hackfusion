@@ -130,3 +130,26 @@ def test_gemini_http_failure_logs_safe_status_without_response_body(monkeypatch,
     assert error.value.http_status==429
     assert 'quota_exceeded' in caplog.text
     assert 'test-key' not in caplog.text
+
+
+
+@pytest.mark.parametrize(('complaint','reason','action'),[
+    ('पानी की आपूर्ति बंद है।','पानी की आपूर्ति की जाँच करें।','पाइपलाइन और जल आपूर्ति की जाँच करें।'),
+    ('पाणीपुरवठा बंद आहे.','पाणीपुरवठा तपासण्याची गरज आहे.','जलवाहिनी आणि पाणीपुरवठा तपासा.'),
+])
+def test_coordination_prompt_preserves_hindi_and_marathi_language(complaint,reason,action):
+    from backend.app.agents.gemini import Gemini
+    import json
+    captured={}
+    response={'candidates':[{'content':{'parts':[{'text':json.dumps({
+        'coordination_needed':True,'recommended_department_id':'water-id',
+        'reason':reason,'required_action':action},ensure_ascii=False)}]}}]}
+    def transport(model,method,payload):
+        captured.update(payload)
+        return response
+    result=Gemini(key='test-key',transport=transport).analyze_coordination(
+        complaint,'Public Sanitation',[{'id':'water-id','name':'Water Supply'}])
+    instructions=captured['systemInstruction']['parts'][0]['text']
+    assert 'Marathi' in instructions and 'Hindi' in instructions
+    assert 'same language as the complaint' in instructions
+    assert result['reason']==reason and result['required_action']==action

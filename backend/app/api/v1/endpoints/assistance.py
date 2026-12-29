@@ -5,12 +5,12 @@ from datetime import datetime,timezone
 from uuid import UUID,uuid4
 from backend.app.agents.tracing import trace_step
 from fastapi import APIRouter,Depends,HTTPException,Response
-from pydantic import BaseModel,ConfigDict,Field
+from pydantic import BaseModel,ConfigDict,Field,StrictBool
 from sqlalchemy import select
 from backend.app.core.auth import principal
 from backend.app.infrastructure.database.session import get_db_session
 from backend.app.models.registry import Citizen,Grievance,GrievanceCategory,Department,Assignment,WorkOrder,GrievanceDepartment,WorkflowExecution,WorkflowStep
-from backend.app.agents.assistance import rank_imported_categories,next_citizen_step,plan_steps,protected_description
+from backend.app.agents.assistance import rank_imported_categories,next_citizen_step,plan_steps,protected_description,gemini_category_hint
 from backend.app.agents.orchestration import risk,workflow_metadata,decision_receipt
 from backend.app.services import execution
 router=APIRouter()
@@ -19,12 +19,13 @@ class Intake(BaseModel):
     description:str=Field(default='',max_length=10000)
     locality_reference:str=Field(default='',max_length=100)
     category_candidate:UUID|None=None
+    external_ai_consent:StrictBool=False
 @router.post('/citizen/intake-assistance')
 async def intake(data:Intake,response:Response,actor=Depends(principal),db=Depends(get_db_session)):
     if not actor.user_id or not actor.allows('citizen:self'): raise HTTPException(403,'Citizen permission required')
     response.headers['Cache-Control']='no-store'
     trace_id=uuid4().hex
-    with trace_step('intake_advisory',trace_id) as traced:
+    with trace_step('intake_advisory',trace_id,model='local-rule-based',provider='local',rationale='Local policy-safe intake assistance; any consented Gemini call is recorded as a nested provider span.') as traced:
         result=await intake_advisory(data,db,actor.user_id)
     return {**result,'trace_reference':trace_id if traced else None}
 
@@ -50,6 +51,16 @@ async def intake_advisory(data,db,owner=None):
     protected=bool(protected_description(data.description) or (selected and (selected.sensitive or selected.identity_hiding)) or any(item['protected'] for item in candidates))
     # Optional private semantic ranking: never transmit citizen text externally.
     mode='local_adaptive_assistance'
+    ai_provider='local'
+    ai_model='local-rule-based'
+    gemini_hint=None
+    if data.external_ai_consent and not protected and not data.category_candidate and not data.locality_reference:
+        gemini_hint=await gemini_category_hint(data.description,candidates,consent=True,protected=protected)
+        if gemini_hint:
+            ai_provider='google-gemini'
+            ai_model=gemini_hint['model']
+            mode='gemini_assisted'
+            candidates.sort(key=lambda item:item['id'] != gemini_hint['category_id'])
     model_path=os.getenv('LOCAL_EMBEDDING_MODEL_PATH','').strip()
     if model_path and data.description and not protected and not selected and rows:
         from backend.app.agents.private_semantic import rank_categories
@@ -61,7 +72,7 @@ async def intake_advisory(data,db,owner=None):
                 c,name=by_code[code]
                 existing.setdefault(code,{'id':code,'name':c.name,'department':name,'sla_days':c.sla_days,'protected':False})
             candidates=list(existing.values())[:5]
-            mode='private_semantic_assistance'
+            if ai_provider != 'google-gemini':mode='private_semantic_assistance'
         except Exception:
             pass
     if not locality and data.description and not protected:
@@ -96,7 +107,9 @@ async def intake_advisory(data,db,owner=None):
         },
         'mode':mode,'candidates':candidates,'catalog_truncated':truncated,
         'next_prompt':next_citizen_step(data.description,locality,valid),
-        'external_processing':False,'submission_authorized':False,
+        'ai_provider':ai_provider,'ai_model':ai_model,
+        'provider_status':'completed' if gemini_hint else ('local_fallback' if data.external_ai_consent else 'local_only'),
+        'external_processing':bool(gemini_hint),'submission_authorized':False,
     }
 @router.get('/citizen/grievances/{gid}/agent-progress')
 async def citizen_progress(gid:UUID,response:Response,actor=Depends(principal),db=Depends(get_db_session)):

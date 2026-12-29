@@ -10,7 +10,7 @@ import {usePwa} from './pwa-provider';
 
 type Candidate={id:string;name:string;department:string;sla_days:number;protected:boolean};
 type Advisory={locality?:string;locality_source?:string;department?:string|null;sla_days?:number|null;priority?:string|null;urgency?:string;protected?:boolean;affected_population?:{count:number;unit_as_reported:string}|null;duration_as_reported?:string|null};
-type Assistance={candidates:Candidate[];structured_draft?:Advisory};
+type Assistance={candidates:Candidate[];structured_draft?:Advisory;ai_provider?:string;ai_model?:string;provider_status?:string};
 type Receipt={tracking_reference:string;status:string;grievance_id:string};
 type Stage='issue'|'place'|'name'|'category'|'review'|'done';
 const empty:Fields={description:'',locality_reference:'',category_candidate:''};
@@ -37,8 +37,8 @@ export default function CitizenConversation({token,lang,categories,profileName,l
  }
  const [stage,Stage]=useState<Stage>('issue'),[fields,Fields]=useState<Fields>(empty),[name,Name]=useState(''),[answer,Answer]=useState(''),[candidates,Candidates]=useState<Candidate[]>([]),[busy,Busy]=useState(false),[message,Message]=useState(''),[saved,Saved]=useState<Draft|null>(null),[receipt,Receipt]=useState<Receipt|null>(null),[voice,Voice]=useState(false);
  const [advisory,AdvisoryState]=useState<Advisory|null>(null),[assistanceUnavailable,AssistanceUnavailable]=useState(false);
- const [duplicateMatches,DuplicateMatches]=useState<Array<{public_id:string;category:string;locality:string;summary:string}>>([]),[duplicateLoading,DuplicateLoading]=useState(false),[duplicateUnavailable,DuplicateUnavailable]=useState(false);
- const [detailsConfirmed,DetailsConfirmed]=useState(false),[publicSharingConsent,PublicSharingConsent]=useState(false),[publicPhotosConsent,PublicPhotosConsent]=useState(false);
+ const [duplicateMatches,DuplicateMatches]=useState<Array<{public_id:string;category:string;locality:string;summary:string}>>([]),[duplicateLoading,DuplicateLoading]=useState(false),[duplicateUnavailable,DuplicateUnavailable]=useState(false),[duplicateRetry,RetryDuplicateCheck]=useState(0);
+ const [detailsConfirmed,DetailsConfirmed]=useState(false),[publicSharingConsent,PublicSharingConsent]=useState(false),[publicPhotosConsent,PublicPhotosConsent]=useState(false),[externalAiConsent,ExternalAiConsent]=useState(false);
  const [siteReason,setSiteReason]=useState('');
  const [siteSaved,setSiteSaved]=useState(false);
  const [site,Site]=useState(emptySite),[processing,Processing]=useState(false),[siteFailed,SiteFailed]=useState(false);
@@ -52,7 +52,7 @@ export default function CitizenConversation({token,lang,categories,profileName,l
   if(pending.current||submissionUnknown||!['issue','place','name','category','review'].includes(copy.stage))return;
   checkRemote.current=!!copy.saved;createKey.current=copy.createKey;
   creation.current=copy.creation;patch.current=copy.patch;confirmation.current=null;setSaved(copy.saved);
-  Fields(copy.fields);Stage(copy.stage);Answer(copy.answer);Name(copy.name);Site({...copy.site,consent:false});DetailsConfirmed(!!copy.detailsConfirmed);PublicSharingConsent(!!copy.publicSharingConsent);PublicPhotosConsent(!!copy.publicPhotosConsent);
+  Fields(copy.fields);Stage(copy.stage);Answer(copy.answer);Name(copy.name);Site({...copy.site,consent:false});DetailsConfirmed(!!copy.detailsConfirmed);PublicSharingConsent(!!copy.publicSharingConsent);PublicPhotosConsent(!!copy.publicPhotosConsent);ExternalAiConsent(false);
   markLocal(true);Previous(null);Candidates([]);AdvisoryState(null);Message('');SiteFailed(false);
  }
  async function uploadSite(id:string){
@@ -94,14 +94,14 @@ export default function CitizenConversation({token,lang,categories,profileName,l
  useEffect(()=>{
   let active=true;
   if(stage!=='review'||!online||!fields.description.trim()||!fields.locality_reference.trim()||!categories.find(c=>c.id===fields.category_candidate)?.name){DuplicateMatches([]);DuplicateUnavailable(false);return()=>{active=false}}
-  const controller=new AbortController();DuplicateLoading(true);DuplicateUnavailable(false);
-  const params=new URLSearchParams({description:fields.description,locality:fields.locality_reference,category:categories.find(c=>c.id===fields.category_candidate)!.name});
-  server<{matches:Array<{public_id:string;category:string;locality:string;summary:string}>}>(`/citizen/grievances/possible-duplicates?${params}`,'GET',undefined,undefined,15000,controller.signal)
-   .then(result=>{if(active)DuplicateMatches(result.matches||[])})
+  const controller=new AbortController();DuplicateMatches([]);DuplicateLoading(true);DuplicateUnavailable(false);
+  const category=categories.find(c=>c.id===fields.category_candidate)!.name;
+  server<{matches:Array<{public_id:string;category:string;locality:string;summary:string}>;semantic_search:boolean}>('/citizen/grievances/possible-duplicates','POST',{description:fields.description,locality:fields.locality_reference,category},undefined,20000,controller.signal)
+   .then(result=>{if(result.semantic_search!==true)throw new Error('Semantic duplicate search is unavailable');if(active)DuplicateMatches(result.matches||[])})
    .catch(()=>{if(active)DuplicateUnavailable(true)})
    .finally(()=>{if(active)DuplicateLoading(false)});
   return()=>{active=false;controller.abort()}
- },[stage,online,fields.description,fields.locality_reference,fields.category_candidate,categories]);
+ },[stage,online,fields.description,fields.locality_reference,fields.category_candidate,categories,duplicateRetry]);
  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false}},[]);
  const answerRef=useRef<HTMLInputElement|HTMLTextAreaElement|null>(null);
  const historyRef=useRef<HTMLDivElement|null>(null);
@@ -149,7 +149,7 @@ export default function CitizenConversation({token,lang,categories,profileName,l
   const controller=new AbortController();
   advisoryRequest.current=controller;Analyzing(true);
   try{
-   const result=await server<Assistance>('/citizen/intake-assistance','POST',{description:next.description,locality_reference:next.locality_reference,category_candidate:next.category_candidate||null},undefined,12000,controller.signal);
+   const result=await server<Assistance>('/citizen/intake-assistance','POST',{description:next.description,locality_reference:next.locality_reference,category_candidate:next.category_candidate||null,external_ai_consent:externalAiConsent},undefined,65000,controller.signal);
    Candidates(result.candidates||[]);AdvisoryState(result.structured_draft||null);AssistanceUnavailable(false);
    return result.structured_draft||null;
   }catch(e){
@@ -301,7 +301,7 @@ export default function CitizenConversation({token,lang,categories,profileName,l
  function reset(){
   if(pending.current||submissionUnknown)return;
   if(((stage!=='done'&&(fields.description||answer.trim()||hasSite(site)))||siteFailed)&&!window.confirm(t('Start a new conversation? Unsaved answers will be cleared.')))return;
-  ConversationLanguage('');newSession(n=>n+1);createKey.current="";checkRemote.current=false;
+  ConversationLanguage('');ExternalAiConsent(false);newSession(n=>n+1);createKey.current="";checkRemote.current=false;
   Site(emptySite);SiteFailed(false);setSiteSaved(false);setSiteReason('');DetailsConfirmed(false);PublicSharingConsent(false);PublicPhotosConsent(false);Previous(null);Stage('issue');Fields(empty);Name('');Answer('');Candidates([]);AdvisoryState(null);AssistanceUnavailable(false);setSaved(null);creation.current=null;patch.current=null;confirmation.current=null;setUnknown(false);markLocal(!navigator.onLine);Receipt(null);Message('');Voice(false);
  }
  const bubble=(question:string,value:string)=><><div className="conversation-bubble assistant">{t(question)}</div><div className="conversation-bubble citizen">{value}</div></>;
@@ -331,8 +331,9 @@ export default function CitizenConversation({token,lang,categories,profileName,l
   {index<3&&!submissionUnknown&&<form onSubmit={advance} className="conversation-compose">
    <label htmlFor="conversation-answer">{t('Your answer')}</label>
    {stage==='issue'&&topic&&<p><strong>{t(topic)}</strong> <button type="button" onClick={()=>{setTopic('');Answer(v=>v.startsWith(t(topic)+' — ')?v.slice(t(topic).length+3):v)}}>{t('Change category')}</button></p>}
-   {stage==='issue'?<textarea placeholder={topic?t(topic):undefined} ref={el=>{answerRef.current=el}} id="conversation-answer" rows={3} required maxLength={10000} value={answer} disabled={busy} onChange={e=>Answer(e.target.value)}/>:<input ref={el=>{answerRef.current=el}} id="conversation-answer" required maxLength={stage==='place'?100:180} value={answer} disabled={busy} onChange={e=>Answer(e.target.value)}/>}
-   {online&&!lowData&&<VoiceInput key={stage} token={token} disabled={busy} lang={lang} onTranscript={value=>{Answer(value.slice(0,stage==='issue'?10000:stage==='place'?100:180));Voice(true)}}/>}
+   {stage==='issue'?<textarea placeholder={topic?t(topic):undefined} ref={el=>{answerRef.current=el}} id="conversation-answer" rows={3} required maxLength={10000} value={answer} disabled={busy} onChange={e=>{ExternalAiConsent(false);Answer(e.target.value)}}/>:<input ref={el=>{answerRef.current=el}} id="conversation-answer" required maxLength={stage==='place'?100:180} value={answer} disabled={busy} onChange={e=>Answer(e.target.value)}/>}
+   {stage==='issue'&&<label className="civic-access-check"><input type="checkbox" checked={externalAiConsent} disabled={busy||!online||lowData} onChange={e=>ExternalAiConsent(e.target.checked)}/><span>{t('I agree to send this complaint description to Google Gemini for category suggestions. If I do not agree, JanSahayak uses local processing. Sensitive complaints stay local.')}</span></label>}
+   {online&&!lowData&&<VoiceInput key={stage} token={token} disabled={busy} lang={lang} onTranscript={value=>{if(stage==='issue')ExternalAiConsent(false);Answer(value.slice(0,stage==='issue'?10000:stage==='place'?100:180));Voice(true)}}/>}
    <button type="submit" disabled={busy||!answer.trim()}>{t('Next')}</button>
   </form>}
   {stage==='category'&&!submissionUnknown&&<div className="conversation-choices">
@@ -343,7 +344,7 @@ export default function CitizenConversation({token,lang,categories,profileName,l
   {stage==='review'&&<section className="workspace-detail intake-review"><h3>{t('Review your complaint')}</h3>
   <section className="workspace-detail" aria-live="polite"><h4>{t('Check for similar public grievances')}</h4>
    {duplicateLoading&&<p>{t('Checking already-published public grievances…')}</p>}
-   {duplicateUnavailable&&<p role="status">{t('Duplicate check is temporarily unavailable. You can still submit your complaint.')}</p>}
+   {duplicateUnavailable&&<p role="status">{t('Duplicate check is temporarily unavailable. You can still submit your complaint.')} <button type="button" disabled={duplicateLoading||!online||busy} onClick={()=>RetryDuplicateCheck(value=>value+1)}>{t('Retry duplicate check')}</button></p>}
    {!duplicateLoading&&!duplicateUnavailable&&!duplicateMatches.length&&<p>{t('No matching published public grievances were found. Private and unapproved grievances are not searched.')}</p>}
    {duplicateMatches.map(match=><article key={match.public_id} className="workspace-detail"><strong>{match.category}</strong><p>{match.locality}</p><p>{match.summary}</p><button type="button" disabled={busy||processing} onClick={()=>void run(async()=>{await server('/citizen/community-incidents/'+encodeURIComponent(match.public_id)+'/support','PUT',{enabled:true});Message(t('You are now supporting this published grievance.'))})}>{t('Support this existing grievance')}</button></article>)}
    <p>{t('Only department-approved public summaries are checked. Private, sensitive, unapproved and withdrawn grievances are never searched.')}</p>

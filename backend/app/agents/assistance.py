@@ -145,3 +145,30 @@ def rank_imported_categories(description,categories):
         if score:
             matches.append((bool(category.sensitive or category.identity_hiding),score,code))
     return [code for _,__,code in sorted(matches,key=lambda x:(-int(x[0]),-x[1],x[2]))[:3]]
+
+
+
+async def gemini_category_hint(description, candidates, *, consent, protected):
+    """Use Gemini only after explicit consent and only for locally safe category candidates."""
+    if not consent or protected or not isinstance(description, str) or not 1 <= len(description) <= 4000:
+        return None
+    safe_categories = {
+        item["id"]: item["name"]
+        for item in candidates
+        if isinstance(item, dict) and item.get("protected") is False
+        and isinstance(item.get("id"), str) and isinstance(item.get("name"), str)
+    }
+    if not safe_categories:
+        return None
+    try:
+        import asyncio
+        from backend.app.agents.gemini import Gemini
+        provider = Gemini()
+        proposal = await asyncio.to_thread(provider.classify, description, safe_categories)
+        if proposal.category_id not in safe_categories:
+            return None
+        return {"category_id": proposal.category_id, "category_name": safe_categories[proposal.category_id],
+                "model": provider.model}
+    except Exception:
+        # Local assistance remains available when Gemini is not configured or fails.
+        return None
