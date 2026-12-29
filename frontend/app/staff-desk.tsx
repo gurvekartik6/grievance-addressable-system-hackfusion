@@ -27,7 +27,9 @@ export default function StaffDesk({ department, ...props }: WorkspaceProps & { d
   const [cases, setCases] = useState<CaseRow[]>([]),
     [filter, setFilter] = useState(emptyFilter);
   const detailPanel=useRef<HTMLDivElement>(null);
-  const [selected, select] = useState<Detail | null>(null);\n  const [officerNote, setOfficerNote] = useState('');\n  const [officerNoteBusy, setOfficerNoteBusy] = useState(false);
+  const [selected, select] = useState<Detail | null>(null);
+  const [officerNote, setOfficerNote] = useState('');
+  const [officerNoteBusy, setOfficerNoteBusy] = useState(false);
   const [coordinationDraft,setCoordinationDraft] = useState<{caseId:string;version:number;departmentId:string;justification:string;requiredAction:string}|null>(null);
   const [cachedDetails, setCachedDetails] = useState<Record<string, Detail>>({});
   useEffect(()=>{
