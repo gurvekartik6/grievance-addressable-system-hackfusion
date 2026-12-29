@@ -23,7 +23,7 @@ async function reverseGeocode(latitude:number,longitude:number,lang:string):Prom
 }
 export default function CommunityPublicFeed({compact=false,lang='en'}:{compact?:boolean;lang?:string}){
  const t=(value:string)=>tr(lang,value);
- function useMyLocation(){
+ function handleUseMyLocation(){
   if(!navigator.geolocation){LocationMessage(t('Location is not supported by this browser. Enter your locality manually.'));return}
   Locating(true);LocationMessage('');
   navigator.geolocation.getCurrentPosition(position=>{
@@ -61,7 +61,7 @@ export default function CommunityPublicFeed({compact=false,lang='en'}:{compact?:
   {!anyLoading&&!grievanceError&&!activityError&&!allFailed&&!entries.length&&<p role="status">{t('There are no public grievances or department activities to display yet.')}</p>}
   {!compact&&<div className="community-feed-filters" aria-label={t('Community feed filters')}>
    <label>{t('Nearby locality')}<input value={locality} maxLength={100} onChange={e=>{Locality(e.target.value);LocationLabel('')}} placeholder={t('Enter locality or ward')}/></label>
-   <button type="button" className="community-location-button" onClick={useMyLocation} disabled={locating}>{locating?t('Finding your location…'):t('Use my location')}</button>
+   <button type="button" className="community-location-button" onClick={handleUseMyLocation} disabled={locating}>{locating?t('Finding your location…'):t('Use my location')}</button>
    {locationLabel&&<p className="community-location-result" role="status">{t('Detected address')}: {locationLabel} <small>{t('OpenStreetMap')}</small></p>}
    {locationMessage&&<p className="community-location-message" role="status">{locationMessage}</p>}
    <label>{t('Sort by')}<select value={sort} onChange={e=>Sort(e.target.value)}><option value="recent">{t('Recently reported')}</option><option value="supported">{t('Most supported')}</option></select></label>
