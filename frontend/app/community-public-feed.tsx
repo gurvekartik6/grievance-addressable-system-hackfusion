@@ -17,7 +17,8 @@ export default function CommunityPublicFeed({compact=false,lang='en'}:{compact?:
  const [items,Items]=useState<Incident[]>([]),[activities,Activities]=useState<Activity[]>([]);
  const [grievanceLoading,GrievanceLoading]=useState(true),[activityLoading,ActivityLoading]=useState(true),[grievanceError,GrievanceError]=useState(false),[activityError,ActivityError]=useState(false);
  const [grievanceMore,GrievanceMore]=useState(false),[activityMore,ActivityMore]=useState(false),[grievanceHasMore,GrievanceHasMore]=useState(false),[activityHasMore,ActivityHasMore]=useState(false);
- const [grievanceOffset,GrievanceOffset]=useState(30),[activityOffset,ActivityOffset]=useState(30),[moreLoading,MoreLoading]=useState(false);\n const [locality,Locality]=useState('Nanded'),[sort,Sort]=useState('recent'),[status,Status]=useState('all');
+ const [grievanceOffset,GrievanceOffset]=useState(30),[activityOffset,ActivityOffset]=useState(30),[moreLoading,MoreLoading]=useState(false);
+ const [locality,Locality]=useState('Nanded'),[sort,Sort]=useState('recent'),[status,Status]=useState('all');
  useEffect(()=>{let active=true;GrievanceLoading(true);ActivityLoading(true);GrievanceError(false);ActivityError(false);Items([]);GrievanceOffset(30);
   void fetchJson<FeedPage>('/community/public-incidents',0,{locality,sort,status}).then(feed=>{if(active){Items(feed.incidents||[]);GrievanceHasMore(Boolean(feed.has_more))}}).catch(()=>{if(active)GrievanceError(true)}).finally(()=>{if(active)GrievanceLoading(false)});
   void fetchJson<ActivityPage>('/community/activities',0).then(feed=>{if(active){Activities(feed.activities||[]);ActivityHasMore(Boolean(feed.has_more))}}).catch(()=>{if(active)ActivityError(true)}).finally(()=>{if(active)ActivityLoading(false)});
