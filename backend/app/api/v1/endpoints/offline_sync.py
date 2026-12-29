@@ -10,7 +10,7 @@ from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.dialects.postgresql import insert
 from backend.app.core.auth import principal
 from backend.app.infrastructure.database.session import get_db_session
@@ -68,6 +68,8 @@ async def synchronize(data: OfflineBatch, response: Response,
                 completed_dependency = await db.scalar(select(IdempotencyRecord.id).where(
                     IdempotencyRecord.idempotency_key == "offline:" + str(dependency),
                     IdempotencyRecord.status == "completed",
+                    or_(IdempotencyRecord.scope.like(f"user:{actor.user_id}:%"),
+                        IdempotencyRecord.scope == f"citizen:{actor.user_id}:draft_create"),
                 ).limit(1))
                 if completed_dependency is None:
                     dependency_pending = True
