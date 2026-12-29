@@ -1,6 +1,7 @@
 """Explicitly approved public summaries; no personal or case identifiers leave this service."""
 
 from uuid import UUID, uuid4, uuid5, NAMESPACE_URL
+import re
 import base64
 import binascii
 from datetime import datetime, timedelta
@@ -480,13 +481,25 @@ async def publish(db, gid, actor, enabled, public_summary=None):
         return {"status": "published", "id": str(row.id)}
 
 
+def _duplicate_tokens(value):
+    """Unicode-aware tokens; works with Devanagari, Latin and mixed-script text."""
+    return {token for token in re.findall(r"[^\W_]+", (value or "").casefold(), flags=re.UNICODE) if len(token) > 1}
+
+
+def _lexical_similarity(left, right):
+    left_tokens, right_tokens = _duplicate_tokens(left), _duplicate_tokens(right)
+    if not left_tokens or not right_tokens:
+        return 0.0
+    return len(left_tokens & right_tokens) / len(left_tokens | right_tokens)
+
+
 async def possible_duplicates(db, actor, description, locality, category):
-    """Rank only department-approved public summaries using multilingual embeddings."""
+    """Hybrid-rank department-approved summaries with embeddings and Unicode lexical overlap."""
     citizen(actor)
     if not await active_citizen(db, actor.user_id): fail(403, "Active citizen account required")
     area = " ".join(locality.casefold().split())
     rows = (await db.execute(text("SELECT grievance_id,public_id,category,locality,approved_summary,summary_embedding,embedding_model FROM public_grievance_search_documents WHERE publication_status='published' AND lower(category)=lower(:category) AND (lower(:area)=lower(locality) OR lower(:area) LIKE '%'||lower(locality)||'%' OR lower(locality) LIKE '%'||lower(:area)||'%') ORDER BY reviewed_at DESC LIMIT 100"), {"category":category,"area":area})).mappings().all()
-    if not rows: return {"matches":[],"matching_basis":"multilingual_semantic_category_locality","semantic_search":True}
+    if not rows: return {"matches":[],"matching_basis":"multilingual_embedding_plus_lexical_category_locality","semantic_search":True}
     try:
         query_vector=await embed_public_text(description)
         pending=[row for row in rows if (not isinstance(row["summary_embedding"],list) or row["embedding_model"] != MODEL_NAME) and isinstance(row["approved_summary"],str) and row["approved_summary"].strip()]
@@ -496,15 +509,18 @@ async def possible_duplicates(db, actor, description, locality, category):
             generated_by_public_id[str(row["public_id"])]=vector
             await db.execute(text("UPDATE public_grievance_search_documents SET summary_embedding=CAST(:embedding AS jsonb),embedding_model=:model,updated_at=now() WHERE grievance_id=:gid AND public_id=:pid AND publication_status='published' AND (summary_embedding IS NULL OR embedding_model IS DISTINCT FROM :model)"), {"embedding":__import__("json").dumps(vector),"model":MODEL_NAME,"gid":row["grievance_id"],"pid":row["public_id"]})
     except Exception:
-        return {"matches":[],"matching_basis":"multilingual_semantic_category_locality","semantic_search":False,"note":"Public summary matching is temporarily unavailable. You can still submit your complaint."}
+        return {"matches":[],"matching_basis":"multilingual_embedding_plus_lexical_category_locality","semantic_search":False,"note":"Public summary matching is temporarily unavailable. You can still submit your complaint."}
     ranked=[]
     for row in rows:
         vector=row["summary_embedding"] if isinstance(row["summary_embedding"],list) and row["embedding_model"] == MODEL_NAME else generated_by_public_id.get(str(row["public_id"]))
         if isinstance(vector,list) and len(vector)==len(query_vector):
-            score=sum(float(a)*float(b) for a,b in zip(query_vector,vector))
-            if score>=0.55: ranked.append((score,row))
-    ranked.sort(key=lambda item:item[0],reverse=True)
-    return {"matches":[{"public_id":str(row['public_id']),"category":row['category'],"locality":row['locality'],"summary":row['approved_summary'],"similarity":round(score,3),"match_type":"strong_possible_match" if score>=0.78 else "possible_related_grievance"} for score,row in ranked[:5]],"matching_basis":"multilingual_semantic_category_locality","semantic_search":True,"note":"Possible matches only. Private, sensitive, unapproved and withdrawn grievances are excluded."}
+            embedding_score=max(0.0,min(1.0,sum(float(a)*float(b) for a,b in zip(query_vector,vector))))
+            lexical_score=_lexical_similarity(description,row["approved_summary"])
+            combined_score=(0.75*embedding_score)+(0.25*lexical_score)
+            if combined_score>=0.55:
+                ranked.append((combined_score,embedding_score,lexical_score,row))
+    ranked.sort(key=lambda item:(item[0],item[1],item[2]),reverse=True)
+    return {"matches":[{"public_id":str(row['public_id']),"category":row['category'],"locality":row['locality'],"summary":row['approved_summary'],"similarity":round(score,3),"embedding_similarity":round(embedding,3),"lexical_similarity":round(lexical,3),"match_type":"strong_possible_match" if score>=0.78 else "possible_related_grievance"} for score,embedding,lexical,row in ranked[:5]],"matching_basis":"multilingual_embedding_plus_lexical_category_locality","semantic_search":True,"note":"Possible matches only. Private, sensitive, unapproved and withdrawn grievances are excluded."}
 
 
 async def listing(db, actor, offset):

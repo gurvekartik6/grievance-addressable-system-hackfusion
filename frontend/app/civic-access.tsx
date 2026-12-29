@@ -228,7 +228,7 @@ export function CommunityContributionProfile(props:Props){
  const [data,D]=useState<ContributionData|null>(null);
  const load=()=>void a.run(async()=>D(await a.api<ContributionData>('/citizen/community-profile')));
  const toggle=(key:string,value:boolean)=>{if(!data)return;D({...data,visibility:{...data.visibility,[key]:value}})};
- const save=()=>void a.run(async()=>{if(!data)return;await a.api('/citizen/community-profile/visibility','PUT',data.visibility)},'Contribution visibility saved');
+ const save=()=>void a.run(async()=>{if(!data)return;await a.api('/citizen/community-profile/visibility','PUT',data.visibility);D(await a.api<ContributionData>('/citizen/community-profile'))},'Contribution visibility saved');
  return <section className="civic-access-panel"><h3>{t('Civic contribution profile')}</h3>
   <p>{t('Your contribution totals are based on recorded outcomes and verified participation, not likes or unverified posts.')}</p>
   <button type="button" disabled={a.busy} onClick={load}>{t('Load my contribution profile')}</button>

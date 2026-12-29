@@ -71,3 +71,28 @@ async def test_possible_duplicates_reports_embedding_failure_as_unavailable(monk
     result=await service.possible_duplicates(db,SimpleNamespace(user_id='citizen-1'),'Water pipeline leaking','Ward 3','Water Supply')
     assert result['matches']==[]
     assert result['semantic_search'] is False
+
+
+def test_hybrid_duplicate_similarity_uses_unicode_token_overlap():
+    assert service._lexical_similarity("पानी की पाइपलाइन लीक", "पाइपलाइन में पानी लीक") > 0
+    assert service._lexical_similarity("street light broken", "street light broken") == 1
+    assert service._lexical_similarity("road damage", "water supply") == 0
+
+
+@pytest.mark.asyncio
+async def test_possible_duplicates_returns_embedding_and_lexical_scores(monkeypatch):
+    monkeypatch.setattr(service,'citizen',lambda actor:None)
+    monkeypatch.setattr(service,'active_citizen',AsyncMock(return_value=True))
+    async def embedding(_value):
+        return [1.0,0.0]
+    async def embeddings(values):
+        return [[1.0,0.0] for _ in values]
+    monkeypatch.setattr(service,'embed_public_text',embedding)
+    monkeypatch.setattr(service,'embed_public_texts',embeddings)
+    db=DuplicateDB()
+    result=await service.possible_duplicates(db,SimpleNamespace(user_id='citizen-1'),'A public water pipeline leak was reported','Ward 3','Water Supply')
+    match=result['matches'][0]
+    assert result['matching_basis']=='multilingual_embedding_plus_lexical_category_locality'
+    assert match['embedding_similarity']==1.0
+    assert match['lexical_similarity']==1.0
+    assert match['similarity']==1.0
