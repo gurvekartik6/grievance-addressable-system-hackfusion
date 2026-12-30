@@ -32,6 +32,7 @@ async def case_history(gid:UUID,response:Response,offset:int=Query(0,ge=0,le=100
         historical_access=False
         if not current_access and not field_only(actor):
             for transfer in transfer_records:
+                if transfer.status!='accepted':continue
                 snap=transfer.response_snapshot if isinstance(transfer.response_snapshot,dict) else {}
                 if any(actor.allows(cap,UUID(str(snap[key]))) for key in ('source_department','target_department') if snap.get(key) for cap in ('review:decide','execution:write')):
                     historical_access=True;break
