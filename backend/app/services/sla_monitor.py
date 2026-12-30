@@ -6,7 +6,6 @@ from sqlalchemy import select
 from backend.app.models.registry import AuditLog, Grievance, OutboxEvent, SLARecord
 from backend.app.services.worker_isolation import case_filter
 
-
 ACTIVE_STATUSES = (
     "submitted", "enrichment_pending", "enrichment_delayed", "triage",
     "awaiting_clarification", "human_review", "assignment_pending", "assigned",

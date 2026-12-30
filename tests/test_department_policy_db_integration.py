@@ -14,7 +14,6 @@ pytestmark = pytest.mark.skipif(
 
 @pytest.mark.asyncio
 async def test_department_policy_activation_revises_existing_grievance_and_sla():
-    from backend.app.core.auth import Principal
     from backend.app.api.v1.endpoints.department_policies import (
         CategoryPolicy,
         DepartmentPolicyInput,
@@ -22,8 +21,10 @@ async def test_department_policy_activation_revises_existing_grievance_and_sla()
         save_department_policy,
         validate_department_policy,
     )
-    from backend.app.infrastructure.database.session import AsyncSessionFactory
+    from backend.app.core.auth import Principal
+    from backend.app.domain.policy import category_policy
     from backend.app.infrastructure.database.engine import dispose_database_engine
+    from backend.app.infrastructure.database.session import AsyncSessionFactory
     from backend.app.models.registry import (
         AuditLog,
         Department,
@@ -35,7 +36,6 @@ async def test_department_policy_activation_revises_existing_grievance_and_sla()
         User,
     )
     from backend.app.services.governance import active_policy
-    from backend.app.domain.policy import category_policy
 
     department_id, category_id, grievance_id, user_id = (uuid4() for _ in range(4))
     suffix = uuid4().hex[:12].upper()
