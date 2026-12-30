@@ -58,3 +58,37 @@ async def test_grievance_list_filters_by_tracking_reference_prefix():
     compiled = db.statement.compile(dialect=postgresql.dialect())
     assert "public_reference LIKE" in str(compiled)
     assert "JS-ABC" in compiled.params.values()
+
+
+@pytest.mark.asyncio
+async def test_unexpected_exception_logs_safe_traceback(caplog):
+    import logging
+    from starlette.requests import Request
+    from backend.app.core.error_handlers import unexpected_exception_handler
+
+    caplog.set_level(logging.ERROR)
+
+    def failing_operation():
+        raise TypeError("sensitive-value-must-not-be-logged")
+
+    try:
+        failing_operation()
+    except TypeError as exc:
+        request = Request({
+            "type": "http",
+            "method": "GET",
+            "path": "/test",
+            "headers": [],
+            "query_string": b"",
+            "server": ("test", 80),
+            "client": ("127.0.0.1", 1234),
+            "scheme": "http",
+            "root_path": "",
+        })
+        request.state.request_id = "test-request-id"
+        response = await unexpected_exception_handler(request, exc)
+
+    assert response.status_code == 500
+    assert "failing_operation" in caplog.text
+    assert "TypeError" in caplog.text
+    assert "sensitive-value-must-not-be-logged" not in caplog.text

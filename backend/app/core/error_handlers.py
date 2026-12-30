@@ -1,5 +1,6 @@
 
 from typing import cast
+import traceback
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -151,8 +152,18 @@ async def unexpected_exception_handler(
 
     request_id = getattr(request.state, "request_id", None)
 
-    # SQL statements and exception arguments may contain citizen data or connection secrets.
-    logger.error('Unhandled application exception: %s',type(exc).__name__,extra={'request_id':request_id})
+    # Log stack locations without exception text, locals, SQL, request bodies, or secrets.
+    frames = traceback.extract_tb(exc.__traceback__) if exc.__traceback__ else []
+    frame_summary = ' <- '.join(
+        f"{frame.filename.rsplit('/', 1)[-1]}:{frame.lineno}:{frame.name}"
+        for frame in frames[-12:]
+    ) or 'unavailable'
+    logger.error(
+        'Unhandled application exception: %s frames=%s',
+        type(exc).__name__,
+        frame_summary,
+        extra={'request_id': request_id},
+    )
 
     response = ErrorResponse(
         code="INTERNAL_SERVER_ERROR",
