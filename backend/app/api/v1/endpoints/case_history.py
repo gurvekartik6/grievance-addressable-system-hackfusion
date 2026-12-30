@@ -20,6 +20,7 @@ async def case_history(gid:UUID,response:Response,offset:int=Query(0,ge=0,le=100
     admin=actor.allows('intelligence:admin')
     transfer_records=(await db.scalars(select(IdempotencyRecord).where(IdempotencyRecord.scope=='civic:jurisdiction_transfer',IdempotencyRecord.resource_type=='grievance',IdempotencyRecord.resource_id==gid).order_by(IdempotencyRecord.created_at,IdempotencyRecord.id))).all() if not citizen else []
     owner_user_id=await db.scalar(select(Citizen.user_id).where(Citizen.id==g.citizen_id)) if g.citizen_id else None
+    historical_only=False
     if citizen:
         owner=owner_user_id
         if owner!=actor.user_id: raise HTTPException(404,'Case unavailable')
@@ -35,6 +36,7 @@ async def case_history(gid:UUID,response:Response,offset:int=Query(0,ge=0,le=100
                 if any(actor.allows(cap,UUID(str(snap[key]))) for key in ('source_department','target_department') if snap.get(key) for cap in ('review:decide','execution:write')):
                     historical_access=True;break
         if not (current_access or historical_access): raise HTTPException(404,'Case unavailable')
+        historical_only=bool(historical_access and not current_access)
         if protected and not sensitive_access: raise HTTPException(404,'Case unavailable')
         if field_only(actor) and not await db.scalar(select(Assignment.id).where(Assignment.grievance_id==gid,Assignment.assignee_user_id==actor.user_id,Assignment.status=='assigned').limit(1)):
             raise HTTPException(404,'Case unavailable')
@@ -44,11 +46,11 @@ async def case_history(gid:UUID,response:Response,offset:int=Query(0,ge=0,le=100
         except (ValueError,TypeError):return False
         return actor.allows('execution:write',dep) or actor.allows('review:decide',dep)
     events=[];uids=set();dids=set();category_ids=set()
-    history=(await db.scalars(select(GrievanceStatusHistory).where(GrievanceStatusHistory.grievance_id==gid,*([GrievanceStatusHistory.new_status.in_(PUBLIC_STATES)] if citizen else [])).order_by(GrievanceStatusHistory.created_at,GrievanceStatusHistory.id))).all()
+    history=(await db.scalars(select(GrievanceStatusHistory).where(GrievanceStatusHistory.grievance_id==gid,*([GrievanceStatusHistory.new_status.in_(PUBLIC_STATES)] if citizen else []),*([GrievanceStatusHistory.created_at < min((x.created_at for x in transfer_records), default=g.created_at)] if historical_only else [])).order_by(GrievanceStatusHistory.created_at,GrievanceStatusHistory.id))).all()
     for row in history:
         if row.changed_by_user_id:uids.add(row.changed_by_user_id)
         events.append({'id':'status:'+str(row.id),'type':'status_changed','at':row.created_at,'status':row.new_status,'previous_status':row.previous_status,'actor_id':None if citizen else str(row.changed_by_user_id) if row.changed_by_user_id else None,'reason':None if citizen else row.reason})
-    if owner_user_id or g.citizen_id:
+    if not historical_only and (owner_user_id or g.citizen_id):
         owner_filter=[Notification.recipient_user_id==owner_user_id] if owner_user_id else []
         owner_filter.append(Notification.citizen_id==g.citizen_id)
         notices=(await db.scalars(select(Notification).where(or_(*owner_filter)).order_by(Notification.created_at.desc(),Notification.id.desc()).limit(200))).all()
@@ -57,14 +59,14 @@ async def case_history(gid:UUID,response:Response,offset:int=Query(0,ge=0,le=100
             if payload.get('grievance_id')!=str(gid) and payload.get('reference')!=g.public_reference:continue
             events.append({'id':'notification:'+str(notice.id),'type':'notification','at':notice.sent_at or notice.scheduled_at,'channel':notice.channel,'delivery_status':notice.status,'attempts':notice.attempt_count,'sent_at':notice.sent_at})
     resolution=await db.scalar(select(ResolutionRecord).where(ResolutionRecord.grievance_id==gid))
-    if resolution:
+    if resolution and not historical_only:
         if resolution.resolved_by_user_id and not citizen:uids.add(resolution.resolved_by_user_id)
         events.append({'id':'resolution:'+str(resolution.id),'type':'resolution','at':resolution.resolved_at,'status':'recorded','summary':resolution.resolution_summary if citizen or not protected else None,'actor_id':None if citizen else str(resolution.resolved_by_user_id) if resolution.resolved_by_user_id else None})
     evidence=(await db.scalars(select(EvidenceRecord).where(EvidenceRecord.subject_type=='grievance',EvidenceRecord.subject_id==gid).order_by(EvidenceRecord.created_at,EvidenceRecord.id))).all()
-    for item in evidence:
+    for item in evidence if not historical_only else []:
         if item.verified_by_user_id and not citizen:uids.add(item.verified_by_user_id)
         events.append({'id':'evidence:'+str(item.id),'type':'evidence','at':item.created_at,'evidence_type':item.evidence_type,'source_type':item.source_type,'verification_status':item.verification_status,'verified_at':item.verified_at,'actor_id':None if citizen else str(item.verified_by_user_id) if item.verified_by_user_id else None})
-    if not citizen:
+    if not citizen and not historical_only:
         orders=(await db.scalars(select(WorkOrder).where(WorkOrder.grievance_id==gid).order_by(WorkOrder.created_at,WorkOrder.id))).all()
         assignment_ids={order.assignment_id for order in orders if order.assignment_id}
         assignments_by_id={a.id:a for a in (await db.scalars(select(Assignment).where(Assignment.id.in_(assignment_ids)))).all()} if assignment_ids else {}
@@ -78,7 +80,8 @@ async def case_history(gid:UUID,response:Response,offset:int=Query(0,ge=0,le=100
         logs=(await db.scalars(select(AuditLog).where(AuditLog.subject_type=='grievance',AuditLog.subject_id==gid).order_by(AuditLog.created_at,AuditLog.id))).all()
         for row in logs:
             before=row.before_snapshot if isinstance(row.before_snapshot,dict) else {};after=row.after_snapshot if isinstance(row.after_snapshot,dict) else {}
-            scopes=[v for snap in (before,after) for k,v in snap.items() if k in ('department_id','source_department','target_department') and v]
+            if historical_only and not row.action.startswith('jurisdiction.'):continue
+            scopes=[v for snap in (before,after) for k,v in snap.items() if k in ('department_id','source_department','target_department','department') and v]
             if scopes and not any(dept_allowed(v) for v in scopes):continue
             if row.actor_user_id:uids.add(row.actor_user_id)
             details={}
@@ -92,18 +95,18 @@ async def case_history(gid:UUID,response:Response,offset:int=Query(0,ge=0,le=100
                     except ValueError:pass
             events.append({'id':'audit:'+str(row.id),'type':row.action,'at':row.created_at,'actor_id':str(row.actor_user_id) if row.actor_user_id else None,'details':details,'correlation_id':row.correlation_id})
         assignments=(await db.scalars(select(Assignment).where(Assignment.grievance_id==gid).order_by(Assignment.assigned_at,Assignment.id))).all()
-        for row in assignments:
+        for row in assignments if not historical_only else []:
             if not dept_allowed(row.department_id):continue
             dids.add(row.department_id)
             for uid in (row.assignee_user_id,row.assigned_by_user_id):
                 if uid:uids.add(uid)
             events.append({'id':'assignment:'+str(row.id),'type':'assignment','at':row.assigned_at,'status':row.status,'department_id':str(row.department_id),'assignee_id':str(row.assignee_user_id) if row.assignee_user_id else None,'assigned_by_id':str(row.assigned_by_user_id) if row.assigned_by_user_id else None,'reason':row.assignment_reason,'accepted_at':row.accepted_at,'completed_at':row.completed_at})
         routes=(await db.scalars(select(GrievanceDepartment).where(GrievanceDepartment.grievance_id==gid).order_by(GrievanceDepartment.created_at,GrievanceDepartment.id))).all()
-        for route in routes:
+        for route in routes if not historical_only else []:
             if dept_allowed(route.department_id):
                 dids.add(route.department_id)
                 events.append({'id':'route:'+str(route.id),'type':'support_route' if route.involvement_type=='supporting' else 'primary_route','at':route.created_at,'status':route.confirmation_status,'department_id':str(route.department_id)})
-        if admin or actor.allows('review:decide',d):
+        if not historical_only and (admin or actor.allows('review:decide',d)):
             reviews=(await db.scalars(select(HumanReview).where(HumanReview.subject_type=='grievance',HumanReview.subject_id==gid).order_by(HumanReview.created_at,HumanReview.id))).all()
             for row in reviews:
                 if row.assigned_reviewer_id:uids.add(row.assigned_reviewer_id)
