@@ -92,3 +92,40 @@ export type Case={department_name?:string;category_name?:string;priority?:string
 export type Review={review_id:string;grievance_id:string;reference?:string;version:number;evidence:Record<string,unknown>};
 export type Finding={source_references?:string[];distinct_weeks?:number;human_status?:string;area:string;category:string;count:number;evidence_hash:string;hypothesis?:string;alternatives?:string[];week?:string;baseline_median?:number};
 export type Report={root_cause_candidates?:Finding[];anomaly_candidates?:Finding[];forecast_status?:string;budget_status?:string;hotspots:{area:string;category:string;count:number;start:string;end:string;recurrence_candidate:boolean;recurring_categories?:string[];departments?:string[];late?:number|null}[];graph:{source:string;target:string;count:number}[];historical_unresolved_workload:Record<string,number>;recommendations:{action:string;area:string;category:string;approval:string;evidence_hash?:string;human_status?:string}[];limitations:string[]};
+
+async function voiceRequest<T extends Blob | {transcript:string}>(token:string,path:string,options:{method?:string;body?:BodyInit;contentType?:string}={}):Promise<T>{
+ const base=process.env.NEXT_PUBLIC_API_BASE||'http://localhost:8000/api/v1';
+ const configured=new URL(base);
+ if(configured.username||configured.password||configured.hash||configured.search)throw new Error('Invalid API base');
+ const prefix=configured.pathname.replace(/\/$/,'');
+ const url=new URL(base.replace(/\/$/,'')+path);
+ if(url.origin!==configured.origin||!url.pathname.startsWith(prefix+'/'))throw new Error('Invalid API path');
+ if(url.protocol!=='https:'&&!(process.env.NODE_ENV!=='production'&&url.protocol==='http:'&&['localhost','127.0.0.1'].includes(url.hostname)))throw new Error('HTTPS required');
+ const headers:Record<string,string>={Authorization:`Bearer ${token}`};
+ if(options.contentType)headers['Content-Type']=options.contentType;
+ let response:Response;
+ try{response=await fetch(url,{method:options.method||'GET',headers,body:options.body,cache:'no-store',redirect:'error',credentials:'omit',signal:AbortSignal.timeout(45000)})}
+ catch(error){throw new Error(error instanceof Error&&['AbortError','TimeoutError'].includes(error.name)?'Request timed out. Refresh the record before retrying.':'Network unavailable. Check your connection and try again.')}
+ if(!response.ok){
+  let detail:string|undefined;
+  try{const payload=await response.json();if(typeof payload?.detail==='string')detail=payload.detail;else if(typeof payload?.message==='string')detail=payload.message}catch{}
+  throw new ApiError(response.status,detail);
+ }
+ if(response.status===204)throw new Error('Invalid service response. Try again later.');
+ if(response.headers.get('content-type')?.includes('application/json'))return await response.json() as T;
+ const blob=await response.blob();
+ if(!blob.size)throw new Error('Invalid service response. Try again later.');
+ return blob as T;
+}
+export async function transcribeVoice(token:string,language:string,audio:Blob):Promise<{transcript:string}>{
+ const mime=audio.type.split(';',1)[0]||'audio/webm';
+ const result=await voiceRequest<{transcript:string}>(token,`/voice/transcribe?language=${encodeURIComponent(language)}`,{method:'POST',body:audio,contentType:mime});
+ if(typeof result.transcript!=='string'||!result.transcript.trim())throw new Error('Invalid service response. Try again later.');
+ return result;
+}
+export function fetchVoicePrompt(token:string,language:string,step:number):Promise<Blob>{
+ return voiceRequest<Blob>(token,`/voice/prompt?language=${encodeURIComponent(language)}&step=${encodeURIComponent(String(step))}`);
+}
+export function synthesizeVoice(token:string,language:string,text:string):Promise<Blob>{
+ return voiceRequest<Blob>(token,`/voice/synthesize?language=${encodeURIComponent(language)}`,{method:'POST',body:JSON.stringify({text}),contentType:'application/json'});
+}
