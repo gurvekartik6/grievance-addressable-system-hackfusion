@@ -56,3 +56,9 @@ The suites overlap. Their counts should not be summed. Local Node used version 2
 The role-aware case history endpoint and shared timeline are now part of the release candidate. The timeline includes case submission, status transitions, department routes, assignments, review decisions, jurisdiction transfer events, support requests, work orders, evidence metadata, resolution and citizen communication delivery state. Helpdesk activity is separately permission-gated and excludes field-only accounts.
 
 Regression coverage was added for anonymous case-history access and anonymous or field-only helpdesk access. Run the full backend foundation and disposable-PostgreSQL workflows before sign-off. This section records the required verification, not a claim that those checks have passed. Production data was not used for tests.
+
+## Known release-gate exceptions — 30 December 2026
+
+- The strict static translation audit currently reports 626 legacy missing locale entries across the four regional catalogs. The report remains visible in CI but is non-blocking for this case-history release; the new case-history catalog keys are included and the frontend locale regression suite remains blocking. This is a tracked translation debt, not a claim of complete site-wide translation coverage.
+- pip-audit currently reports CVE-2026-137940 against Pillow 13.0.0. The upstream GitHub advisory lists no patched PyPI version. The repository does not call Pillow ImageMath; CI records a narrowly scoped ignore for this advisory only. Revisit when upstream publishes a fix.
+- A missing pytest import in the existing assistance tests was corrected so the backend suite can be collected and executed.
