@@ -109,3 +109,16 @@ async def case_history(gid:UUID,response:Response,offset:int=Query(0,ge=0,le=100
                     except ValueError:event[key.replace('_id','')]='Staff member'
     events.sort(key=lambda x:(x['at'] or g.created_at,x['id']))
     return {'reference':g.public_reference,'status':g.status,'protected':protected if not citizen else None,'total':len(events),'offset':offset,'limit':limit,'events':events[offset:offset+limit]}
+
+
+@router.get('/workspace/helpdesk/activity')
+async def helpdesk_activity(offset:int=Query(0,ge=0,le=100000),limit:int=Query(50,ge=1,le=100),actor=Depends(principal),db=Depends(get_db_session)):
+    admin=bool(actor.user_id and actor.allows('intelligence:admin'))
+    helper=bool(actor.user_id and actor.allows('helpdesk:assist'))
+    if not (admin or helper):raise HTTPException(403,'Helpdesk activity permission required')
+    q=select(AuditLog).where(AuditLog.action.in_(['assisted.consent_issued','assisted.consent_revoked','assisted.draft_created']))
+    if helper and not admin:q=q.where(AuditLog.actor_user_id==actor.user_id)
+    rows=(await db.scalars(q.order_by(AuditLog.created_at.desc(),AuditLog.id.desc()).offset(offset).limit(limit))).all()
+    ids={row.actor_user_id for row in rows if row.actor_user_id}
+    names={u.id:u.display_name for u in (await db.scalars(select(User).where(User.id.in_(ids)))).all()} if ids else {}
+    return {'items':[{'id':str(row.id),'activity':'draft_prepared' if row.action=='assisted.draft_created' else 'citizen_consent_event','at':row.created_at,'operator':names.get(row.actor_user_id) if row.action=='assisted.draft_created' else None,'consent_verified':bool((row.after_snapshot or {}).get('consent_verified')) if isinstance(row.after_snapshot,dict) else False,'submission_authorized':False} for row in rows],'offset':offset,'limit':limit}
