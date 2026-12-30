@@ -125,19 +125,20 @@ export default function CitizenWorkspace(props:WorkspaceProps){
  useEffect(()=>{if(!show('register'))Telephone(false)},[controller.view]);
  const field=(k:keyof Fields,v:string|number|null)=>{F(s=>({...s,[k]:v} as Fields));CF(false)};
  const registerVisible=show('register');
+ const registrationApi=useRef(api);registrationApi.current=api;
  const registrationCategory=categories.find(category=>category.id===fields.category_candidate);
  useEffect(()=>{
   let active=true;
   if(!registerVisible||telephone||draft||!online||fields.description.trim().length<12||fields.locality_reference.trim().length<2||!registrationCategory?.name){RegistrationMatches([]);RegistrationDuplicateUnavailable(false);RegistrationDuplicateLoading(false);return()=>{active=false}}
   const timer=setTimeout(()=>{
    RegistrationDuplicateLoading(true);RegistrationDuplicateUnavailable(false);
-   void api<{matches:Array<{public_id:string;category:string;locality:string;summary:string;similarity?:number}>;semantic_search:boolean}>('/citizen/grievances/possible-duplicates','POST',{description:fields.description,locality:fields.locality_reference,category:registrationCategory.name})
+   void registrationApi.current<{matches:Array<{public_id:string;category:string;locality:string;summary:string;similarity?:number}>;semantic_search:boolean}>('/citizen/grievances/possible-duplicates','POST',{description:fields.description,locality:fields.locality_reference,category:registrationCategory.name})
     .then(result=>{if(active){if(result.semantic_search!==true)throw new Error('Duplicate search unavailable');RegistrationMatches(result.matches||[])}})
     .catch(()=>{if(active){RegistrationMatches([]);RegistrationDuplicateUnavailable(true)}})
     .finally(()=>{if(active)RegistrationDuplicateLoading(false)});
   },500);
   return()=>{active=false;clearTimeout(timer)};
- },[registerVisible,telephone,draft,online,fields.description,fields.locality_reference,fields.category_candidate,registrationCategory?.name,api]);
+ },[registerVisible,telephone,draft,online,fields.description,fields.locality_reference,fields.category_candidate,registrationCategory?.name]);
  return <WorkspaceFrame controller={controller} props={props} route={0} menus={['chat','tracking','register','community','siteEvidence','assistance','profile','notifications','guide','overview']}>
  <OfflineCitizenCache token={token} lang={lang} online={online} value={{cases,life,lifeId,timeline,timelineId,lifeText,name,categories,fields,voiceTranscript,draft,draftOperationId,confirmationOperationId}} restore={(snapshot)=>{CS(snapshot.cases);Life(snapshot.life);LifeId(snapshot.lifeId||'');Timeline(snapshot.timeline||[]);TimelineId(snapshot.timelineId||'');LifeText(snapshot.lifeText||'');N(snapshot.name||'');C(snapshot.categories||[]);F(snapshot.fields||empty);VoiceTranscript(snapshot.voiceTranscript||'');D(snapshot.draft||null);DraftOperationId(snapshot.draftOperationId||'');ConfirmationOperationId(snapshot.confirmationOperationId||'');}} onUnlock={OfflineSession} onSynced={(context)=>void run(async()=>{
  CS(await api<Case[]>('/citizen/grievances?offset='+caseOffset+'&limit=50'));

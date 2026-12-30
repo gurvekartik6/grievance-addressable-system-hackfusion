@@ -274,7 +274,25 @@ async def public_listing(db, offset, locality=None, sort="recent", status="all",
         ))
     nearby = None
     if latitude is not None and longitude is not None:
-        query = _radius_filter(query, latitude, longitude, radius_km)
+        # Coordinates remain server-side; only explicitly published point grievances qualify.
+        lat_sql = "CASE WHEN COALESCE(Grievance.location_data->>'latitude','') ~ '^-?[0-9]+(\\.[0-9]+)?$' THEN (Grievance.location_data->>'latitude')::double precision END"
+        lon_sql = "CASE WHEN COALESCE(Grievance.location_data->>'longitude','') ~ '^-?[0-9]+(\\.[0-9]+)?$' THEN (Grievance.location_data->>'longitude')::double precision END"
+        distance_sql = f"""
+            {lat_sql} IS NOT NULL AND {lon_sql} IS NOT NULL AND
+            (6371.0088 * 2 * asin(sqrt(least(1.0, greatest(0.0,
+                power(sin(radians(({lat_sql} - :near_latitude) / 2.0)), 2) +
+                cos(radians(:near_latitude)) * cos(radians({lat_sql})) *
+                power(sin(radians(({lon_sql} - :near_longitude) / 2.0)), 2)
+            ))))) <= :radius_km
+        """
+        query = query.where(
+            Grievance.location_precision == "point",
+            text(distance_sql),
+        ).params(
+            near_latitude=latitude,
+            near_longitude=longitude,
+            radius_km=radius_km,
+        )
         nearby = (latitude, longitude)
     if status == "resolved":
         query = query.where(Grievance.status == "resolved")
@@ -567,80 +585,75 @@ async def possible_duplicates(db, actor, description, locality, category):
     return {"matches":[{"public_id":str(row['public_id']),"category":row['category'],"locality":row['locality'],"summary":row['approved_summary'],"similarity":round(score,3),"embedding_similarity":round(embedding,3),"lexical_similarity":round(lexical,3),"match_type":"strong_possible_match" if score>=0.78 else "possible_related_grievance"} for score,embedding,lexical,row in ranked[:5]],"matching_basis":"multilingual_embedding_plus_lexical_category_locality","semantic_search":True,"note":"Possible matches only. Private, sensitive, unapproved and withdrawn grievances are excluded."}
 
 
-def _radius_filter(query, latitude, longitude, radius_km):
-    lat_sql = "CASE WHEN COALESCE(Grievance.location_data->>'latitude','') ~ '^-?[0-9]+(\\.[0-9]+)?$' THEN (Grievance.location_data->>'latitude')::double precision END"
-    lon_sql = "CASE WHEN COALESCE(Grievance.location_data->>'longitude','') ~ '^-?[0-9]+(\\.[0-9]+)?$' THEN (Grievance.location_data->>'longitude')::double precision END"
-    distance_sql = f"""
-        {lat_sql} IS NOT NULL AND {lon_sql} IS NOT NULL AND
-        (6371.0088 * 2 * asin(sqrt(least(1.0, greatest(0.0,
-            power(sin(radians(({lat_sql} - :near_latitude) / 2.0)), 2) +
-            cos(radians(:near_latitude)) * cos(radians({lat_sql})) *
-            power(sin(radians(({lon_sql} - :near_longitude) / 2.0)), 2)
-        ))))) <= :radius_km
-    """
-    return query.where(
-        Grievance.location_precision == "point",
-        text(distance_sql),
-    ).params(
-        near_latitude=latitude,
-        near_longitude=longitude,
-        radius_km=radius_km,
-    )
-
-
-async def listing(db, actor, offset, latitude=None, longitude=None, radius_km=5):
+async def listing(db, actor, offset):
     citizen(actor)
     if not await active_citizen(db, actor.user_id):
         fail(403)
-    query = select(IdempotencyRecord).join(
-        Grievance, Grievance.id == IdempotencyRecord.resource_id
-    ).where(
-        IdempotencyRecord.scope == PUBLIC,
-        IdempotencyRecord.status == "published",
-        IdempotencyRecord.expires_at > now(),
-    )
-    nearby = None
-    if latitude is not None and longitude is not None:
-        query = _radius_filter(query, latitude, longitude, radius_km)
-        nearby = (latitude, longitude)
-    rows = (await db.scalars(
-        query.order_by(IdempotencyRecord.created_at.desc(), IdempotencyRecord.id).offset(offset).limit(30)
-    )).all()
+    rows = (
+        await db.scalars(
+            select(IdempotencyRecord)
+            .where(
+                IdempotencyRecord.scope == PUBLIC,
+                IdempotencyRecord.status == "published",
+                IdempotencyRecord.expires_at > now(),
+            )
+            .order_by(IdempotencyRecord.created_at.desc(), IdempotencyRecord.id)
+            .offset(offset)
+            .limit(30)
+        )
+    ).all()
     scopes = [SUB + str(row.id) for row in rows]
     owned = (
-        (await db.scalars(select(IdempotencyRecord).where(
-            IdempotencyRecord.scope.in_(scopes),
-            IdempotencyRecord.idempotency_key == str(actor.user_id),
-            IdempotencyRecord.resource_id == actor.user_id,
-        ))).all()
-        if scopes else []
+        (
+            await db.scalars(
+                select(IdempotencyRecord).where(
+                    IdempotencyRecord.scope.in_(scopes),
+                    IdempotencyRecord.idempotency_key == str(actor.user_id),
+                    IdempotencyRecord.resource_id == actor.user_id,
+                )
+            )
+        ).all()
+        if scopes
+        else []
     )
     by_scope = {item.scope: item for item in owned}
     result = []
     for row in rows:
-        view = await projection(db, row, nearby=nearby)
+        view = await projection(db, row)
         if not view:
             continue
         sub = by_scope.get(SUB + str(row.id))
         view["subscribed"] = bool(sub and sub.status == "subscribed")
         view["affected"] = bool(
-            sub and sub.status == "subscribed"
+            sub
+            and sub.status == "subscribed"
             and isinstance(sub.response_snapshot, dict)
             and sub.response_snapshot.get("affected") is True
         )
-        view["supported"] = bool(await db.scalar(
-            select(CommunitySupport.id).where(
-                CommunitySupport.grievance_id == row.resource_id,
-                CommunitySupport.citizen_user_id == actor.user_id,
-                CommunitySupport.status == "supported",
-            ).limit(1)
-        ))
+        view["supported"] = bool(
+            await db.scalar(
+                select(CommunitySupport.id)
+                .where(
+                    CommunitySupport.grievance_id == row.resource_id,
+                    CommunitySupport.citizen_user_id == actor.user_id,
+                    CommunitySupport.status == "supported",
+                )
+                .limit(1)
+            )
+        )
         result.append(view)
-    subs = (await db.scalars(select(IdempotencyRecord).where(
-        IdempotencyRecord.scope.like(SUB + "%"),
-        IdempotencyRecord.resource_id == actor.user_id,
-        IdempotencyRecord.status == "subscribed",
-    ).limit(30))).all()
+    # Users can unsubscribe even when a public summary is no longer visible.
+    subs = (
+        await db.scalars(
+            select(IdempotencyRecord)
+            .where(
+                IdempotencyRecord.scope.like(SUB + "%"),
+                IdempotencyRecord.resource_id == actor.user_id,
+                IdempotencyRecord.status == "subscribed",
+            )
+            .limit(30)
+        )
+    ).all()
     return {
         "incidents": result,
         "has_more": len(rows) == 30,

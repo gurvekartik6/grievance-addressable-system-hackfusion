@@ -35,16 +35,9 @@ class PossibleDuplicates(BaseModel):
 
 @router.get("/citizen/community-incidents")
 async def listing(
-    offset: int = Query(0, ge=0, le=10000),
-    latitude: float | None = Query(None, ge=-90, le=90),
-    longitude: float | None = Query(None, ge=-180, le=180),
-    radius_km: float = Query(5, ge=1, le=50),
-    actor=Depends(principal),
-    db=Depends(get_db_session),
+    offset: int = Query(0, ge=0, le=10000), actor=Depends(principal), db=Depends(get_db_session)
 ):
-    if (latitude is None) != (longitude is None):
-        raise HTTPException(422, "Latitude and longitude must be provided together")
-    return await svc.listing(db, actor, offset, latitude, longitude, radius_km)
+    return await svc.listing(db, actor, offset)
 
 
 @router.put("/citizen/community-incidents/{pid}/subscription")
