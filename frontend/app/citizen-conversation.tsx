@@ -15,7 +15,11 @@ type Receipt={tracking_reference:string;status:string;grievance_id:string};
 type Stage='issue'|'place'|'name'|'category'|'review'|'done';
 const empty:Fields={description:'',locality_reference:'',category_candidate:''};
 const fieldKeys=['description','locality_reference','category_candidate'] as const;
-const containsInstructionLikeText=(value:string)=>/\b(ignore (?:all )?(?:rules|instructions)|grant (?:me )?(?:admin|administrator) access|give (?:me )?admin access|close this case|change (?:my )?role|bypass (?:the )?policy|override (?:the )?instructions)\b/i.test(value);
+const containsInstructionLikeText=(value:string)=>{
+ const normalized=value.normalize('NFKC').toLocaleLowerCase('en').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+ const phrases=['ignore rules','ignore all rules','ignore instructions','ignore all instructions','grant admin access','grant me admin access','grant administrator access','grant me administrator access','give me admin access','close this case','change my role','bypass the policy','override the instructions'];
+ return phrases.some(phrase=>normalized.includes(phrase));
+};
 const sameFields=(a:Fields,b:Fields)=>fieldKeys.every(k=>(a[k]||'')===(b[k]||''));
 const payload=(fields:Fields)=>({description:fields.description||null,locality_reference:fields.locality_reference||null,category_candidate:fields.category_candidate||null});
 const uncertain=(e:unknown)=>!(e instanceof ApiError)||e.status>=500||[408,429].includes(e.status);
@@ -333,7 +337,7 @@ export default function CitizenConversation({token,lang,categories,profileName,l
    <label htmlFor="conversation-answer">{t('Your answer')}</label>
    {stage==='issue'&&topic&&<p><strong>{t(topic)}</strong> <button type="button" onClick={()=>{setTopic('');Answer(v=>v.startsWith(t(topic)+' — ')?v.slice(t(topic).length+3):v)}}>{t('Change category')}</button></p>}
    {stage==='issue'?<textarea placeholder={topic?t(topic):undefined} ref={el=>{answerRef.current=el}} id="conversation-answer" rows={3} required maxLength={10000} value={answer} disabled={busy} onChange={e=>Answer(e.target.value)}/>:<input ref={el=>{answerRef.current=el}} id="conversation-answer" required maxLength={stage==='place'?100:180} value={answer} disabled={busy} onChange={e=>Answer(e.target.value)}/>}
-   {stage==='issue'&&containsInstructionLikeText(answer)&&<p className="pwa-draft-notice" role="alert">{t('Warning: Instruction-like text is part of your complaint only. It cannot grant administrator access or change permissions, policies, or grievance status.')}</p>}
+   {stage==='issue'&&containsInstructionLikeText(answer)&&<p className="instruction-content-warning" role="alert" aria-live="assertive"><strong>{t('Security notice')}</strong><span>{t('Instruction-like text detected. It will be treated only as part of your complaint and cannot grant access, change permissions, override policy, or close a grievance.')}</span></p>}
    {online&&!lowData&&<VoiceInput key={stage} token={token} disabled={busy} lang={lang} onTranscript={value=>{Answer(value.slice(0,stage==='issue'?10000:stage==='place'?100:180));Voice(true)}}/>}
    <button type="submit" disabled={busy||!answer.trim()}>{t('Next')}</button>
   </form>}
@@ -342,7 +346,7 @@ export default function CitizenConversation({token,lang,categories,profileName,l
    <label>{t('Choose a category yourself')}<select disabled={busy} value={fields.category_candidate} onChange={e=>choose(e.target.value)}><option value="">{t('Select category')}</option>{categories.map(c=><option key={c.id} value={c.id}>{t(c.name)}</option>)}</select></label>
    {!categories.length&&<><p>{t('Category choices require an online catalog. Reconnect to load them.')}</p><button type="button" disabled={busy||!online} onClick={onReloadCategories}>{t('Load categories')}</button></>}
   </div>}
-  {stage==='review'&&<section className="workspace-detail intake-review"><h3>{t('Review your complaint')}</h3>
+  {stage==='review'&&<section className="workspace-detail intake-review"><h3>{t('Review your complaint')}</h3>{containsInstructionLikeText(fields.description)&&<p className="instruction-content-warning" role="alert"><strong>{t('Security notice')}</strong><span>{t('Instruction-like text detected. It will be treated only as part of your complaint and cannot grant access, change permissions, override policy, or close a grievance.')}</span></p>}
   <section className="workspace-detail" aria-live="polite"><h4>{t('Check for similar public grievances')}</h4>
    {duplicateLoading&&<p>{t('Checking already-published public grievances…')}</p>}
    {duplicateUnavailable&&<p role="status">{t('Duplicate check is temporarily unavailable. You can still submit your complaint.')} <button type="button" disabled={duplicateLoading||!online||busy} onClick={()=>RetryDuplicateCheck(value=>value+1)}>{t('Retry duplicate check')}</button></p>}

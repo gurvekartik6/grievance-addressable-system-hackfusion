@@ -2014,3 +2014,29 @@ html:not([data-service-theme=dark]) {
   color: #000;
   background: #fff
 }
+
+/* Security notice for instruction-like text inside citizen-provided complaint content. */
+.citizen-conversation .instruction-content-warning {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: .35rem;
+  margin: .65rem 0;
+  padding: .8rem 1rem;
+  border: 2px solid #b45309;
+  border-left-width: 5px;
+  border-radius: 8px;
+  background: #fffbeb;
+  color: #78350f;
+  font-size: .95rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.citizen-conversation .instruction-content-warning strong {
+  font-weight: 750;
+}
+html[data-service-theme=dark] .citizen-conversation .instruction-content-warning {
+  border-color: #fbbf24;
+  background: #422006;
+  color: #fef3c7;
+}
