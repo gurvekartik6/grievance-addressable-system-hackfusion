@@ -17,7 +17,9 @@ from backend.app.agents.tracing import trace_step
 logger = logging.getLogger(__name__)
 
 LANGUAGES = frozenset(('en','hi','mr','gu','te'))
-ENDPOINT = 'https://api.groq.com/openai/v1/audio/transcriptions'
+STT_ENDPOINT = 'https://api.sarvam.ai/speech-to-text'
+TTS_ENDPOINT = 'https://api.sarvam.ai/text-to-speech'
+SARVAM_LANGUAGES = {lang: lang+'-IN' for lang in LANGUAGES}
 cooldown_until = 0.0
 slots = asyncio.Semaphore(2)
 
@@ -56,7 +58,7 @@ async def sarvam_render(text, lang, key, model, speaker):
     try:
         async with asyncio.timeout(8), httpx.AsyncClient(
                 timeout=7, follow_redirects=False, trust_env=False) as client:
-            response = await client.post('https://api.sarvam.ai/text-to-speech',
+            response = await client.post(TTS_ENDPOINT,
                 headers={'api-subscription-key': key},
                 json={'text': text, 'language_code': lang+'-IN',
                       'model': model, 'speaker': speaker, 'pace': 0.9,
@@ -84,27 +86,33 @@ async def speak(text, lang, *, fixed=False):
     async with slots:
         # Only public, fixed prompts may leave the service for neural synthesis.
         # Dynamic citizen answers and tracking references remain local.
-        if fixed and settings.tts_provider == 'sarvam' and settings.sarvam_api_key:
+        # Fixed public prompts use Sarvam. Dynamic citizen content stays local
+        # so grievance details and tracking references are not sent externally.
+        if fixed:
+            if settings.tts_provider.strip().lower() != 'sarvam' or not settings.sarvam_api_key:
+                raise SpeechUnavailable('Sarvam synthesis is not configured')
             cache_key = (settings.sarvam_tts_model, settings.sarvam_tts_speaker, lang, text)
             async with sarvam_lock:
                 if cache_key in sarvam_cache:
-                    with trace_step('call_tts',model=settings.sarvam_tts_model,provider='sarvam',rationale='Reused cached fixed prompt audio; no provider request.'):
+                    with trace_step('call_tts',model=settings.sarvam_tts_model,provider='sarvam',rationale='Reused cached fixed public prompt audio.'):
                         return sarvam_cache[cache_key]
-                if time.monotonic() >= sarvam_retry_after:
-                    try:
-                        with trace_step('call_tts',model=settings.sarvam_tts_model,provider='sarvam',rationale='Requested neural synthesis for a fixed public prompt.'):
-                            pcm = await sarvam_render(text, lang, settings.sarvam_api_key,
-                                                      settings.sarvam_tts_model, settings.sarvam_tts_speaker)
-                        if len(sarvam_cache) >= 64:
-                            sarvam_cache.pop(next(iter(sarvam_cache)))
-                        sarvam_cache[cache_key] = pcm
-                        logger.info('exotel stage=tts provider=sarvam')
-                        return pcm
-                    except SpeechUnavailable:
-                        sarvam_retry_after = time.monotonic() + 60
-                        logger.warning('exotel stage=tts_fallback provider=sarvam')
-        with trace_step('call_tts',model='local_voice',provider='local',rationale='Local synthesis path; dynamic citizen content stays local.'):
-            return await asyncio.to_thread(prompt_audio if fixed else render, text, lang)
+                if time.monotonic() < sarvam_retry_after:
+                    raise SpeechUnavailable('Sarvam synthesis is cooling down')
+                try:
+                    with trace_step('call_tts',model=settings.sarvam_tts_model,provider='sarvam',rationale='Requested neural synthesis for a fixed public prompt.'):
+                        pcm = await sarvam_render(text, lang, settings.sarvam_api_key,
+                                                  settings.sarvam_tts_model, settings.sarvam_tts_speaker)
+                except SpeechUnavailable:
+                    sarvam_retry_after = time.monotonic() + 60
+                    logger.warning('exotel stage=tts_unavailable provider=sarvam')
+                    raise
+                if len(sarvam_cache) >= 64:
+                    sarvam_cache.pop(next(iter(sarvam_cache)))
+                sarvam_cache[cache_key] = pcm
+                logger.info('exotel stage=tts provider=sarvam')
+                return pcm
+        with trace_step('call_tts',model='local_voice',provider='local',rationale='Dynamic citizen content stays local; not sent to an external TTS provider.'):
+            return await asyncio.to_thread(render, text, lang)
 
 
 def audio_file(pcm):
@@ -117,24 +125,33 @@ def audio_file(pcm):
     return buf.getvalue()
 
 
-async def recognize(client, pcm, lang, key, model):
+async def recognize(client, pcm, lang):
+    """Transcribe an 8 kHz telephone utterance with Sarvam Saaras."""
     global cooldown_until
-    if not key or lang not in LANGUAGES or time.monotonic()<cooldown_until:
-        raise SpeechUnavailable('Recognition unavailable')
+    key = settings.sarvam_api_key
+    if (not key or settings.stt_provider.strip().lower() != 'sarvam'
+            or lang not in LANGUAGES or time.monotonic() < cooldown_until):
+        raise SpeechUnavailable('Sarvam recognition unavailable')
     try:
         async with asyncio.timeout(12):
-            response = await client.post(ENDPOINT, headers={'Authorization':'Bearer '+key},
-                files={'file':('speech.wav',audio_file(pcm),'audio/wav')},
-                data={'model':model,'language':lang,'temperature':'0','response_format':'json'})
-        if response.status_code==429:
-            delay=response.headers.get('retry-after','')
-            cooldown_until=time.monotonic()+min(3600,max(1,int(delay) if delay.isascii() and delay.isdigit() and len(delay)<7 else 60))
-            raise SpeechUnavailable('Speech rate limited')
-        if response.status_code!=200:
-            raise SpeechUnavailable('Recognition unavailable')
-        text=response.json().get('text')
-        if not isinstance(text,str) or len(text)>600:
+            response = await client.post(
+                STT_ENDPOINT,
+                headers={'api-subscription-key': key},
+                files={'file': ('speech.wav', audio_file(pcm), 'audio/wav')},
+                data={'model': 'saaras:v4', 'language_code': SARVAM_LANGUAGES[lang],
+                      'mode': 'transcribe'},
+            )
+        if response.status_code == 429:
+            delay = response.headers.get('retry-after', '')
+            cooldown_until = time.monotonic() + min(
+                3600, max(1, int(delay) if delay.isascii() and delay.isdigit() and len(delay) < 7 else 60)
+            )
+            raise SpeechUnavailable('Sarvam speech rate limited')
+        if response.status_code != 200:
+            raise SpeechUnavailable('Sarvam recognition unavailable')
+        transcript = response.json().get('transcript')
+        if not isinstance(transcript, str) or len(transcript) > 600:
             return ''
-        return ' '.join(text.split())
-    except (httpx.HTTPError,TimeoutError,ValueError,AttributeError):
-        raise SpeechUnavailable('Recognition unavailable') from None
+        return ' '.join(transcript.split())
+    except (httpx.HTTPError, TimeoutError, ValueError, TypeError, AttributeError, KeyError):
+        raise SpeechUnavailable('Sarvam recognition unavailable') from None
