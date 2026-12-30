@@ -4475,3 +4475,18 @@
     overflow-wrap: anywhere;
   }
 }
+
+
+/* The heading may be nested by role-specific workspace panels; constrain it
+   wherever it appears inside the mobile workspace, not only as a direct child. */
+@media (max-width: 540px) {
+  .civic-workspace .service-task-heading {
+    inline-size: 100% !important;
+    max-inline-size: 100% !important;
+    min-inline-size: 0 !important;
+    width: auto !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
+    box-sizing: border-box !important;
+  }
+}
