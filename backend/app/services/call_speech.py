@@ -53,6 +53,12 @@ sarvam_lock = asyncio.Lock()
 sarvam_retry_after = 0.0
 
 
+def configured_tts_model():
+    """Normalize the legacy environment spelling used by the browser voice API."""
+    model = settings.sarvam_tts_model.strip()
+    return "bulbul:v3" if model.lower() == "bulbulv3" else model
+
+
 async def sarvam_render(text, lang, key, model, speaker):
     if lang not in LANGUAGES or not 0 < len(text) <= 2500:
         raise SpeechUnavailable('Invalid synthesis request')
@@ -62,7 +68,7 @@ async def sarvam_render(text, lang, key, model, speaker):
             response = await client.post(TTS_ENDPOINT,
                 headers={'api-subscription-key': key},
                 json={'text': text, 'language_code': lang+'-IN',
-                      'model': model, 'speaker': speaker, 'pace': 0.9,
+                      'model': configured_tts_model(), 'speaker': speaker, 'pace': 0.9,
                       'speech_sample_rate': 8000, 'output_audio_codec': 'wav'})
             response.raise_for_status()
             audios = response.json()['audios']
@@ -92,7 +98,7 @@ async def speak(text, lang, *, fixed=False):
         if fixed:
             if settings.tts_provider.strip().lower() != 'sarvam' or not settings.sarvam_api_key:
                 raise SpeechUnavailable('Sarvam synthesis is not configured')
-            cache_key = (settings.sarvam_tts_model, settings.sarvam_tts_speaker, lang, text)
+            cache_key = (configured_tts_model(), settings.sarvam_tts_speaker, lang, text)
             async with sarvam_lock:
                 if cache_key in sarvam_cache:
                     with trace_step('call_tts',model=settings.sarvam_tts_model,provider='sarvam',rationale='Reused cached fixed public prompt audio.'):
@@ -100,7 +106,7 @@ async def speak(text, lang, *, fixed=False):
                 if time.monotonic() < sarvam_retry_after:
                     raise SpeechUnavailable('Sarvam synthesis is cooling down')
                 try:
-                    with trace_step('call_tts',model=settings.sarvam_tts_model,provider='sarvam',rationale='Requested neural synthesis for a fixed public prompt.'):
+                    with trace_step('call_tts',model=configured_tts_model(),provider='sarvam',rationale='Requested neural synthesis for a fixed public prompt.'):
                         pcm = await sarvam_render(text, lang, settings.sarvam_api_key,
                                                   settings.sarvam_tts_model, settings.sarvam_tts_speaker)
                 except SpeechUnavailable:
