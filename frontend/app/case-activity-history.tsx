@@ -1,5 +1,5 @@
 'use client';
-import {useEffect,useState} from 'react';
+import {useCallback,useEffect,useState} from 'react';
 import {request} from '../lib/api';
 import {tr} from '../lib/i18n';
 type Activity={id:string;type:string;at:string;status?:string;details?:Record<string,unknown>;previous_status?:string|null;actor?:string;reason?:string|null;source_department?:string;target_department?:string;department?:string;assignee?:string;assigned_by?:string;requested_by?:string;decision?:string};
@@ -7,8 +7,8 @@ type Result={total:number;events:Activity[]};
 const labels:Record<string,string>={support_route:'Supporting department route',primary_route:'Primary department route',status_changed:'Status changed',jurisdiction_transfer:'Jurisdiction transfer','jurisdiction.requested':'Transfer requested','jurisdiction.accepted':'Transfer accepted','jurisdiction.rejected':'Transfer rejected','jurisdiction.cancelled':'Transfer cancelled','execution.support_requested':'Department support requested',assignment:'Assignment',review:'Review activity','review.requested':'Review requested','review.decision_recorded':'Review decision recorded'};
 export default function CaseActivityHistory({token,lang,grievanceId,title='Case information history'}:{token:string;lang:string;grievanceId:string;title?:string}){
  const [data,Data]=useState<Result|null>(null),[error,ErrorText]=useState(false),[offset,Offset]=useState(0),[busy,Busy]=useState(false);
- async function load(next=0){Busy(true);ErrorText(false);try{Data(await request<Result>(token,'/workspace/grievances/'+encodeURIComponent(grievanceId)+'/history?offset='+next+'&limit=50'));Offset(next)}catch{ErrorText(true)}finally{Busy(false)}}
- useEffect(()=>{void load(0)},[token,grievanceId]);
+ const load=useCallback(async(next=0)=>{Busy(true);ErrorText(false);try{Data(await request<Result>(token,'/workspace/grievances/'+encodeURIComponent(grievanceId)+'/history?offset='+next+'&limit=50'));Offset(next)}catch{ErrorText(true)}finally{Busy(false)}},[token,grievanceId]);
+ useEffect(()=>{void load(0)},[load]);
  const t=(s:string)=>tr(lang,s);
  return <section className="case-activity-history" aria-live="polite"><div className="insight-heading"><h3>{t(title)}</h3><button type="button" disabled={busy} onClick={()=>void load(offset)}>{t('Refresh history')}</button></div>
  {busy&&!data&&<p>{t('Loading history…')}</p>}{error&&<p role="alert">{t('History could not be loaded. Check access and retry.')}</p>}
