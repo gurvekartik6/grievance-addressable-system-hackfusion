@@ -62,7 +62,8 @@ export default function RealHotspotMap({points,selectedId,emptyLabel='No publish
         const count=document.createElement('p');count.textContent=p.count.toLocaleString()+' reports';popup.appendChild(count);
         if(p.detail){const detail=document.createElement('p');detail.textContent=p.detail;popup.appendChild(detail);}
         if(p.approximate){const note=document.createElement('small');note.textContent='Approximate public area reference — not an incident address.';popup.appendChild(note);}
-        marker.bindPopup(popup);\n        if(p.id===selectedId){marker.openPopup();map.current.setView([p.lat,p.lon],Math.max(map.current.getZoom(),12),{animate:true});}
+        marker.bindPopup(popup);
+        if(p.id===selectedId)selectedMarker=marker;
       });
       if(selectedMarker){const point=valid.find(p=>p.id===selectedId)!;map.current.setView([point.lat,point.lon],Math.max(map.current.getZoom(),12),{animate:true});selectedMarker.openPopup();}
       else if(valid.length===1)map.current.setView([valid[0].lat,valid[0].lon],11);
