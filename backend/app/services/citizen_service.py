@@ -201,7 +201,10 @@ class CitizenService:
                 locality_code=normalized_locality,
                 location_precision='point' if fields.get('latitude') is not None else 'landmark',
                 location_data=({'latitude':fields['latitude'],'longitude':fields['longitude'],
-                    'landmark':fields['locality_reference']} if fields.get('latitude') is not None else None),
+                    'landmark':fields['locality_reference'],
+                    'citizen_evidence':{'latitude':fields['latitude'],'longitude':fields['longitude'],
+                        'landmark':fields['locality_reference'],'precision':'approximate','source':'citizen_reported'}}
+                    if fields.get('latitude') is not None else None),
                 status='submitted',submitted_at=now,due_at=due,
                 is_sensitive=bool(category.sensitive or imported_protection or policy_settings.get('sensitive') or protected_description(fields['description'])),
                 identity_hidden=bool(category.identity_hiding or imported_protection or policy_settings.get('identity_hiding') or protected_description(fields['description'])),

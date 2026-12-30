@@ -177,8 +177,22 @@ async def service_performance(actor=Depends(principal),db=Depends(get_db_session
         g.due_at.is_not(None),r.resolved_at<=now).group_by(month).order_by(month.desc()).limit(12))).all()
     # Return only coarse 0.1-degree cells shared by at least five distinct citizens.
     def cell(key):
-        raw=g.location_data['citizen_evidence'][key].astext
-        number=case((raw.op('~')(r'^-?[0-9]{1,3}([.][0-9]{1,8})?$'),cast(raw,Float)),else_=None)
+        # Support both the original top-level intake shape and the nested
+        # citizen_evidence shape used by site-evidence updates.
+        nested=g.location_data['citizen_evidence'][key].astext
+        legacy=g.location_data[key].astext
+        raw=func.coalesce(nested,legacy)
+        number=case((raw.op('~')(r'^-?[0-9]{1,3}([.][0-9]{1,8})?
+    grid=select(cell('latitude').label('y'),cell('longitude').label('x'),g.citizen_id.label('owner')).where(g.id.in_(eligible)).subquery()
+    cells=(await db.execute(select(grid.c.y,grid.c.x,func.count()).where(
+        grid.c.y.between(-900,899),grid.c.x.between(-1800,1799)).group_by(grid.c.y,grid.c.x)
+        .having(func.count(func.distinct(grid.c.owner))>=5).order_by(func.count().desc(),grid.c.y,grid.c.x).limit(100))).all()
+    return {'totals':totals,'departments':[summary(*row) for row in counts],
+            'months':[{'month':m.strftime('%Y-%m'),'total':n,'on_time':disclose(k)}
+                      for m,n,k in reversed(history) if n>=5 and disclose(n-k) is not None],
+            'cells':[{'lat':(y+.5)/10,'lon':(x+.5)/10,'count':n} for y,x,n in cells],
+            'as_of':now}
+),cast(raw,Float)),else_=None)
         return func.floor(number*10)
     grid=select(cell('latitude').label('y'),cell('longitude').label('x'),g.citizen_id.label('owner')).where(g.id.in_(eligible)).subquery()
     cells=(await db.execute(select(grid.c.y,grid.c.x,func.count()).where(

@@ -6,7 +6,7 @@ import RealHotspotMap,{type GeographicPoint} from './real-hotspot-map';
 
 // Public reference points inside talukas, not centroids or incident sites.
 const points:Record<string,[number,number]>={ardhapur:[19.2075,77.3386],bhokar:[19.2418,77.5732],biloli:[18.7735,77.7225],degloor:[18.4189,77.4627],dharmabad:[18.9584,77.7442],hadgaon:[19.3061,77.6431],himayatnagar:[19.4677,77.8444],kandhar:[18.8242,77.1453],kinwat:[19.6067,78.201],loha:[19.0355,77.3538],mahur:[19.7483,78.0194],mudkhed:[19.2273,77.4633],mukhed:[18.6982,77.3787],naigaon:[18.9939,77.5001],nanded:[19.2101,77.2922],umri:[19.0543,77.6246]};
-const key=(area:string)=>area.trim().toLowerCase().replace(/^deglur$/,'degloor').replace(/^umari$/,'umri');
+const key=(area:string)=>area.trim().toLowerCase().replace(/^deglur$/,'degloor').replace(/^umari$/,'umri').replace(/^mudhkehd$/,'mudkhed').replace(/^mudkhed$/,'mudkhed');
 export default function HotspotMap({hotspots,lang,filtered=false}:{hotspots:Report['hotspots'];lang:string;filtered?:boolean}){
  const [category,C]=useState(''),[selected,S]=useState('');
  const categories=useMemo(()=>[...new Set(hotspots.map(h=>h.category))].sort(),[hotspots]);
