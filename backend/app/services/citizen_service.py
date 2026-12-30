@@ -33,15 +33,172 @@ def queue_citizen_receipt(db, grievance_id, account, protected: bool) -> bool:
     if not binding:
         return False
     db.add(OutboxEvent(
-        aggre¶»§q«^u¹•É…™Ğ¹•áÁ¥É•Í}…Ğ€ø¹½Ü¤¤(€€€€€€€€¤¹½É‘•É}‰ä¡É¥•Ù…¹•É…™Ğ¹É•…Ñ•‘}…Ğ¹‘•ÍŒ ¤°É¥•Ù…¹•É…™Ğ¹¥¹‘•ÍŒ ¤¤¹½™™Í•Ğ¡½™™Í•Ğ¤¹±¥µ¥Ğ¡±¥µ¥Ğ¤(€€€€€€€É½İÌ€ô€¡…İ…¥ĞÍ•±˜¹‘ˆ¹Í…±…ÉÌ¡Ä¤¤¹…±° ¤(€€€€€€€É•ÑÕÉ¸m‘¥Ğ¡Í•±˜¹‘É…™Ñ}Ù¥•Ü¡É½Ü¤°É•…Ñ•‘}…ĞõÉ½Ü¹É•…Ñ•‘}…Ğ¹¥Í½™½Éµ…Ğ ¤¤™½ÈÉ½Ü¥¸É½İÍt((€€€…Íå¹Œ‘•˜É•…Ñ•}‘É…™Ğ¡Í•±˜°‘…Ñ„°€¨°ÑÉ…¹Í…Ñ¥½¸õQÉÕ”°­•äõ9½¹”¤è(€€€€€€€™¥•±‘Ì€ô‘…Ñ„¹‘É…™Ñ}™¥•±‘Ì¹µ½‘•±}‘ÕµÀ¡µ½‘”ô©Í½¸œ¤(€€€€€€€…Íå¹Œİ¥Ñ €¡Í•±˜¹‘ˆ¹‰•¥¸ ¤¥˜ÑÉ…¹Í…Ñ¥½¸•±Í”¹Õ±±½¹Ñ•áĞ ¤¤è(€€€€€€€€€€€É•½É‘}¥€ô9½¹”(€€€€€€€€€€€¥˜­•ä¥Ì¹½Ğ9½¹”è(€€€€€€€€€€€€€€€Í½Á”€ô˜¥Ñ¥é•¸éíÍ•±˜¹ÕÍ•É}¥‘ôé‘É…™Ñ}É•…Ñ”œ(€€€€€€€€€€€€€€€‘¥•ÍĞ€ô¡…Í¡±¥ˆ¹Í¡„ÈÔØ¡©Í½¸¹‘ÕµÁÌ¡‘…Ñ„¹µ½‘•±}‘ÕµÀ¡µ½‘”ô©Í½¸œ¤±Í½ÉÑ}­•åÌõQÉÕ”¤¹•¹½‘” ¤¤¹¡•á‘¥•ÍĞ ¤(€€€€€€€€€€€€€€€ÍÑµĞ€ô¥¹Í•ÉĞ¡%‘•µÁ½Ñ•¹åI•½É¤¹Ù…±Õ•Ì¡Í½Á”õÍ½Á”±¥‘•µÁ½Ñ•¹å}­•äõ­•ä±É•ÅÕ•ÍÑ}¡…Í õ‘¥•ÍĞ±ÍÑ…ÑÕÌô¥¹}ÁÉ½É•ÍÌœ¤¹½¹}½¹™±¥Ñ}‘½}¹½Ñ¡¥¹œ¡¥¹‘•á}•±•µ•¹ÑÌõlÍ½Á”œ°¥‘•µÁ½Ñ•¹å}­•ät¤¹É•ÑÕÉ¹¥¹œ¡%‘•µÁ½Ñ•¹åI•½É¹¥¤(€€€€€€€€€€€€€€€É•½É‘}¥€ô…İ…¥ĞÍ•±˜¹‘ˆ¹Í…±…È¡ÍÑµĞ¤(€€€€€€€€€€€€€€€¥˜É•½É‘}¥¥Ì9½¹”è(€€€€€€€€€€€€€€€€€€€½±€ô…İ…¥ĞÍ•±˜¹‘ˆ¹Í…±…È¡Í•±•Ğ¡%‘•µÁ½Ñ•¹åI•½É¤¹İ¡•É”¡%‘•µÁ½Ñ•¹åI•½É¹Í½Á”ôõÍ½Á”±%‘•µÁ½Ñ•¹åI•½É¹¥‘•µÁ½Ñ•¹å}­•äôõ­•ä¤¤(€€€€€€€€€€€€€€€€€€€¥˜½±¥Ì9½¹”½È½±¹É•ÅÕ•ÍÑ}¡…Í „õ‘¥•ÍĞ½È½±¹ÍÑ…ÑÕÌ„ô½µÁ±•Ñ•œ½È½±¹É•Í½ÕÉ•}ÑåÁ”„ôÉ¥•Ù…¹•}‘É…™Ğœ½È½±¹É•Í½ÕÉ•}¥¥Ì9½¹”è(€€€€€€€€€€€€€€€€€€€€€€€É…¥Í”!QQAá•ÁÑ¥½¸ ĞÀä°%‘•µÁ½Ñ•¹ä½¹™±¥Ğœ¤(€€€€€€€€€€€€€€€€€€€€Œ9•Ù•ÈÁ•ÉÍ¥ÍĞ„Í•½¹½Áä½˜½µÁ±…¥¹Ğ½¹Ñ•¹ÒÚîÆ­yÖæÖöFVÅöGV×†ÖöFSÒv§6öâr—ÒÂ6÷'Eö¶W—3ÕG'VR’æVæ6öFR‚’’æ†W†F–vW7B‚¢7–æ2v—F‚‡6VÆbæF"æ&Vv–â‚’–bG&ç67F–öâVÇ6RçVÆÆ6öçFW‡B‚’“ ¢2Væ—VR¶W’6W&–Æ—¦W26öæ7W'&VçB&WG&–W2Â–æ6ÇVF–ærF–ffW&VçBG&gG2à¢7F×BÒ–ç6W'B„–FV×÷FVæ7•&V6÷&B’çfÇVW2‡66÷S×66÷RÆ–FV×÷FVæ7•ö¶W“Ö¶W’Ç&WVW7Eö†6ƒÖF–vW7BÇ7FGW3Òv–å÷&öw&W72r’æöåö6öæfÆ–7EöFõöæ÷F†–ær†–æFW…öVÆVÖVçG3Õ²w66÷RrÂv–FV×÷FVæ7•ö¶W’uÒ’ç&WGW&æ–ær„–FV×÷FVæ7•&V6÷&Bæ–B¢&V6÷&Eö–BÒv—B6VÆbæF"ç66Æ"‡7F×B¢–b&V6÷&Eö–B—2æöæS ¢öÆBÒv—B6VÆbæF"ç66Æ"‡6VÆV7B„–FV×÷FVæ7•&V6÷&B’çv†W&R„–FV×÷FVæ7•&V6÷&Bç66÷SÓ×66÷RÄ–FV×÷FVæ7•&V6÷&Bæ–FV×÷FVæ7•ö¶W“ÓÖ¶W’’¢–böÆBç&WVW7Eö†6‚ÒF–vW7B÷"öÆBç7FGW2Òv6ö×ÆWFVBs ¢&—6R…EEW†6WF–öâƒC’Ât–FV×÷FVæ7’6öæfÆ–7Br¢&WGW&âöÆBç&W7öç6U÷6æ6†÷@¢&÷rÒv—B6VÆbæ÷væVEöG&gB†G&gEö–BÂG'VR¢6VÆbæ6†V6µöVF—F&ÆR‡&÷rÂFFæW‡V7FVEöG&gE÷fW'6–öâ¢f–VÆG2Ò²¢§&÷ræG&gE÷–ÆöE²vf–VÆG2uÒÂ¢¦FFæ6öæf—&ÖVEöf–VÆG2æÖöFVÅöGV×†ÖöFSÒv§6öârÆW†6ÇVFU÷Vç6WCÕG'VR—Ğ¢–bÖ—76–æuöf–VÆG2†f–VÆG2“ ¢&—6R…EEW†6WF–öâƒC#"Âu&WV—&VBw&–Wfæ6Rf–VÆG2Ö—76–ærr¢6—F—¦VâÒv—B6VÆbç&öf–ÆR‚¢–b6—F—¦Vâ—2æöæS ¢&—6R…EEW†6WF–öâƒC’Ât6ö×ÆWFR6—F—¦Vâ&öf–ÆRf—'7Br¢g&öÒWV–B–×÷'BUT”@¢6FVv÷'•ö–CÕUT”B†f–VÆG5²v6FVv÷'•ö6æF–FFRuÒ¢6FVv÷'’Òv—B;kºwµç]\›˜[[™›İXİY‚ˆ˜Z\ÙH^Ù\[ÛŠK	ĞÛÛ[YHÙXİ\™[H[ˆHÜ[	ÊBˆ\\Y[H]ØZ]Ù[‹™‹œØØ[\ŠÙ[Xİ
-\\Y[
-KÚ\™J\\Y[šYOXØ]YÛÜKœ™\ÜÛœÚX›WÙ\\Y[ÚY
-KÚ]Ù›Ü—İ\]J™XYUYJK™^Xİ][Û—ÛÜ[ÛœÊÜ[]WÙ^\İ[™ÏUYJJBˆYˆ\\Y[\È›Û™HÜˆ›İ\\Y[š\×ØXİ]™N‚ˆ˜Z\ÙH^Ù\[ÛŠK	Ñ\\Y[[˜]˜Z[X›IÊBˆ›İÈH]][YK››İÊ[Y^›Û™K]ÊBˆN‚ˆYHHÛWÙYJ›İËØ]YÛÜKœÛWÙ^\ÊBˆ^Ù\˜[YQ\œ›Üˆ\È^Î‚ˆ˜Z\ÙH^Ù\[ÛŠK	ÔÓHÛÛ™šYİ\˜][Ûˆ[˜]˜Z[X›IÊHœ›ÛH^Âˆœ›ÛH˜XÚÙ[™˜\˜YÙ[Ë›ØØ[Ú[[YÙ[˜ÙH[\ÜX\İ\—Üš[Üš]Bˆœ›ÛH˜XÚÙ[™˜\˜YÙ[Ëš[ZÙWÚ[È[\Ü™]šY]×Üš[Üš]Bˆ˜\ÙWÜš[Üš]O[X\İ\—Üš[Üš]JØ]YÛÜKšY[ÖÉÙ\ØÜš\[Û‰×JBˆš[Üš]O\™]šY]×Üš[Üš]J˜\ÙWÜš[Üš]KšY[ÖÉÙ\ØÜš\[Û‰×K›İXİY\›İXİY
-Bˆœ›ÛH˜XÚÙ[™˜\˜YÙ[Ë›ØØ[]WØØ][ÙÈ[\ÜØØ[]WÙ\Ü^Bˆ›Ü›X[^™YÛØØ[]O[ØØ[]WÙ\Ü^JšY[ÖÉÛØØ[]WÜ™Y™\™[˜ÙI×JBˆYˆ›İ›Ü›X[^™YÛØØ[]HÜˆ[Š›Ü›X[^™YÛØØ[]JOŒL‚ˆ›Ü›X[^™YÛØØ[]OYšY[ÖÉÛØØ[]WÜ™Y™\™[˜ÙI×BˆÈHÜšY]˜[˜ÙJš[Üš]O\š[Üš]KY]]ZY
+        aggregate_type='grievance', aggregate_id=grievance_id,
+        event_type='citizen.email_receipt', payload={'binding':binding}
+    ))
+    return True
 
-KX›X×Ü™Y™\™[˜ÙO]]ZY
 
-Kš^Ú]^™[—ÚYXÚ]^™[‹šYØ]YÛÜWÚYXØ]YÛÜKšYˆ]OYšY[ÖÉÙ\ØÜš\[Û‰×VÎŒK\ØÜš\[ÛYšY[ÖÉÙ\ØÜš\[Û‰×K[™İXYÙO\›İË›[™İXYí®éÜj×zen',
+class CitizenService:
+    def __init__(self, session, user_id):
+        self.db = session
+        self.user_id = user_id
+
+    async def profile(self):
+        return await self.db.scalar(select(Citizen).where(Citizen.user_id == self.user_id))
+
+    async def save_profile(self, data):
+        async with self.db.begin():
+            stmt = insert(Citizen).values(user_id=self.user_id, citizen_reference=uuid4().hex, **data.model_dump())
+            await self.db.execute(stmt.on_conflict_do_update(index_elements=[Citizen.user_id], set_=data.model_dump()))
+            return await self.profile()
+
+    async def owned_draft(self, draft_id, lock=False):
+        q = select(GrievanceDraft).where(GrievanceDraft.id == draft_id, GrievanceDraft.citizen_user_id == self.user_id)
+        row = await self.db.scalar(q.with_for_update() if lock else q)
+        if row is None:
+            raise HTTPException(404, 'Draft not found')
+        return row
+
+    @staticmethod
+    def draft_view(row):
+        fields = row.draft_payload['fields']
+        return dict(draft_id=str(row.id), version=row.version, status=row.draft_status, draft_fields=fields, missing_fields=missing_fields(fields))
+
+    async def recover_draft(self, draft_id):
+        row = await self.owned_draft(draft_id)
+        result = self.draft_view(row)
+        if row.draft_status == 'submitted' and row.grievance_id:
+            g = await self.db.get(Grievance, row.grievance_id)
+            if g:
+                result['receipt'] = dict(grievance_id=str(g.id), tracking_reference=g.public_reference,
+                                         status=g.status, submitted_at=g.submitted_at.isoformat())
+        return result
+
+    async def drafts(self, offset=0, limit=30):
+        now = datetime.now(timezone.utc)
+        q = select(GrievanceDraft).where(
+            GrievanceDraft.citizen_user_id == self.user_id,
+            or_(GrievanceDraft.draft_status == 'submitted',
+                GrievanceDraft.draft_status.in_(['needs_clarification','awaiting_citizen_confirmation'])
+                & or_(GrievanceDraft.expires_at.is_(None), GrievanceDraft.expires_at > now))
+        ).order_by(GrievanceDraft.created_at.desc(), GrievanceDraft.id.desc()).offset(offset).limit(limit)
+        rows = (await self.db.scalars(q)).all()
+        return [dict(self.draft_view(row), created_at=row.created_at.isoformat()) for row in rows]
+
+    async def create_draft(self, data, *, transaction=True, key=None):
+        fields = data.draft_fields.model_dump(mode='json')
+        async with (self.db.begin() if transaction else nullcontext()):
+            record_id = None
+            if key is not None:
+                scope = f'citizen:{self.user_id}:draft_create'
+                digest = hashlib.sha256(json.dumps(data.model_dump(mode='json'),sort_keys=True).encode()).hexdigest()
+                stmt = insert(IdempotencyRecord).values(scope=scope,idempotency_key=key,request_hash=digest,status='in_progress').on_conflict_do_nothing(index_elements=['scope','idempotency_key']).returning(IdempotencyRecord.id)
+                record_id = await self.db.scalar(stmt)
+                if record_id is None:
+                    old = await self.db.scalar(select(IdempotencyRecord).where(IdempotencyRecord.scope==scope,IdempotencyRecord.idempotency_key==key))
+                    if old is None or old.request_hash!=digest or old.status!='completed' or old.resource_type!='grievance_draft' or old.resource_id is None:
+                        raise HTTPException(409,'Idempotency conflict')
+                    # Never persist a second copy of complaint content in idempotency metadata.
+                    return await self.recover_draft(old.resource_id)
+            row = GrievanceDraft(citizen_user_id=self.user_id, language=data.language,
+                draft_payload={'schema_version':1,'fields':fields,'input_mode':data.input_mode,'offline':bool(key and key.startswith('offline:')),'transcript':data.transcript}, version=1,
+                draft_status='needs_clarification' if missing_fields(fields) else 'awaiting_citizen_confirmation',
+                expires_at=datetime.now(timezone.utc)+timedelta(days=7))
+            self.db.add(row)
+            await self.db.flush()
+            if record_id is not None:
+                record = await self.db.get(IdempotencyRecord,record_id)
+                record.status='completed';record.resource_type='grievance_draft';record.resource_id=row.id
+                record.response_snapshot={'draft_id':str(row.id)}
+            return self.draft_view(row)
+
+    @staticmethod
+    def check_editable(row, version):
+        if row.draft_status not in ('needs_clarification','awaiting_citizen_confirmation') or row.version != version:
+            raise HTTPException(409, 'Draft state or version conflict')
+        if row.expires_at and row.expires_at <= datetime.now(timezone.utc):
+            raise HTTPException(409, 'Draft expired')
+
+    async def update_draft(self, draft_id, data, *, transaction=True):
+        async with (self.db.begin() if transaction else nullcontext()):
+            row = await self.owned_draft(draft_id, True)
+            self.check_editable(row, data.expected_draft_version)
+            fields = {**row.draft_payload['fields'], **data.draft_fields.model_dump(mode='json', exclude_unset=True)}
+            row.draft_payload = {**row.draft_payload,'schema_version':1,'fields':fields}
+            row.version += 1
+            row.draft_status = 'needs_clarification' if missing_fields(fields) else 'awaiting_citizen_confirmation'
+            return self.draft_view(row)
+
+    async def confirm(self, draft_id, data, key, *, transaction=True, external=False, call_answers=None):
+        scope = f'citizen:{self.user_id}:confirm' + (':external' if external else '')
+        digest = hashlib.sha256(json.dumps({'draft':str(draft_id), 'body':data.model_dump(mode='json')}, sort_keys=True).encode()).hexdigest()
+        async with (self.db.begin() if transaction else nullcontext()):
+            # Unique key serializes concurrent retries, including different drafts.
+            stmt = insert(IdempotencyRecord).values(scope=scope,idempotency_key=key,request_hash=digest,status='in_progress').on_conflict_do_nothing(index_elements=['scope','idempotency_key']).returning(IdempotencyRecord.id)
+            record_id = await self.db.scalar(stmt)
+            if record_id is None:
+                old = await self.db.scalar(select(IdempotencyRecord).where(IdempotencyRecord.scope==scope,IdempotencyRecord.idempotency_key==key))
+                if old.request_hash != digest or old.status != 'completed':
+                    raise HTTPException(409,'Idempotency conflict')
+                return old.response_snapshot
+            row = await self.owned_draft(draft_id, True)
+            self.check_editable(row, data.expected_draft_version)
+            fields = {**row.draft_payload['fields'], **data.confirmed_fields.model_dump(mode='json',exclude_unset=True)}
+            if missing_fields(fields):
+                raise HTTPException(422,'Required grievance fields missing')
+            citizen = await self.profile()
+            if citizen is None:
+                raise HTTPException(409,'Complete citizen profile first')
+            from uuid import UUID
+            category_id=UUID(fields['category_candidate'])
+            category = await self.db.scalar(select(GrievanceCategory).where(GrievanceCategory.id==category_id).with_for_update(read=True).execution_options(populate_existing=True))
+            if category is None or category.responsible_department_id is None:
+                raise HTTPException(422,'Category routing unavailable')
+            metadata=category.policy_metadata
+            record=metadata.get('record') if isinstance(metadata,dict) else None
+            imported_protection=bool((metadata is not None and not isinstance(metadata,dict)) or (isinstance(metadata,dict) and 'record' in metadata and (not isinstance(record,dict) or record.get('sensitive')!='FALSE' or record.get('identity_hiding')!='FALSE')))
+            protected=bool(category.sensitive or category.identity_hiding or imported_protection or protected_description(fields['description']))
+            if external and protected:
+                raise HTTPException(409,'Continue securely in the portal')
+            department = await self.db.scalar(select(Department).where(Department.id==category.responsible_department_id).with_for_update(read=True).execution_options(populate_existing=True))
+            if department is None or not department.is_active:
+                raise HTTPException(409,'Department unavailable')
+            now = datetime.now(timezone.utc)
+            try:
+                due = sla_due(now, category.sla_days)
+            except ValueError as exc:
+                raise HTTPException(409,'SLA configuration unavailable') from exc
+            from backend.app.agents.local_intelligence import master_priority
+            from backend.app.agents.intake_hints import review_priority
+            base_priority=master_priority(category,fields['description'])
+            priority=review_priority(base_priority,fields['description'],protected=protected)
+            from backend.app.agents.locality_catalog import locality_display
+            normalized_locality=locality_display(fields['locality_reference'])
+            if not normalized_locality or len(normalized_locality)>100:
+                normalized_locality=fields['locality_reference']
+            g = Grievance(priority=priority,id=uuid4(),public_reference=uuid4().hex,citizen_id=citizen.id,category_id=category.id,
+                title=fields['description'][:240],description=fields['description'],language=row.language,
+                locality_code=normalized_locality,
+                location_precision='point' if fields.get('latitude') is not None else 'landmark',
+                location_data=({'latitude':fields['latitude'],'longitude':fields['longitude'],
+                    'landmark':fields['locality_reference']} if fields.get('latitude') is not None else None),
+                status='submitted',submitted_at=now,due_at=due,
+                is_sensitive=bool(category.sensitive or imported_protection or protected_description(fields['description'])),identity_hidden=bool(category.identity_hiding or imported_protection or protected_description(fields['description'])),version=1)
+            if external and call_answers is not None:
+                keys=('issue','locality_and_landmark','duration','people_affected','immediate_danger')
+                g.extra_data={'call_intake':dict(zip(keys,call_answers,strict=True))}
+            self.db.add(g)
+            await self.db.flush()
+            if data.public_sharing_consent:
+                from backend.app.services.incident_coordination import eligible
+                if eligible(g,category):
+                    consent_scope='civic:community_public_consent:'+str(g.id)
+                    consent_hash=hashlib.sha256((str(g.id)+':community-publication-v1').encode()).hexdigest()
+                    self.db.add(IdempotencyRecord(scope=consent_scope,idempotency_key=str(g.id),
+                        request_hash=consent_hash,resource_type='grievance',resource_id=self.user_id,
+                        status='consented',response_snapshot={'consented_at':now.isoformat(),'consent_version':1}))
+                    self.db.add(AuditLog(actor_user_id=self.user_id,actor_type='citizen',
                         action='community.public_consent_granted',subject_type='grievance',subject_id=g.id))
             self.db.add_all([
                 GrievanceDepartment(grievance_id=g.id,department_id=department.id,involvement_type='primary',confirmation_status='suggested'),
@@ -57,4 +214,70 @@ Kš^Ú]^™[—ÚYXÚ]^™[‹šYØ]YÛÜWÚYXØ]YÛÜKšYˆ]OYšY[
             if settings.live_channels and settings.resend_api_key and settings.resend_from_email:
                 account = await self.db.get(User, self.user_id)
                 from backend.app.services.channel_consent import allowed
-    ¶»§q«^u”¹ÁÕ‰±¥}É•™•É•¹”€ôôÉ•™•É•¹”¤¹±¥µ¥Ğ Ä¤(€€€€€€€•±¥˜ÁÉ•™¥à¥Ì¹½Ğ9½¹”è(€€€€€€€€€€€€ŒAÉ•™¥àÍÕ•ÍÑ¥½¹ÌÍÑ…äİ¥Ñ¡¥¸Ñ¡”…ÕÑ¡•¹Ñ¥…Ñ•¥Ñ¥é•¸Ì½İ¹•ÉÍ¡¥ÀÍ½Á”¸(€€€€€€€€€€€Ä€ôÄ¹İ¡•É”¡É¥•Ù…¹”¹ÁÕ‰±¥}É•™•É•¹”¹¥±¥­”¡ÁÉ•™¥à€¬€œ”œ¤¤(€€€€€€€€€€€Ä€ôÄ¹½É‘•É}‰ä¡É¥•Ù…¹”¹ÍÕ‰µ¥ÑÑ•‘}…Ğ¹‘•ÍŒ ¤°É¥•Ù…¹”¹¥¤¹±¥µ¥Ğ¡µ¥¸¡±¥µ¥Ğ°€ÄÀÀ¤¤(€€€€€€€•±Í”è(€€€€€€€€€€€Ä€ôÄ¹½É‘•É}‰ä¡É¥•Ù…¹”¹ÍÕ‰µ¥ÑÑ•‘}…Ğ¹‘•ÍŒ ¤°É¥•Ù…¹”¹¥¤¹½™™Í•Ğ¡½™™Í•Ğ¤¹±¥µ¥Ğ¡±¥µ¥Ğ¤(€€€€€€€É•ÍÕ±ÑÌ€ômt(€€€€€€€™½Èœ°…Ñ•½Éä°‘•Á…ÉÑµ•¹Ğ°½™™¥•È¥¸€¡…İ…¥ĞÍ•±˜¹‘ˆ¹•á•ÕÑ”¡Ä¤¤¹…±° ¤è(€€€€€€€€€€€¡¥‘‘•¸€ô€¡¹½Ğ…Ñ•½Éä½Èœ¹¥Í}Í•¹Í¥Ñ¥Ù”½Èœ¹¥‘•¹Ñ¥Ñå}¡¥‘‘•¸½È…Ñ•½Éä¹Í•¹Í¥Ñ¥Ù”(€€€€€€€€€€€€€€€€€€€€€½È…Ñ•½Éä¹¥‘•¹Ñ¥Ñå}¡¥‘¥¹œ½ÈÁÉ½Ñ•Ñ•‘}‘•ÍÉ¥ÁÑ¥½¸¡œ¹‘•ÍÉ¥ÁÑ¥½¸¤¤(€€€€€€€€€€€É•ÍÕ±ÑÌ¹…ÁÁ•¹¡‘¥Ğ¡Í•±˜¹É¥•Ù…¹•}Ù¥•Ü¡œ¤°‘•Á…ÉÑµ•¹Ñ}¹…µ”õ‘•Á…ÉÑµ•¹Ğ°(€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€…Ñ•½Éå}¹…µ”õ…Ñ•½Éä¹¹…µ”¥˜…Ñ•½Éä•±Í”9½¹”°(€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€ÁÉ¥½É¥Ñäõœ¹ÁÉ¥½É¥Ñä°½™™¥•É}‘•Í¥¹…Ñ¥½¸õ9½¹”¥˜¡¥‘‘•¸•±Í”½™™¥•È¤¤(€€€€€€€¥˜É•™•É•¹”¥Ì¹½Ğ9½¹”è(€€€€€€€€€€€¥˜¹½ĞÉ•ÍÕ±ÑÌè(€€€€€€€€€€€€€€€É…¥Í”!QQAá•ÁÑ¥½¸ ĞÀĞ°€É¥•Ù…¹”¹½Ğ™½Õ¹œ¤(€€€€€€€€€€€É•ÑÕÉ¸É•ÍÕ±ÑÍlÁt(€€€€€€€É•ÑÕÉ¸É•ÍÕ±ÑÌ(()…Íå¹Œ‘•˜…‘Ù…¹•}•¹É¥¡µ•¹Ğ¡Í•ÍÍ¥½¸°É¥•Ù…¹•}¥°•áÁ•Ñ•‘}Ù•ÉÍ¥½¸°Ñ…É•Ğ°…Ñ½È¤è(€€€€ˆˆ‰%¹Ñ•É¹…°½µµ…¹½¹±äì¹¼ÁÕ‰±¥Œ‰åÁ…ÍÌ½˜Á½±¥ä½¡Õµ…¸É•Ù¥•Ü¸ˆˆˆ(€€€¥˜…Ñ½È¹ÕÍ•É}¥¥Ì9½¹”½È¹½Ğ…Ñ½È¹…±±½İÌ É¥•Ù…¹”é•¹É¥ œ¤è(€€€€€€€É…¥Í”!QQAá•ÁÑ¥½¸ ĞÀÌ°€¹É¥¡µ•¹ĞÁ•Éµ¥ÍÍ¥½¸É•ÅÕ¥É•œ¤(€€€…Íå¹Œİ¥Ñ ÎÚîÆ­y
+                if should_queue_citizen_receipt(account,protected) and await allowed(self.db,self.user_id,'email',claim=True):
+                    queue_citizen_receipt(self.db, g.id, account, protected)
+            row.draft_status='submitted'; row.version+=1; row.grievance_id=g.id
+            row.draft_payload={'schema_version':1,'fields':fields}
+            response=dict(grievance_id=str(g.id),tracking_reference=g.public_reference,status=g.status,submitted_at=now.isoformat(),enrichment_status='pending')
+            record=await self.db.get(IdempotencyRecord,record_id)
+            record.status='completed'; record.response_snapshot=response; record.resource_type='grievance'; record.resource_id=g.id
+            return response
+
+    @staticmethod
+    def grievance_view(g):
+        return dict(grievance_id=str(g.id),tracking_reference=g.public_reference,status=g.status,description=g.description,submitted_at=g.submitted_at,due_at=g.due_at,version=g.version)
+
+    async def grievances(self, reference=None, offset=0, limit=50):
+        from backend.app.models.registry import Assignment, OfficerProfile
+        # One ownership-scoped page query. The subquery picks a single current
+        # designation even when an earlier assignment remains in the history.
+        designation = (
+            select(OfficerProfile.designation)
+            .join(Assignment, Assignment.assignee_user_id == OfficerProfile.user_id)
+            .where(Assignment.grievance_id == Grievance.id,
+                   Assignment.department_id == GrievanceCategory.responsible_department_id,
+                   Assignment.status == 'assigned')
+            .order_by(Assignment.assigned_at.desc(), Assignment.id)
+            .limit(1).correlate(Grievance, GrievanceCategory).scalar_subquery()
+        )
+        q = (select(Grievance, GrievanceCategory, Department.name, designation)
+             .join(Citizen, Grievance.citizen_id == Citizen.id)
+             .outerjoin(GrievanceCategory, Grievance.category_id == GrievanceCategory.id)
+             .outerjoin(Department, Department.id == GrievanceCategory.responsible_department_id)
+             .where(Citizen.user_id == self.user_id))
+        if reference is not None:
+            q = q.where(Grievance.public_reference == reference).limit(1)
+        else:
+            q = q.order_by(Grievance.submitted_at.desc(), Grievance.id).offset(offset).limit(limit)
+        results = []
+        for g, category, department, officer in (await self.db.execute(q)).all():
+            hidden = (not category or g.is_sensitive or g.identity_hidden or category.sensitive
+                      or category.identity_hiding or protected_description(g.description))
+            results.append(dict(self.grievance_view(g), department_name=department,
+                                category_name=category.name if category else None,
+                                priority=g.priority, officer_designation=None if hidden else officer))
+        if reference is not None:
+            if not results:
+                raise HTTPException(404, 'Grievance not found')
+            return results[0]
+        return results
+
+
+async def advance_enrichment(session, grievance_id, expected_version, target, actor):
+    """Internal command only; no public bypass of policy/human review."""
+    if actor.user_id is None or not actor.allows('grievance:enrich'):
+        raise HTTPException(403, 'Enrichment permission required')
+    async with session.begin():
+        g = await session.scalar(select(Grievance).where(Grievance.id == grievance_id).with_for_update())
+        if g is None: raise HTTPException(404, 'Grievance not found')
+        if g.version != expected_version: raise HTTPException(409, 'Version conflict')
+        try: validate_transition(g.status, target)
+        except ValueError as exc: raise HTTPException(409, 'Transition not enabled') from exc
+        previous = g.status
+        g.status = target
+        g.version += 1
+        session.add_all([
+            GrievanceStatusHistory(grievance_id=g.id, previous_status=previous, new_status=target, changed_by_user_id=actor.user_id),
+            AuditLog(actor_user_id=actor.user_id, actor_type='user', action='grievance.status_changed', subject_type='grievance', subject_id=g.id, before_snapshot={'status':previous}, after_snapshot={'status':target}),
+            OutboxEvent(aggregate_type='grievance', aggregate_id=g.id, event_type='grievance.status_changed', payload={'grievance_id':str(g.id),'status':target,'version':g.version})])
+        return {'status':g.status,'version':g.version}
