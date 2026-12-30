@@ -124,3 +124,7 @@ The first box-sizing correction did not remove the 320px overflow. The responsiv
 The previous responsive diagnostic showed no visible element extending past the viewport, despite a document scroll width of 342px. The test now records document client width, body scroll width, horizontal scroll offset, workspace root geometry, and oversized scroll containers to distinguish an actual layout overflow from a horizontal scroll-position artifact before applying the final CSS correction.
 
 The browser test now resets any retained horizontal scroll offset before evaluating responsive geometry and reports document-coordinate right edges plus body computed width/overflow. This will expose the true overflow source rather than hiding it behind the current viewport scroll position.
+
+## 320px responsive layout fix — 30 December 2026
+
+The diagnostic identified the overflow source: the legacy mobile flex override left the full-width workspace content after the desktop 22px gap, positioning it at document x=22 with a 320px width (342px total). The responsive shell now remains a single-column CSS grid at tablet/mobile widths, with the main workspace explicitly in column 1 and bounded to the available width. This removes the phantom desktop gap while preserving the off-canvas mobile sidebar.
