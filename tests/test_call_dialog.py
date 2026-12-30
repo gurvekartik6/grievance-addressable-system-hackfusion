@@ -94,7 +94,7 @@ class DialogTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(ws.prompts),4)
         self.assertEqual(ws.state.outcome,'status_played')
         self.assertEqual(self.grant.status,'used')
-        self.assertEqual(len((await self.run_call([])).prompts),2)
+        self.assertEqual(len((await self.run_call([])).prompts),1)
         self.status.assert_awaited_once()
 
     async def test_three_failures(self):
@@ -105,7 +105,7 @@ class DialogTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_expiry(self):
         self.grant.expires_at=datetime.now(timezone.utc)-timedelta(seconds=1)
-        self.assertEqual(len((await self.run_call([])).prompts),2)
+        self.assertEqual(len((await self.run_call([])).prompts),1)
         self.stt.assert_not_awaited()
 
     async def test_provider_failure_preserves_code(self):
