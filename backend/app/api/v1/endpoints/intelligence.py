@@ -178,6 +178,7 @@ async def admin_all_grievances(
             or category_identity_hiding
         )
         items.append({
+            'id': str(grievance.id),
             'reference': grievance.public_reference or 'Reference unavailable',
             'title': None if protected else grievance.title,
             'category': category_name,
