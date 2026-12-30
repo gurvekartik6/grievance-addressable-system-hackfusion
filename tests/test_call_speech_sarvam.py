@@ -17,7 +17,7 @@ def telephone_pcm():
 @pytest.mark.asyncio
 async def test_sarvam_stt_uses_saaras_and_regional_language(monkeypatch):
     monkeypatch.setattr(call_speech.settings, "sarvam_api_key", "test-key")
-    monkeypatch.setattr(call_speech.settings, "stt_provider", "sarvam")
+    monkeypatch.setattr(call_speech.settings, "stt_provider", "groq")
     monkeypatch.setattr(call_speech, "cooldown_until", 0)
     client = SimpleNamespace(post=AsyncMock(return_value=httpx.Response(
         200, json={"transcript": "  पाणी   येत नाही  "}
@@ -92,11 +92,11 @@ def test_telephone_tts_normalizes_sarvam_model(monkeypatch, configured, expected
 def test_calling_agent_requires_sarvam_not_groq(monkeypatch):
     monkeypatch.setattr(calling_agent, "cfg", SimpleNamespace(
         exotel_account_sid="account",
-        stt_provider="sarvam",
+        stt_provider="groq",
         sarvam_api_key="sarvam-key",
         sarvam_tts_model="bulbulv3",
         sarvam_tts_speaker="shubh",
-        tts_provider="sarvam",
+        tts_provider="groq",
         exotel_stream_secret="x" * 40,
         communication_binding_secret="y" * 40,
         isolated_demo_mode=False,
