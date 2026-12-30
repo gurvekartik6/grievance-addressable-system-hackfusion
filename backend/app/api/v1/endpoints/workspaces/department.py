@@ -57,7 +57,9 @@ async def support_directory(actor=Depends(principal),db=Depends(get_db_session))
 @router.get('/workspace/support-requests')
 async def support_requests(actor=Depends(principal),db=Depends(get_db_session),offset:int=Query(0,ge=0),limit:int=Query(50,ge=1,le=100)):
     from backend.app.models.registry import GrievanceDepartment
-    if not actor.user_id or not capabilities(actor)['department']: raise HTTPException(403,'Forbidden')
+    # Scoped field officers may read support requests for their assigned cases only.
+    # The query below applies both department scope and the assigned-case restriction.
+    if not actor.user_id or not actor.allows('execution:write'): raise HTTPException(403,'Forbidden')
     target=GrievanceDepartment.department_id
     primary=GrievanceCategory.responsible_department_id
     ordinary=and_(Grievance.is_sensitive.is_(False),Grievance.identity_hidden.is_(False),GrievanceCategory.sensitive.is_(False),GrievanceCategory.identity_hiding.is_(False))
