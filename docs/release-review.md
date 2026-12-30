@@ -102,3 +102,7 @@ The tracking-reference filter now passes its one-character and two-character vis
 ## Case-detail reference assertion update — 30 December 2026
 
 The current case-details panel presents the tracking reference as a labeled status line rather than a standalone exact-text node. The browser assertion now waits for that visible labeled reference after opening the case, then verifies the case-history heading. This aligns the assertion with the current accessible UI. Rerun the full foundation workflow.
+
+## Staff workspace browser assertion correction — 30 December 2026
+
+Staff role identity is rendered in the workspace sidebar as a strong label, while the page heading is the active task (for example, “My work” or “Department inbox”). The browser test now checks the visible sidebar role identity and uses the current role names “Officer workspace”, “Department workspace” and “District workspace”.
