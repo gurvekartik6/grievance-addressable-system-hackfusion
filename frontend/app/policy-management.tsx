@@ -31,6 +31,13 @@ export default function PolicyManagement({token,lang}:WorkspaceProps){
   }catch(e){setError(e instanceof Error?e.message:'Policy import failed.');}
   finally{setBusy(false);}
  }
+ async function deactivate(){
+  if(!window.confirm('Deactivate the active release and restore the baseline policy for open grievances?'))return;
+  setBusy(true);setError('');setNotice('');
+  try{await request(token,'/policy-releases/deactivate','POST',{});setNotice('Active release deactivated. Baseline policy restored.');await refresh();}
+  catch(e){setError(e instanceof Error?e.message:'Policy deactivation failed.');}
+  finally{setBusy(false);}
+ }
  async function activate(target:string){
   if(!window.confirm('Activate policy '+target+'? This changes policy evaluation for open grievances.'))return;
   setBusy(true);setError('');setNotice('');
@@ -48,7 +55,7 @@ export default function PolicyManagement({token,lang}:WorkspaceProps){
    <button type="submit" disabled={busy||!archive}>{busy?tr(lang,'Working…'):tr(lang,'Import policy')}</button>
   </form>
   {error&&<p role="alert">{error}</p>}{notice&&<p role="status">{notice}</p>}
-  <h3>{tr(lang,'Imported policy releases')}</h3>
-  {!releases.length?<p>{tr(lang,'No policy releases were returned. Refresh or check administrator permissions.')}</p>:<div className="table-scroll" tabIndex={0}><table><thead><tr><th>{tr(lang,'Version')}</th><th>{tr(lang,'Status')}</th><th>{tr(lang,'Effective from')}</th><th>{tr(lang,'Effective until')}</th><th>{tr(lang,'Actions')}</th></tr></thead><tbody>{releases.map(r=><tr key={r.version}><th>{r.version}</th><td>{r.status}</td><td>{r.effective_from||'—'}</td><td>{r.effective_until||'—'}</td><td>{r.status==='draft'&&<button type="button" disabled={busy} onClick={()=>void activate(r.version)}>{tr(lang,'Activate')}</button>}</td></tr>)}</tbody></table></div>}
+  <div className="insight-heading"><h3>{tr(lang,'Imported policy releases')}</h3>{releases.some(r=>r.status==='active')&&<button type="button" disabled={busy} onClick={()=>void deactivate()}>{tr(lang,'Deactivate active policy')}</button>}</div>
+  {!releases.length?<p>{tr(lang,'No policy releases were returned. Refresh or check administrator permissions.')}</p>:<div className="table-scroll" tabIndex={0}><table><thead><tr><th>{tr(lang,'Version')}</th><th>{tr(lang,'Status')}</th><th>{tr(lang,'Effective from')}</th><th>{tr(lang,'Effective until')}</th><th>{tr(lang,'Actions')}</th></tr></thead><tbody>{releases.map(r=><tr key={r.version}><th>{r.version}</th><td>{r.status}</td><td>{r.effective_from||'—'}</td><td>{r.effective_until||'—'}</td><td>{(r.status==='draft'||r.status==='retired')&&<button type="button" disabled={busy} onClick={()=>void activate(r.version)}>{tr(lang,'Activate')}</button>}</td></tr>)}</tbody></table></div>}
  </section>;
 }

@@ -28,6 +28,17 @@ async def get_active_policy(session: AsyncSession = Depends(get_db_session)):
     return await service.active_snapshot(session)
 
 
+@router.post("/deactivate")
+async def deactivate_policy_release(
+    actor: Principal = Depends(principal),
+    session: AsyncSession = Depends(get_db_session),
+):
+    require_admin(actor)
+    async with session.begin():
+        result = await service.deactivate_active_snapshot(session)
+    return result
+
+
 @router.post("/{version}/import", status_code=201)
 async def import_policy_release(
     version: str,

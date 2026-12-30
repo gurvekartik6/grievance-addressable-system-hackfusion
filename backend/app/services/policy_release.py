@@ -155,6 +155,53 @@ async def import_snapshot(session: AsyncSession, content: bytes, version: str, a
     return row
 
 
+async def deactivate_active_snapshot(session: AsyncSession) -> dict[str, Any]:
+    """Retire the active Extension 1 snapshot and restore baseline category SLAs."""
+    now = datetime.now(UTC)
+    active = (await session.scalars(select(PolicyVersion).where(
+        PolicyVersion.policy_key == POLICY_KEY, PolicyVersion.status == "active"
+    ).with_for_update())).all()
+    if not active:
+        return {"version": "legacy", "status": "active", "message": "Baseline policy is already active"}
+
+    grievances = (await session.scalars(select(Grievance).where(
+        Grievance.status.notin_(tuple(TERMINAL))
+    ).with_for_update())).all()
+    for grievance in grievances:
+        category = await session.get(GrievanceCategory, grievance.category_id)
+        if category is None or category.sla_days is None or int(category.sla_days) <= 0:
+            continue
+        submitted = grievance.submitted_at
+        target_at = submitted + timedelta(days=int(category.sla_days))
+        grievance.due_at = target_at
+        record = await session.scalar(select(SLARecord).where(
+            SLARecord.grievance_id == grievance.id
+        ).with_for_update())
+        if record is None:
+            record = SLARecord(grievance_id=grievance.id, target_at=target_at,
+                               warning_at=target_at - timedelta(hours=24),
+                               status="breached" if target_at <= now else "on_track",
+                               policy_version_id=None,
+                               calculation_snapshot={"policy_version": "legacy", "sla_days": int(category.sla_days),
+                                                     "source": "baseline_category", "submission_date_preserved": submitted.isoformat()})
+            session.add(record)
+        else:
+            record.target_at = target_at
+            record.warning_at = target_at - timedelta(hours=24)
+            record.policy_version_id = None
+            record.calculation_snapshot = {"policy_version": "legacy", "sla_days": int(category.sla_days),
+                                           "source": "baseline_category", "submission_date_preserved": submitted.isoformat()}
+            record.status = "breached" if record.breached_at or target_at <= now else "on_track"
+            if target_at <= now and record.breached_at is None:
+                record.breached_at = now
+
+    for row in active:
+        row.status = "retired"
+        row.effective_until = now
+    await session.flush()
+    return {"version": "legacy", "status": "active", "deactivated": [f"V{row.version}" for row in active]}
+
+
 async def activate_snapshot(session: AsyncSession, version: str) -> PolicyVersion:
     version = version.upper()
     if version not in {"V2", "V3", "V4"}:
