@@ -24,7 +24,7 @@ class SpeechTests(unittest.IsolatedAsyncioTestCase):
         speech.settings.stt_provider = "sarvam"
         speech.settings.sarvam_api_key = "fixture"
         client = SimpleNamespace(post=AsyncMock(return_value=httpx.Response(
-            200, json={"transcript": " पाणी नाही "}
+            200, json={"transcript": " पाणी नाही ", "language_code": "mr-IN"}
         )))
         self.assertEqual(await speech.recognize(client, bytes(3200), "mr"), "पाणी नाही")
         self.assertEqual(client.post.await_args.kwargs["data"]["model"], "saaras:v4")
