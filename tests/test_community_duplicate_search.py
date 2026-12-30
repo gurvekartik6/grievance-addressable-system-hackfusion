@@ -84,6 +84,8 @@ def test_radius_filter_builds_parameterized_postgres_distance_query():
     sql = str(compiled)
     assert "location_data" in sql
     assert "location_precision" in sql
+    assert "BETWEEN -90 AND 90" in sql
+    assert "BETWEEN -180 AND 180" in sql
     assert compiled.params["near_latitude"] == 19.0760
     assert compiled.params["near_longitude"] == 72.8777
     assert compiled.params["radius_km"] == 5

@@ -579,6 +579,7 @@ def _radius_filter(query, latitude, longitude, radius_km):
     lon_sql = "CASE WHEN COALESCE(Grievance.location_data->>'longitude','') ~ '^-?[0-9]+(\\.[0-9]+)?$' THEN (Grievance.location_data->>'longitude')::double precision END"
     distance_sql = f"""
         {lat_sql} IS NOT NULL AND {lon_sql} IS NOT NULL AND
+        {lat_sql} BETWEEN -90 AND 90 AND {lon_sql} BETWEEN -180 AND 180 AND
         (6371.0088 * 2 * asin(sqrt(least(1.0, greatest(0.0,
             power(sin(radians(({lat_sql} - :near_latitude) / 2.0)), 2) +
             cos(radians(:near_latitude)) * cos(radians({lat_sql})) *
