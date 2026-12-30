@@ -79,6 +79,16 @@ async def test_sarvam_tts_failure_does_not_silently_fallback(monkeypatch):
         await call_speech.speak("Public prompt", "mr", fixed=True)
 
 
+
+@pytest.mark.parametrize(
+    ("configured", "expected"),
+    [("bulbulv3", "bulbul:v3"), ("bulbul:v3", "bulbul:v3")],
+)
+def test_telephone_tts_normalizes_sarvam_model(monkeypatch, configured, expected):
+    monkeypatch.setattr(call_speech.settings, "sarvam_tts_model", configured)
+    assert call_speech.configured_tts_model() == expected
+
+
 def test_calling_agent_requires_sarvam_not_groq(monkeypatch):
     monkeypatch.setattr(calling_agent, "cfg", SimpleNamespace(
         exotel_account_sid="account",
