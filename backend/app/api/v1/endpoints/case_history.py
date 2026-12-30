@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy import select
 from backend.app.core.auth import principal
 from backend.app.infrastructure.database.session import get_db_session
-from backend.app.models.registry import Citizen, GrievanceStatusHistory, AuditLog, Assignment, HumanReview, IdempotencyRecord, Department, User, GrievanceDepartment, WorkOrder, EvidenceRecord, ResolutionRecord
+from backend.app.models.registry import Citizen, GrievanceStatusHistory, AuditLog, Assignment, HumanReview, IdempotencyRecord, Department, User, GrievanceDepartment, WorkOrder, EvidenceRecord, ResolutionRecord, GrievanceCategory
 from backend.app.services.governance import context
 from backend.app.services.field_access import field_only
 router=APIRouter()
@@ -42,7 +42,7 @@ async def case_history(gid:UUID,response:Response,offset:int=Query(0,ge=0,le=100
         try: dep=UUID(str(value))
         except (ValueError,TypeError):return False
         return actor.allows('execution:write',dep) or actor.allows('review:decide',dep)
-    events=[];uids=set();dids=set()
+    events=[];uids=set();dids=set();category_ids=set()
     history=(await db.scalars(select(GrievanceStatusHistory).where(GrievanceStatusHistory.grievance_id==gid,*([GrievanceStatusHistory.new_status.in_(PUBLIC_STATES)] if citizen else [])).order_by(GrievanceStatusHistory.created_at,GrievanceStatusHistory.id))).all()
     for row in history:
         if row.changed_by_user_id:uids.add(row.changed_by_user_id)
@@ -103,6 +103,10 @@ async def case_history(gid:UUID,response:Response,offset:int=Query(0,ge=0,le=100
         for row in transfers:
             snap=row.response_snapshot if isinstance(row.response_snapshot,dict) else {}
             if not (dept_allowed(snap.get('source_department')) or dept_allowed(snap.get('target_department'))):continue
+            for key in ('source_category','target_category'):
+                if snap.get(key):
+                    try:category_ids.add(UUID(str(snap[key])))
+                    except ValueError:pass
             for key in ('source_department','target_department'):
                 if snap.get(key):
                     try:dids.add(UUID(str(snap[key])))
@@ -113,11 +117,17 @@ async def case_history(gid:UUID,response:Response,offset:int=Query(0,ge=0,le=100
             events.append({'id':'transfer:'+str(row.id),'type':'jurisdiction_transfer','at':row.created_at,'status':row.status,'source_category_id':snap.get('source_category'),'source_department_id':snap.get('source_department'),'target_category_id':snap.get('target_category'),'target_department_id':snap.get('target_department'),'requested_by_id':snap.get('requested_by'),'reason':snap.get('reason'),'expires_at':row.expires_at})
         names={u.id:u.display_name for u in (await db.scalars(select(User).where(User.id.in_(uids)))).all()} if uids else {}
         departments={x.id:x.name for x in (await db.scalars(select(Department).where(Department.id.in_(dids)))).all()} if dids else {}
+        categories={x.id:x.name for x in (await db.scalars(select(GrievanceCategory).where(GrievanceCategory.id.in_(category_ids)))).all()} if category_ids else {}
         for event in events:
             uid=event.pop('actor_id',None)
             if uid:
                 try:event['actor']=names.get(UUID(uid),'Staff member')
                 except ValueError:event['actor']='Staff member'
+            for key in ('source_category_id','target_category_id'):
+                value=event.get(key)
+                if value:
+                    try:event[key.replace('_id','')]=categories.get(UUID(str(value)),'Category')
+                    except ValueError:event[key.replace('_id','')]='Category'
             for key in ('source_department_id','target_department_id','department_id'):
                 value=event.get(key)
                 if value:
