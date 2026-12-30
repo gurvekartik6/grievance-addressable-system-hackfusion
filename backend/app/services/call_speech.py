@@ -6,6 +6,7 @@ import io
 import os
 from pathlib import Path
 import subprocess
+import struct
 import sys
 import time
 import wave
@@ -116,12 +117,20 @@ async def speak(text, lang, *, fixed=False):
 
 
 def audio_file(pcm):
+    """Wrap Exotel 8 kHz mono PCM as 16 kHz WAV for Sarvam Saaras."""
     if not 0 < len(pcm) <= 240000 or len(pcm)%2:
         raise ValueError('Invalid telephone audio')
+    samples = struct.unpack('<' + 'h' * (len(pcm) // 2), pcm)
+    # Linear interpolation doubles the sample rate without introducing a
+    # discontinuity at frame boundaries. Exotel's source remains 8 kHz.
+    upsampled = bytearray()
+    for index, sample in enumerate(samples):
+        following = samples[index + 1] if index + 1 < len(samples) else sample
+        upsampled.extend(struct.pack('<hh', sample, (sample + following) // 2))
     buf = io.BytesIO()
     with wave.open(buf,'wb') as stream:
-        stream.setparams((1,2,8000,0,'NONE','not compressed'))
-        stream.writeframes(pcm)
+        stream.setparams((1,2,16000,0,'NONE','not compressed'))
+        stream.writeframes(upsampled)
     return buf.getvalue()
 
 
