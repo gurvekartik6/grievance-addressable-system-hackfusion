@@ -15,9 +15,9 @@ def telephone_pcm():
 
 
 @pytest.mark.asyncio
-async def test_sarvam_stt_uses_saaras_and_regional_language(monkeypatch):
+async def test_sarvam_stt_uses_regional_language_and_audio_format(monkeypatch):
     monkeypatch.setattr(call_speech.settings, "sarvam_api_key", "test-key")
-    monkeypatch.setattr(call_speech.settings, "stt_provider", "groq")
+    monkeypatch.setattr(call_speech.settings, "stt_provider", "sarvam")
     monkeypatch.setattr(call_speech, "cooldown_until", 0)
     client = SimpleNamespace(post=AsyncMock(return_value=httpx.Response(
         200, json={"transcript": "  पाणी   येत नाही  "}
@@ -33,17 +33,25 @@ async def test_sarvam_stt_uses_saaras_and_regional_language(monkeypatch):
         "model": "saaras:v4", "language_code": "mr-IN", "mode": "transcribe"
     }
     assert kwargs["files"]["file"][2] == "audio/wav"
-    wav_bytes = kwargs["files"]["file"][1]
-    with wave.open(io.BytesIO(wav_bytes), "rb") as wav:
-        assert wav.getframerate() == 16000
-        assert wav.getnchannels() == 1
-        assert wav.getsampwidth() == 2
+    with wave.open(io.BytesIO(kwargs["files"]["file"][1]), "rb") as wav:
+        assert (wav.getframerate(), wav.getnchannels(), wav.getsampwidth()) == (16000, 1, 2)
 
 
 @pytest.mark.asyncio
-async def test_sarvam_stt_requires_its_own_api_key(monkeypatch):
-    monkeypatch.setattr(call_speech.settings, "sarvam_api_key", "")
+async def test_sarvam_stt_rejects_non_sarvam_provider(monkeypatch):
+    monkeypatch.setattr(call_speech.settings, "sarvam_api_key", "test-key")
     monkeypatch.setattr(call_speech.settings, "stt_provider", "groq")
+    client = SimpleNamespace(post=AsyncMock())
+
+    with pytest.raises(call_speech.SpeechUnavailable):
+        await call_speech.recognize(client, telephone_pcm(), "en")
+    client.post.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_sarvam_stt_requires_key(monkeypatch):
+    monkeypatch.setattr(call_speech.settings, "sarvam_api_key", "")
+    monkeypatch.setattr(call_speech.settings, "stt_provider", "sarvam")
     client = SimpleNamespace(post=AsyncMock())
 
     with pytest.raises(call_speech.SpeechUnavailable):
@@ -63,6 +71,29 @@ async def test_sarvam_stt_provider_error_is_safely_reported(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_sarvam_tts_synthesizes_dynamic_and_fixed_prompts(monkeypatch):
+    monkeypatch.setattr(call_speech.settings, "sarvam_api_key", "test-key")
+    monkeypatch.setattr(call_speech.settings, "tts_provider", "sarvam")
+    monkeypatch.setattr(call_speech.settings, "sarvam_tts_model", "bulbul:v3")
+    monkeypatch.setattr(call_speech.settings, "sarvam_tts_speaker", "shubh")
+    monkeypatch.setattr(call_speech, "sarvam_retry_after", 0)
+    monkeypatch.setattr(call_speech, "sarvam_cache", {})
+    render = AsyncMock(return_value=telephone_pcm())
+    monkeypatch.setattr(call_speech, "sarvam_render", render)
+
+    dynamic = await call_speech.speak("Citizen-specific spoken response", "mr")
+    fixed = await call_speech.speak("Public prompt", "mr", fixed=True)
+
+    assert dynamic == fixed == telephone_pcm()
+    assert render.await_count == 2
+    assert render.await_args_list[0].args == (
+        "Public prompt", "mr", "test-key", "bulbul:v3", "shubh"
+    ) or render.await_args_list[0].args == (
+        "Citizen-specific spoken response", "mr", "test-key", "bulbul:v3", "shubh"
+    )
+
+
+@pytest.mark.asyncio
 async def test_sarvam_tts_failure_does_not_silently_fallback(monkeypatch):
     monkeypatch.setattr(call_speech.settings, "sarvam_api_key", "test-key")
     monkeypatch.setattr(call_speech.settings, "tts_provider", "sarvam")
@@ -76,8 +107,7 @@ async def test_sarvam_tts_failure_does_not_silently_fallback(monkeypatch):
     ))
 
     with pytest.raises(call_speech.SpeechUnavailable):
-        await call_speech.speak("Public prompt", "mr", fixed=True)
-
+        await call_speech.speak("Dynamic response", "mr")
 
 
 @pytest.mark.parametrize(
@@ -89,19 +119,22 @@ def test_telephone_tts_normalizes_sarvam_model(monkeypatch, configured, expected
     assert call_speech.configured_tts_model() == expected
 
 
-def test_calling_agent_requires_sarvam_not_groq(monkeypatch):
-    monkeypatch.setattr(calling_agent, "cfg", SimpleNamespace(
+def test_calling_agent_requires_sarvam_for_both_directions(monkeypatch):
+    config = SimpleNamespace(
         exotel_account_sid="account",
-        stt_provider="groq",
+        stt_provider="sarvam",
+        tts_provider="sarvam",
         sarvam_api_key="sarvam-key",
-        sarvam_tts_model="bulbulv3",
+        sarvam_tts_model="bulbul:v3",
         sarvam_tts_speaker="shubh",
-        tts_provider="groq",
         exotel_stream_secret="x" * 40,
         communication_binding_secret="y" * 40,
         isolated_demo_mode=False,
-        groq_api_key="",
-    ))
+    )
+    monkeypatch.setattr(calling_agent, "cfg", config)
     assert calling_agent.ready()
-    calling_agent.cfg.sarvam_api_key = ""
+    config.stt_provider = "groq"
+    assert not calling_agent.ready()
+    config.stt_provider = "sarvam"
+    config.tts_provider = "groq"
     assert not calling_agent.ready()

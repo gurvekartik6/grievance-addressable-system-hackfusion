@@ -89,39 +89,49 @@ async def sarvam_render(text, lang, key, model, speaker):
 
 
 async def speak(text, lang, *, fixed=False):
+    """Synthesize every telephone utterance with the configured Sarvam TTS model."""
     global sarvam_retry_after
+    if settings.tts_provider.strip().lower() != "sarvam":
+        raise SpeechUnavailable("Sarvam TTS provider is not enabled")
+    if not settings.sarvam_api_key:
+        raise SpeechUnavailable("Sarvam synthesis is not configured")
+    if lang not in LANGUAGES or not 0 < len(text) <= 2500:
+        raise SpeechUnavailable("Invalid synthesis request")
+
     async with slots:
-        # Fixed public prompts use Sarvam. Dynamic citizen content stays local
-        # so grievance details and tracking references are not sent externally.
-        if fixed:
-            if not settings.sarvam_api_key:
-                raise SpeechUnavailable('Sarvam synthesis is not configured')
-            cache_key = (configured_tts_model(), settings.sarvam_tts_speaker, lang, text)
-            async with sarvam_lock:
-                if cache_key in sarvam_cache:
-                    with trace_step('call_tts',model=configured_tts_model(),provider='sarvam',rationale='Reused cached fixed public prompt audio.'):
-                        return sarvam_cache[cache_key]
-                if time.monotonic() < sarvam_retry_after:
-                    raise SpeechUnavailable('Sarvam synthesis is cooling down')
-                try:
-                    with trace_step('call_tts',model=configured_tts_model(),provider='sarvam',rationale='Requested neural synthesis for a fixed public prompt.'):
-                        pcm = await sarvam_render(text, lang, settings.sarvam_api_key,
-                                                  settings.sarvam_tts_model, settings.sarvam_tts_speaker)
-                except SpeechUnavailable:
-                    sarvam_retry_after = time.monotonic() + 60
-                    logger.warning('exotel stage=tts_unavailable provider=sarvam')
-                    raise
+        cache_key = (configured_tts_model(), settings.sarvam_tts_speaker, lang, text)
+        async with sarvam_lock:
+            if fixed and cache_key in sarvam_cache:
+                with trace_step(
+                    "call_tts", model=configured_tts_model(), provider="sarvam",
+                    rationale="Reused cached fixed public prompt audio.",
+                ):
+                    return sarvam_cache[cache_key]
+            if time.monotonic() < sarvam_retry_after:
+                raise SpeechUnavailable("Sarvam synthesis is cooling down")
+            try:
+                with trace_step(
+                    "call_tts", model=configured_tts_model(), provider="sarvam",
+                    rationale="Synthesized telephone response using the configured Sarvam TTS model.",
+                ):
+                    pcm = await sarvam_render(
+                        text, lang, settings.sarvam_api_key,
+                        configured_tts_model(), settings.sarvam_tts_speaker,
+                    )
+            except SpeechUnavailable:
+                sarvam_retry_after = time.monotonic() + 60
+                logger.warning("exotel stage=tts_unavailable provider=sarvam")
+                raise
+            if fixed:
                 if len(sarvam_cache) >= 64:
                     sarvam_cache.pop(next(iter(sarvam_cache)))
                 sarvam_cache[cache_key] = pcm
-                logger.info('exotel stage=tts provider=sarvam')
-                return pcm
-        with trace_step('call_tts',model='local_voice',provider='local',rationale='Dynamic citizen content stays local; not sent to an external TTS provider.'):
-            return await asyncio.to_thread(render, text, lang)
+            logger.info("exotel stage=tts provider=sarvam")
+            return pcm
 
 
 def audio_file(pcm):
-    """Wrap Exotel 8 kHz mono PCM as 16 kHz WAV for Sarvam Saaras."""
+    """Wrap Exotel 8 kHz mono PCM as 16 kHz WAV for Sarvam speech recognition."""
     if not 0 < len(pcm) <= 240000 or len(pcm)%2:
         raise ValueError('Invalid telephone audio')
     samples = struct.unpack('<' + 'h' * (len(pcm) // 2), pcm)
@@ -139,10 +149,11 @@ def audio_file(pcm):
 
 
 async def recognize(client, pcm, lang):
-    """Transcribe an 8 kHz telephone utterance with Sarvam Saaras."""
+    """Transcribe an 8 kHz telephone utterance using Sarvam STT."""
     global cooldown_until
     key = settings.sarvam_api_key
-    if (not key or lang not in LANGUAGES or time.monotonic() < cooldown_until):
+    if (settings.stt_provider.strip().lower() != "sarvam" or not key
+            or lang not in LANGUAGES or time.monotonic() < cooldown_until):
         raise SpeechUnavailable('Sarvam recognition unavailable')
     try:
         async with asyncio.timeout(12):

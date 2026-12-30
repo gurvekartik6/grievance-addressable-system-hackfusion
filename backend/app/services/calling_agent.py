@@ -54,6 +54,8 @@ RECOVER={
 def ready():
     return bool(
         cfg.exotel_account_sid
+        and cfg.stt_provider.strip().lower() == "sarvam"
+        and cfg.tts_provider.strip().lower() == "sarvam"
         and cfg.sarvam_api_key
         and cfg.sarvam_tts_model.strip()
         and cfg.sarvam_tts_speaker.strip()
@@ -254,7 +256,7 @@ async def dialog(ws, start, frames, client):
         if quiet < 75:
             return ''
         try:
-            with trace_step('call_stt',model='saaras:v4',provider='sarvam',rationale='Recognize a bounded telephone utterance; transcript excluded from audit.'):
+            with trace_step('call_stt',model='sarvam-stt',provider='sarvam',rationale='Recognize a bounded telephone utterance; transcript excluded from audit.'):
                 transcript=await call_speech.recognize(client,bytes(buf),lang)
             logger.info('exotel stage=recognition audio_ms=%d has_text=%s',len(buf)//16,bool(transcript))
             return transcript
