@@ -1,6 +1,6 @@
 'use client';
 import {useEffect,useState} from 'react';
-import {request} from '../lib/api';
+import {ApiError,errorMessage,request} from '../lib/api';
 import ChannelConsent from './channel-consent';
 
 type Contact={phone:string|null;email:string|null};
@@ -41,7 +41,13 @@ export default function CitizenContact({token,lang,logout}:{token:string;lang:st
   try{
    const result=await request<{code:string}>(token,'/citizen/contact/call?purpose='+purpose+'&language='+encodeURIComponent(lang),'POST',{});
    setMessage((purpose==='status'?'Latest complaint status':'New complaint')+' · One-time call code '+result.code+' · valid for five minutes');
-  }catch{setMessage('Complete your citizen profile and verify your number. If a code was issued, wait five minutes before retrying.')}
+  }catch(error){
+   if(error instanceof ApiError&&error.status===429){
+    setMessage(current=>current.includes('One-time call code')?current:'A call code was already issued. Use the code shown earlier. If you no longer have it, wait five minutes from the previous request, then request a new code.');
+   }else if(error instanceof ApiError&&error.status===409){
+    setMessage('Calling is unavailable. Verify your phone and complete your citizen profile, then try again.');
+   }else setMessage(errorMessage(error));
+  }
   finally{setBusy(false)}
  }
  return <section>
@@ -55,7 +61,7 @@ export default function CitizenContact({token,lang,logout}:{token:string;lang:st
    {pending&&<button type="button" disabled={busy} onClick={()=>{setPending(false);setCode('')}}>Change number</button>}
   </form>
   {data?.phone&&/^\+[1-9]\d{7,14}$/.test(helpline)&&<div>
-   <p>Call from your verified phone. Groq transcribes your speech, including the one-time call code. Answers are saved as a draft. JanSahayak does not store call audio. Only confirm after hearing the details. If disconnected, open Register → Recover saved complaints. A new call requires a new code.</p>
+   <p>Call from your verified phone. Sarvam transcribes your speech, including the one-time call code. Answers are saved as a draft. JanSahayak does not store call audio. Only confirm after hearing the details. If disconnected, open Register → Recover saved complaints. A new call requires a new code.</p>
    <button type="button" disabled={busy} onClick={()=>authorizeCall("register")}>Get Code to Register Complaint</button>
    <p>For a status call, only the latest complaint’s status is read aloud. For private cases, use My complaints.</p>
    <button type="button" disabled={busy} onClick={()=>authorizeCall("status")}>Get Code to Check Complaint Status</button>
