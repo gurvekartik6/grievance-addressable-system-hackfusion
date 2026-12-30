@@ -3,16 +3,11 @@ const assert = require('node:assert/strict');
 (async () => {
  const browser = await chromium.launch({headless:true});
  async function navTo(page,name){
-   const nav=page.locator('.workspace-nav');
+   let nav=page.locator('.workspace-top-navigation .workspace-nav:visible').first();
+   if(await nav.count()===0)nav=page.locator('.workspace-nav:visible').first();
    const item=nav.locator('.workspace-nav-item').filter({hasText:name}).first();
-   await item.evaluate(el=>{
-     const container=el.closest('.workspace-nav');
-     if(!container)return;
-     const itemRect=el.getBoundingClientRect();
-     const navRect=container.getBoundingClientRect();
-     container.scrollLeft+=itemRect.left-navRect.left-(container.clientWidth-itemRect.width)/2;
-   });
-   await item.click()
+   await item.scrollIntoViewIfNeeded();
+   await item.click();
  }
  async function assertControlDensity(page,selector,label){
   await page.setViewportSize({width:1280,height:844});
