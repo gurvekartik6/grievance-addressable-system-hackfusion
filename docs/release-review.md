@@ -118,3 +118,7 @@ The staff detail failure was traced to the synthetic API fixture: the current st
 The staff case reader now has border-box sizing and explicit wrapping at its responsive root. The 320px acceptance check identified its content width plus padding/border as the remaining overflow source (342px document width). This CSS correction keeps the full reader within its parent viewport.
 
 The first box-sizing correction did not remove the 320px overflow. The responsive browser test now logs the rightmost overflowing DOM elements on failure so the next run can target the exact component rather than applying broad CSS guesses.
+
+## 320px overflow root-cause diagnostics — 30 December 2026
+
+The previous responsive diagnostic showed no visible element extending past the viewport, despite a document scroll width of 342px. The test now records document client width, body scroll width, horizontal scroll offset, workspace root geometry, and oversized scroll containers to distinguish an actual layout overflow from a horizontal scroll-position artifact before applying the final CSS correction.
