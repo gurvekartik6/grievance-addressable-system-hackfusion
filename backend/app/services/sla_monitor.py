@@ -1,9 +1,9 @@
 """Transactional SLA warning, breach and policy-configured escalation monitoring."""
-from datetime import datetime, timezone, timedelta
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import select
 
-from backend.app.models.registry import Grievance, SLARecord, AuditLog, OutboxEvent
+from backend.app.models.registry import AuditLog, Grievance, OutboxEvent, SLARecord
 from backend.app.services.worker_isolation import case_filter
 
 

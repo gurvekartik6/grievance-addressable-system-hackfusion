@@ -9,7 +9,12 @@ from sqlalchemy import func, select, text
 from backend.app.core.auth import Principal, principal
 from backend.app.infrastructure.database.session import get_db_session
 from backend.app.models.registry import (
-    AuditLog, Department, Grievance, GrievanceCategory, PolicyVersion, SLARecord,
+    AuditLog,
+    Department,
+    Grievance,
+    GrievanceCategory,
+    PolicyVersion,
+    SLARecord,
 )
 
 router = APIRouter()
