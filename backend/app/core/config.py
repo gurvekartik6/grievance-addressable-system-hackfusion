@@ -67,7 +67,8 @@ class Settings(BaseSettings):
     stt_provider: str = "sarvam"
     tts_provider: str = "sarvam"
     sarvam_api_key: str = Field(default="", repr=False)
-    sarvam_tts_model: str = "bulbul:v3"
+    # JanSahayak uses one supported neural TTS model everywhere.
+    sarvam_tts_model: Literal["bulbul:v3", "bulbulv3"] = "bulbul:v3"
     sarvam_tts_speaker: str = "shubh"
     twilio_verify_service_sid: str = ""
     twilio_whatsapp_from: str = ""
@@ -115,6 +116,14 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_security(self):
+        # Accept the historical misspelling used in Render configuration, but
+        # normalize to the provider name consumed by every voice endpoint.
+        if self.tts_provider.strip().lower() in {"srvam", "sarvam"}:
+            self.tts_provider = "sarvam"
+        if self.stt_provider.strip().lower() in {"srvam", "sarvam"}:
+            self.stt_provider = "sarvam"
+        # Never allow a legacy/alternate model value to reach a TTS request.
+        self.sarvam_tts_model = "bulbul:v3"
         if self.environment == 'production' and self.simulated_channels:
             raise ValueError('Simulation requires a test environment')
         if self.live_channels and (self.isolated_demo_mode or self.simulated_channels or self.environment!="production"):
