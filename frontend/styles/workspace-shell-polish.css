@@ -4457,3 +4457,21 @@
     overflow-wrap: anywhere !important;
   }
 }
+
+
+/* Keep the workspace title row inside the inset mobile content column. */
+@media (max-width: 540px) {
+  .civic-workspace .service-workspace.workspace-layout[data-portal] > .workspace-main > .service-task-heading {
+    width: 100% !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
+    box-sizing: border-box !important;
+    flex: 0 1 auto !important;
+  }
+
+  .civic-workspace .service-workspace.workspace-layout[data-portal] > .workspace-main > .service-task-heading > div {
+    min-width: 0 !important;
+    max-width: 100% !important;
+    overflow-wrap: anywhere;
+  }
+}
