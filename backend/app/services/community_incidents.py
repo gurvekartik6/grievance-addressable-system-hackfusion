@@ -544,27 +544,34 @@ async def possible_duplicates(db, actor, description, locality, category):
     area = " ".join(locality.casefold().split())
     rows = (await db.execute(text("SELECT grievance_id,public_id,category,locality,approved_summary,summary_embedding,embedding_model FROM public_grievance_search_documents WHERE publication_status='published' AND lower(category)=lower(:category) AND (lower(:area)=lower(locality) OR lower(:area) LIKE '%'||lower(locality)||'%' OR lower(locality) LIKE '%'||lower(:area)||'%') ORDER BY reviewed_at DESC LIMIT 100"), {"category":category,"area":area})).mappings().all()
     if not rows: return {"matches":[],"matching_basis":"multilingual_embedding_plus_lexical_category_locality","semantic_search":True}
+    semantic_search=True
+    generated_by_public_id={}
     try:
         query_vector=await embed_public_text(description)
         pending=[row for row in rows if (not isinstance(row["summary_embedding"],list) or row["embedding_model"] != MODEL_NAME) and isinstance(row["approved_summary"],str) and row["approved_summary"].strip()]
         generated=await embed_public_texts([row["approved_summary"] for row in pending]) if pending else []
-        generated_by_public_id={}
         for row,vector in zip(pending,generated):
             generated_by_public_id[str(row["public_id"])]=vector
             await db.execute(text("UPDATE public_grievance_search_documents SET summary_embedding=CAST(:embedding AS jsonb),embedding_model=:model,updated_at=now() WHERE grievance_id=:gid AND public_id=:pid AND publication_status='published' AND (summary_embedding IS NULL OR embedding_model IS DISTINCT FROM :model)"), {"embedding":__import__("json").dumps(vector),"model":MODEL_NAME,"gid":row["grievance_id"],"pid":row["public_id"]})
     except Exception:
-        return {"matches":[],"matching_basis":"multilingual_embedding_plus_lexical_category_locality","semantic_search":False,"note":"Public summary matching is temporarily unavailable. You can still submit your complaint."}
+        # Keep duplicate suggestions useful during model download/provider/CPU failures.
+        # Only approved, published summaries already selected by the SQL scope are considered.
+        semantic_search=False
+        query_vector=None
     ranked=[]
     for row in rows:
+        lexical_score=_lexical_similarity(description,row["approved_summary"])
         vector=row["summary_embedding"] if isinstance(row["summary_embedding"],list) and row["embedding_model"] == MODEL_NAME else generated_by_public_id.get(str(row["public_id"]))
-        if isinstance(vector,list) and len(vector)==len(query_vector):
+        if semantic_search and isinstance(vector,list) and len(vector)==len(query_vector):
             embedding_score=max(0.0,min(1.0,sum(float(a)*float(b) for a,b in zip(query_vector,vector))))
-            lexical_score=_lexical_similarity(description,row["approved_summary"])
             combined_score=(0.75*embedding_score)+(0.25*lexical_score)
             if combined_score>=0.55:
                 ranked.append((combined_score,embedding_score,lexical_score,row))
+        elif not semantic_search and lexical_score>=0.35:
+            ranked.append((lexical_score,0.0,lexical_score,row))
     ranked.sort(key=lambda item:(item[0],item[1],item[2]),reverse=True)
-    return {"matches":[{"public_id":str(row['public_id']),"category":row['category'],"locality":row['locality'],"summary":row['approved_summary'],"similarity":round(score,3),"embedding_similarity":round(embedding,3),"lexical_similarity":round(lexical,3),"match_type":"strong_possible_match" if score>=0.78 else "possible_related_grievance"} for score,embedding,lexical,row in ranked[:5]],"matching_basis":"multilingual_embedding_plus_lexical_category_locality","semantic_search":True,"note":"Possible matches only. Private, sensitive, unapproved and withdrawn grievances are excluded."}
+    basis="multilingual_embedding_plus_lexical_category_locality" if semantic_search else "lexical_fallback_category_locality"
+    return {"matches":[{"public_id":str(row['public_id']),"category":row['category'],"locality":row['locality'],"summary":row['approved_summary'],"similarity":round(score,3),"embedding_similarity":round(embedding,3),"lexical_similarity":round(lexical,3),"match_type":"strong_possible_match" if score>=0.78 else "possible_related_grievance"} for score,embedding,lexical,row in ranked[:5]],"matching_basis":basis,"semantic_search":semantic_search,"note":"Possible matches only. Private, sensitive, unapproved and withdrawn grievances are excluded." if semantic_search else "Semantic matching is temporarily unavailable; showing text-based suggestions from approved public summaries only. You can still submit your complaint."}
 
 
 def _radius_filter(query, latitude, longitude, radius_km):

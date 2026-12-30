@@ -63,16 +63,19 @@ async def test_possible_duplicates_can_be_repeated_and_backfill_embeddings_once(
 
 
 @pytest.mark.asyncio
-async def test_possible_duplicates_reports_embedding_failure_as_unavailable(monkeypatch):
+async def test_possible_duplicates_falls_back_to_approved_summary_lexical_match(monkeypatch):
     monkeypatch.setattr(service,'citizen',lambda actor:None)
     monkeypatch.setattr(service,'active_citizen',AsyncMock(return_value=True))
     async def fail_embedding(value):
         raise RuntimeError('model unavailable')
     monkeypatch.setattr(service,'embed_public_text',fail_embedding)
     db=DuplicateDB()
-    result=await service.possible_duplicates(db,SimpleNamespace(user_id='citizen-1'),'Water pipeline leaking','Ward 3','Water Supply')
-    assert result['matches']==[]
+    result=await service.possible_duplicates(db,SimpleNamespace(user_id='citizen-1'),'Water pipeline leak reported','Ward 3','Water Supply')
     assert result['semantic_search'] is False
+    assert result['matching_basis']=='lexical_fallback_category_locality'
+    assert result['matches'][0]['public_id']=='public-1'
+    assert result['matches'][0]['embedding_similarity']==0.0
+    assert result['matches'][0]['lexical_similarity']>0.35
 
 
 def test_radius_filter_builds_parameterized_postgres_distance_query():
