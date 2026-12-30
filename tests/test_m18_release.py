@@ -265,6 +265,7 @@ async def verify_case_flow(factory,actors):
     async with factory() as db, db.begin():
         sla = await db.scalar(select(SLARecord).where(SLARecord.grievance_id == gid))
         sla.target_at = now + timedelta(hours=2)
+        sla.warning_at = now - timedelta(minutes=1)
     async with factory() as db:
         assert await monitor_one(db)
     async with factory() as db:
