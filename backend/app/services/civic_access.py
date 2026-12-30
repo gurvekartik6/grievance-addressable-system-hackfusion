@@ -255,7 +255,10 @@ async def transfer_list(db,actor,offset):
         dest=await db.get(GrievanceCategory,target_id)
         dep=await db.get(Department,dept_id)
         if not dest or not dep or not dep.is_active or dest.responsible_department_id!=dep.id or not category_ordinary(dest):continue
-        result.append({'id':str(row.id),'source_category':c.name,'target_category':dest.name,'target_department':dep.name,'reason':v['reason'],'reference':g.public_reference if source else None,'can_decide':target and v['requested_by']!=str(actor.user_id),'can_cancel':source and v['requested_by']==str(actor.user_id),'due_at':g.due_at})
+        source_dep=await db.get(Department,UUID(v['source_department']))
+        try: requester=await db.get(User,UUID(v['requested_by']))
+        except (KeyError,ValueError,TypeError): requester=None
+        result.append({'id':str(row.id),'source_category':c.name,'target_category':dest.name,'source_department':source_dep.name if source_dep else None,'target_department':dep.name,'requested_by':requester.display_name if requester else None,'requested_at':row.created_at,'reason':v['reason'],'reference':g.public_reference if source else None,'can_decide':target and v['requested_by']!=str(actor.user_id),'can_cancel':source and v['requested_by']==str(actor.user_id),'due_at':g.due_at})
     return result
 
 async def decide_transfer(db,rid,actor,decision):
