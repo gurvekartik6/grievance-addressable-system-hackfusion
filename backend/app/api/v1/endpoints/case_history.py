@@ -17,7 +17,7 @@ async def case_history(gid:UUID,response:Response,offset:int=Query(0,ge=0,le=100
     g,c,d=await context(db,gid)
     protected=bool(g.is_sensitive or g.identity_hidden or c.sensitive or c.identity_hiding)
     citizen=actor.allows('citizen:self')
-    admin=actor.allows('intelligence:admin')
+    admin=actor.allows('intelligence:admin') and not field_only(actor)
     transfer_records=(await db.scalars(select(IdempotencyRecord).where(IdempotencyRecord.scope=='civic:jurisdiction_transfer',IdempotencyRecord.resource_type=='grievance',IdempotencyRecord.resource_id==gid).order_by(IdempotencyRecord.created_at,IdempotencyRecord.id))).all() if not citizen else []
     owner_user_id=await db.scalar(select(Citizen.user_id).where(Citizen.id==g.citizen_id)) if g.citizen_id else None
     historical_only=False
