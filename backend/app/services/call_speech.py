@@ -91,8 +91,6 @@ async def sarvam_render(text, lang, key, model, speaker):
 async def speak(text, lang, *, fixed=False):
     global sarvam_retry_after
     async with slots:
-        # Only public, fixed prompts may leave the service for neural synthesis.
-        # Dynamic citizen answers and tracking references remain local.
         # Fixed public prompts use Sarvam. Dynamic citizen content stays local
         # so grievance details and tracking references are not sent externally.
         if fixed:
@@ -101,7 +99,7 @@ async def speak(text, lang, *, fixed=False):
             cache_key = (configured_tts_model(), settings.sarvam_tts_speaker, lang, text)
             async with sarvam_lock:
                 if cache_key in sarvam_cache:
-                    with trace_step('call_tts',model=settings.sarvam_tts_model,provider='sarvam',rationale='Reused cached fixed public prompt audio.'):
+                    with trace_step('call_tts',model=configured_tts_model(),provider='sarvam',rationale='Reused cached fixed public prompt audio.'):
                         return sarvam_cache[cache_key]
                 if time.monotonic() < sarvam_retry_after:
                     raise SpeechUnavailable('Sarvam synthesis is cooling down')
