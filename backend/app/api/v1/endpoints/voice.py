@@ -54,26 +54,64 @@ async def transcribe(request: Request, language: str = Query(..., min_length=2, 
     audio = await request.body()
     if not audio or len(audio) > 950_000:
         raise HTTPException(413, "Voice recording is empty or exceeds the upload limit")
+    started = asyncio.get_running_loop().time()
+    client = getattr(request.app.state, "sarvam_http_client", None)
     try:
-        async with asyncio.timeout(18), httpx.AsyncClient(timeout=16, follow_redirects=False, trust_env=False) as client:
-            response = await client.post(
-                "https://api.sarvam.ai/speech-to-text",
-                headers={"api-subscription-key": settings.sarvam_api_key},
-                data={"model": "saaras:v4", "language_code": LANGUAGES[language_code], "mode": "transcribe"},
-                files={"file": ("voice." + MIME_TYPES[content_type], audio, content_type)},
-            )
+        async with asyncio.timeout(42):
+            if client is None:
+                async with httpx.AsyncClient(
+                    timeout=httpx.Timeout(40.0, connect=5.0, pool=5.0),
+                    limits=httpx.Limits(max_connections=20, max_keepalive_connections=10),
+                    follow_redirects=False,
+                    trust_env=False,
+                ) as client:
+                    response = await client.post(
+                        "https://api.sarvam.ai/speech-to-text",
+                        headers={"api-subscription-key": settings.sarvam_api_key},
+                        data={"model": "saaras:v4", "language_code": LANGUAGES[language_code], "mode": "transcribe"},
+                        files={"file": ("voice." + MIME_TYPES[content_type], audio, content_type)},
+                    )
+            else:
+                response = await client.post(
+                    "https://api.sarvam.ai/speech-to-text",
+                    headers={"api-subscription-key": settings.sarvam_api_key},
+                    data={"model": "saaras:v4", "language_code": LANGUAGES[language_code], "mode": "transcribe"},
+                    files={"file": ("voice." + MIME_TYPES[content_type], audio, content_type)},
+                )
             response.raise_for_status()
             payload = response.json()
             transcript = payload.get("transcript")
             if not isinstance(transcript, str) or not transcript.strip() or len(transcript) > 10000:
                 raise ValueError("Invalid transcript")
+            logger.info(
+                "voice_stt outcome=success provider=sarvam language=%s audio_bytes=%d duration_ms=%d",
+                language_code, len(audio),
+                round((asyncio.get_running_loop().time() - started) * 1000),
+            )
             return {"transcript": transcript.strip(), "language": LANGUAGES[language_code]}
     except httpx.HTTPStatusError as exc:
-        logger.warning("Sarvam STT request failed with HTTP %s", exc.response.status_code)
-        raise HTTPException(503, "Voice transcription is temporarily unavailable") from None
-    except (httpx.HTTPError, TimeoutError, ValueError, TypeError, KeyError):
-        logger.warning("Sarvam STT request failed due to transport or response validation")
-        raise HTTPException(503, "Voice transcription is temporarily unavailable") from None
+        status = exc.response.status_code
+        elapsed = round((asyncio.get_running_loop().time() - started) * 1000)
+        logger.warning(
+            "voice_stt outcome=provider_http_error provider=sarvam status=%d language=%s audio_bytes=%d duration_ms=%d",
+            status, language_code, len(audio), elapsed,
+        )
+        if status == 429:
+            retry_after = exc.response.headers.get("retry-after", "30")
+            retry_after = retry_after if retry_after.isdigit() and int(retry_after) <= 3600 else "30"
+            raise HTTPException(
+                503,
+                "Speech service is busy. Please wait briefly and retry your saved recording.",
+                headers={"Retry-After": retry_after},
+            ) from None
+        raise HTTPException(503, "Speech provider rejected the transcription request. Please retry shortly.") from None
+    except (httpx.HTTPError, TimeoutError, ValueError, TypeError, KeyError) as exc:
+        elapsed = round((asyncio.get_running_loop().time() - started) * 1000)
+        logger.warning(
+            "voice_stt outcome=transport_or_response_error provider=sarvam error_type=%s language=%s audio_bytes=%d duration_ms=%d",
+            type(exc).__name__, language_code, len(audio), elapsed,
+        )
+        raise HTTPException(503, "Speech service did not return a valid transcription. Your recording can be retried.") from None
 
 @router.post("/synthesize")
 async def synthesize(data: SynthesisRequest, language: str = Query(..., min_length=2, max_length=5), actor=Depends(principal)):

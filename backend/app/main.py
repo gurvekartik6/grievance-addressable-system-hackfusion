@@ -1,7 +1,8 @@
-from fastapi.middleware.cors import CORSMiddleware
+import httpx
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 
 from backend.app.api.v1.router import router as api_router
 from backend.app.core.config import settings
@@ -42,6 +43,13 @@ async def lifespan(app: FastAPI):
     from backend.app.infrastructure.database.session import AsyncSessionFactory
     from backend.app.core.devops_tracing import start_tracing, stop_tracing
     start_tracing()
+    # Reuse provider connections across citizen recordings.
+    app.state.sarvam_http_client = httpx.AsyncClient(
+        timeout=httpx.Timeout(40.0, connect=5.0, pool=5.0),
+        limits=httpx.Limits(max_connections=20, max_keepalive_connections=10),
+        follow_redirects=False,
+        trust_env=False,
+    )
     worker = None
     diagnostic = None
     directory_sync = None
@@ -77,6 +85,7 @@ async def lifespan(app: FastAPI):
                 pass
             except Exception as exc:
                 logger.warning('Background task stopped: %s',type(exc).__name__)
+        await app.state.sarvam_http_client.aclose()
         await asyncio.to_thread(stop_tracing)
         await dispose_database_engine()
         logger.info('Application shutdown completed')
