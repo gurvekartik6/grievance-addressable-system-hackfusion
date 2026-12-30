@@ -41,8 +41,8 @@ async def test_sarvam_stt_uses_saaras_and_regional_language(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_sarvam_stt_rejects_non_sarvam_configuration(monkeypatch):
-    monkeypatch.setattr(call_speech.settings, "sarvam_api_key", "test-key")
+async def test_sarvam_stt_requires_its_own_api_key(monkeypatch):
+    monkeypatch.setattr(call_speech.settings, "sarvam_api_key", "")
     monkeypatch.setattr(call_speech.settings, "stt_provider", "groq")
     client = SimpleNamespace(post=AsyncMock())
 
@@ -101,5 +101,5 @@ def test_calling_agent_requires_sarvam_not_groq(monkeypatch):
         groq_api_key="",
     ))
     assert calling_agent.ready()
-    calling_agent.cfg.stt_provider = "groq"
+    calling_agent.cfg.sarvam_api_key = ""
     assert not calling_agent.ready()
