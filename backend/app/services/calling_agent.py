@@ -52,10 +52,15 @@ RECOVER={
 
 
 def ready():
-    # Telephone AgentStream recognition calls Groq directly via call_speech.recognize();
-    # The site-wide STT provider setting controls browser voice and must not disable calls.
-    return bool(cfg.exotel_account_sid and cfg.groq_api_key and cfg.tts_provider in ("espeak", "sarvam") and len(cfg.exotel_stream_secret)>=32
-                and len(cfg.communication_binding_secret)>=32 and not cfg.isolated_demo_mode)
+    return bool(
+        cfg.exotel_account_sid
+        and cfg.stt_provider.strip().lower() == "sarvam"
+        and cfg.sarvam_api_key
+        and cfg.tts_provider.strip().lower() == "sarvam"
+        and len(cfg.exotel_stream_secret) >= 32
+        and len(cfg.communication_binding_secret) >= 32
+        and not cfg.isolated_demo_mode
+    )
 
 
 async def authorize(db, actor, language=None, purpose="register"):
@@ -249,8 +254,8 @@ async def dialog(ws, start, frames, client):
         if quiet < 75:
             return ''
         try:
-            with trace_step('call_stt',model=cfg.groq_stt_model,provider='groq',rationale='Recognize a bounded telephone utterance; transcript excluded from audit.'):
-                transcript=await call_speech.recognize(client,bytes(buf),lang,cfg.groq_api_key,cfg.groq_stt_model)
+            with trace_step('call_stt',model='saaras:v4',provider='sarvam',rationale='Recognize a bounded telephone utterance; transcript excluded from audit.'):
+                transcript=await call_speech.recognize(client,bytes(buf),lang)
             logger.info('exotel stage=recognition audio_ms=%d has_text=%s',len(buf)//16,bool(transcript))
             return transcript
         except call_speech.SpeechUnavailable:
