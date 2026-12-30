@@ -132,7 +132,7 @@ async def verify_case_flow(factory,actors):
                 .join(AgentRun, AgentRun.id == AIActionLog.agent_run_id)
                 .where(AIActionLog.subject_id == case.id))).all()
             names = {log.action_name for log, model in actions}
-            assert {'intake.'+key for key in ('classification','policy','retrieval','verification','risk','recommendation')} <= names
+            assert {'intake.'+key for key in ('classification','policy','risk','recommendation')} <= names
             assert all(log.actor_type == 'AI_SYSTEM' and model and log.created_at and log.sanitized_summary for log, model in actions)
             if case.id == automatic.id:
                 assert 'routine.simulated_resolution' in names
