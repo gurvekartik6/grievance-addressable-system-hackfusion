@@ -4196,8 +4196,10 @@
   width: 100%;
   max-width: none;
   min-width: 0;
+  box-sizing: border-box;
   margin: 0;
   padding: clamp(14px, 1.8vw, 22px);
+  overflow-wrap: anywhere;
 }
 
 .civic-workspace .workspace-layout:is([data-portal="1"], [data-portal="2"]) .case-reader > .desk {
