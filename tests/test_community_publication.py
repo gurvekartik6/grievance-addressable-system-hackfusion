@@ -71,12 +71,14 @@ async def check_publication(db):
     root = await db.get(Grievance, cases[0])
     category = await db.get(GrievanceCategory, cat)
     assert not await incidents.group(db, root, category)
+    await db.commit()
     status = await incidents.publication_status(db, cases[0], reviewer)
     assert status["status"] == "published" and status["eligible"] is True
     assert (await incidents.subscribe(db, pid, actor, True, True))["status"] == "subscribed"
     management = await incidents.public_publication_management(db, reviewer)
     managed = next(item for item in management['publications'] if item['public_id'] == str(pid))
     assert managed['publication_status'] == 'published' and managed['consent_active'] is True
+    await db.commit()
     supporter = Principal(frozenset({("citizen:self", None)}), users[1])
     assert (await participation.support_issue(db, supporter, pid, True))["support_count"] == 1
     assert (await participation.support_issue(db, supporter, pid, True))["support_count"] == 1
