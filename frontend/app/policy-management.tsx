@@ -14,7 +14,7 @@ export default function PolicyManagement({token,lang}:WorkspaceProps){
  const [busy,setBusy]=useState(false);
  const [error,setError]=useState('');
  const [notice,setNotice]=useState('');
- const base=(process.env.NEXT_PUBLIC_API_BASE||'http://localhost:8000/api/v1').replace(/\\/$/,'');
+ const base=(process.env.NEXT_PUBLIC_API_BASE||'http://localhost:8000/api/v1').replace(/\/$/,'');
  const refresh=useCallback(async()=>{
   try{setReleases(await request<Release[]>(token,'/policy-releases'));}
   catch(e){setError(e instanceof Error?e.message:'Could not load policy releases.');}
