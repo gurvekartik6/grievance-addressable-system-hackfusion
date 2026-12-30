@@ -192,9 +192,6 @@ async def dialog(ws, start, frames, client):
     phone=caller_number(start.get('from'))
     if not phone:
         return
-    # The first spoken audio must use the language selected for this call.
-    lang=(grant.response_snapshot or {}).get('language','en')
-    await play(ws,bytes(3200)+await call_speech.speak(GREETINGS[lang],lang,fixed=True))
     async with AsyncSessionFactory() as db, db.begin():
         users=(await db.scalars(select(User).where(User.phone_number==phone,User.is_active.is_(True),
                                                User.is_service_account.is_(False)).limit(2))).all()
@@ -218,6 +215,8 @@ async def dialog(ws, start, frames, client):
         execution=uuid4()
         db.add(call_event(execution,'started'))
         db.add(voice_audit(execution,'started'))
+    # Speak the greeting only after resolving the caller's active call language.
+    await play(ws,bytes(3200)+await call_speech.speak(GREETINGS[lang],lang,fixed=True))
     ws.state.execution=execution
     q=QUESTIONS[lang]
 
