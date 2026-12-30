@@ -218,6 +218,7 @@ const assert = require('node:assert/strict');
   await saveOnline.click();
   await page.getByText('Online draft saved. Review your answers before submitting.',{exact:true}).waitFor();
   assert.equal(chatWrites,2);assert.equal(chatConfirms,0);
+  await page.getByLabel('I confirm that the complaint details above are correct.').check();
   await page.getByRole('button',{name:'Yes, submit my complaint'}).click();
   await page.getByText('PWA-TEST-1',{exact:true}).waitFor();
   assert.equal(chatConfirms,1);
