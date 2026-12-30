@@ -203,6 +203,16 @@ def test_signed_identity_multi_role_grievance_lifecycle(monkeypatch):
                 confirm={"expected_draft_version":draft["version"],"citizen_confirmed":True,"confirmed_fields":fields}
                 receipt=await call("citizen","POST",path+"/confirm",confirm,extra={"Idempotency-Key":uuid4().hex})
                 gid=UUID(receipt["grievance_id"]); base="/officer/grievances/"+str(gid); citizen="/citizen/grievances/"+str(gid)
+                history_path="/workspace/grievances/"+str(gid)+"/history"
+                citizen_history=await call("citizen","GET",history_path)
+                submitted=next(item for item in citizen_history["events"] if item["type"]=="case_submitted")
+                assert submitted["submitted_by"]=="You" and submitted["current_department"]==f"Synthetic Z primary {d.hex}"
+                reviewer_history=await call("reviewer","GET",history_path)
+                assert any(item["type"]=="case_submitted" for item in reviewer_history["events"])
+                await call("primary","GET",history_path,status=404)
+                await call("outsider","GET",history_path,status=404)
+                admin_history=await call("admin","GET",history_path)
+                assert any(item["type"]=="case_submitted" for item in admin_history["events"])
                 await call("newdept","GET","/workspace/grievances/"+str(gid)+"/assignee-options",status=403)
                 await call("primary","GET","/workspace/grievances/"+str(gid)+"/assignee-options",status=403)
                 queue=await call("reviewer","GET","/workspace/grievances?mode=department")
@@ -262,6 +272,8 @@ def test_signed_identity_multi_role_grievance_lifecycle(monkeypatch):
                 await call("primary","POST",base+"/work-orders",order_body,409)
                 await call("admin","POST","/admin/staff-accounts/"+designated_id+"/update",{"active":False,"department_ids":[str(d)]},409)
                 acknowledged=await call("primary","POST",base+"/assignment/acknowledge",{"version":assigned["version"]})
+                primary_history=await call("primary","GET",history_path)
+                assert any(item["type"]=="case_submitted" for item in primary_history["events"])
                 await call("primary","POST",base+"/assignment/acknowledge",{"version":assigned["version"]},409)
                 order=await call("primary","POST",base+"/work-orders",{**order_body,"version":acknowledged["version"]})
                 oid=order["order_id"]
