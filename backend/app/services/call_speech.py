@@ -89,30 +89,26 @@ async def sarvam_render(text, lang, key, model, speaker):
 
 
 async def speak(text, lang, *, fixed=False):
-    """Synthesize every telephone utterance with the configured Sarvam TTS model."""
+    """Use Sarvam Bulbul v3 only for fixed public prompts; keep dynamic/private text local."""
     global sarvam_retry_after
-    if settings.tts_provider.strip().lower() != "sarvam":
-        raise SpeechUnavailable("Sarvam TTS provider is not enabled")
-    if not settings.sarvam_api_key:
-        raise SpeechUnavailable("Sarvam synthesis is not configured")
     if lang not in LANGUAGES or not 0 < len(text) <= 2500:
         raise SpeechUnavailable("Invalid synthesis request")
+    if not fixed:
+        return render(text, lang)
+    if settings.tts_provider.strip().lower() != "sarvam" or not settings.sarvam_api_key:
+        return prompt_audio(text, lang)
 
     async with slots:
         cache_key = (configured_tts_model(), settings.sarvam_tts_speaker, lang, text)
         async with sarvam_lock:
-            if fixed and cache_key in sarvam_cache:
-                with trace_step(
-                    "call_tts", model=configured_tts_model(), provider="sarvam",
-                    rationale="Reused cached fixed public prompt audio.",
-                ):
-                    return sarvam_cache[cache_key]
+            if cache_key in sarvam_cache:
+                return sarvam_cache[cache_key]
             if time.monotonic() < sarvam_retry_after:
-                raise SpeechUnavailable("Sarvam synthesis is cooling down")
+                return prompt_audio(text, lang)
             try:
                 with trace_step(
                     "call_tts", model=configured_tts_model(), provider="sarvam",
-                    rationale="Synthesized telephone response using the configured Sarvam TTS model.",
+                    rationale="Synthesized a fixed public telephone prompt using Sarvam Bulbul v3.",
                 ):
                     pcm = await sarvam_render(
                         text, lang, settings.sarvam_api_key,
@@ -121,11 +117,10 @@ async def speak(text, lang, *, fixed=False):
             except SpeechUnavailable:
                 sarvam_retry_after = time.monotonic() + 60
                 logger.warning("exotel stage=tts_unavailable provider=sarvam")
-                raise
-            if fixed:
-                if len(sarvam_cache) >= 64:
-                    sarvam_cache.pop(next(iter(sarvam_cache)))
-                sarvam_cache[cache_key] = pcm
+                return prompt_audio(text, lang)
+            if len(sarvam_cache) >= 64:
+                sarvam_cache.pop(next(iter(sarvam_cache)))
+            sarvam_cache[cache_key] = pcm
             logger.info("exotel stage=tts provider=sarvam")
             return pcm
 
