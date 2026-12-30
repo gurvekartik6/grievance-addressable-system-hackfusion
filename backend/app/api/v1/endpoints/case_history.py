@@ -1,10 +1,10 @@
 """Role-aware, privacy-filtered case activity history."""
 from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from sqlalchemy import select
+from sqlalchemy import select, or_
 from backend.app.core.auth import principal
 from backend.app.infrastructure.database.session import get_db_session
-from backend.app.models.registry import Citizen, GrievanceStatusHistory, AuditLog, Assignment, HumanReview, IdempotencyRecord, Department, User, GrievanceDepartment, WorkOrder, EvidenceRecord, ResolutionRecord, GrievanceCategory
+from backend.app.models.registry import Citizen, GrievanceStatusHistory, AuditLog, Assignment, HumanReview, IdempotencyRecord, Department, User, GrievanceDepartment, WorkOrder, EvidenceRecord, ResolutionRecord, GrievanceCategory, Notification
 from backend.app.services.governance import context
 from backend.app.services.field_access import field_only
 router=APIRouter()
@@ -19,8 +19,9 @@ async def case_history(gid:UUID,response:Response,offset:int=Query(0,ge=0,le=100
     citizen=actor.allows('citizen:self')
     admin=actor.allows('intelligence:admin')
     transfer_records=(await db.scalars(select(IdempotencyRecord).where(IdempotencyRecord.scope=='civic:jurisdiction_transfer',IdempotencyRecord.resource_type=='grievance',IdempotencyRecord.resource_id==gid).order_by(IdempotencyRecord.created_at,IdempotencyRecord.id))).all() if not citizen else []
+    owner_user_id=await db.scalar(select(Citizen.user_id).where(Citizen.id==g.citizen_id)) if g.citizen_id else None
     if citizen:
-        owner=await db.scalar(select(Citizen.user_id).where(Citizen.id==g.citizen_id)) if g.citizen_id else None
+        owner=owner_user_id
         if owner!=actor.user_id: raise HTTPException(404,'Case unavailable')
     else:
         scoped_departments={scope for code,scope in actor.grants if code in ('review:decide','execution:write') and scope is not None}
@@ -47,6 +48,14 @@ async def case_history(gid:UUID,response:Response,offset:int=Query(0,ge=0,le=100
     for row in history:
         if row.changed_by_user_id:uids.add(row.changed_by_user_id)
         events.append({'id':'status:'+str(row.id),'type':'status_changed','at':row.created_at,'status':row.new_status,'previous_status':row.previous_status,'actor_id':None if citizen else str(row.changed_by_user_id) if row.changed_by_user_id else None,'reason':None if citizen else row.reason})
+    if owner_user_id or g.citizen_id:
+        owner_filter=[Notification.recipient_user_id==owner_user_id] if owner_user_id else []
+        owner_filter.append(Notification.citizen_id==g.citizen_id)
+        notices=(await db.scalars(select(Notification).where(or_(*owner_filter)).order_by(Notification.created_at.desc(),Notification.id.desc()).limit(200))).all()
+        for notice in notices:
+            payload=notice.payload if isinstance(notice.payload,dict) else {}
+            if payload.get('grievance_id')!=str(gid) and payload.get('reference')!=g.public_reference:continue
+            events.append({'id':'notification:'+str(notice.id),'type':'notification','at':notice.sent_at or notice.scheduled_at,'channel':notice.channel,'delivery_status':notice.status,'attempts':notice.attempt_count,'sent_at':notice.sent_at})
     resolution=await db.scalar(select(ResolutionRecord).where(ResolutionRecord.grievance_id==gid))
     if resolution:
         if resolution.resolved_by_user_id and not citizen:uids.add(resolution.resolved_by_user_id)
