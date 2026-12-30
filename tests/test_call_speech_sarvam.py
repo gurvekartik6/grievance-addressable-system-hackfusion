@@ -33,6 +33,11 @@ async def test_sarvam_stt_uses_saaras_and_regional_language(monkeypatch):
         "model": "saaras:v4", "language_code": "mr-IN", "mode": "transcribe"
     }
     assert kwargs["files"]["file"][2] == "audio/wav"
+    wav_bytes = kwargs["files"]["file"][1]
+    with wave.open(io.BytesIO(wav_bytes), "rb") as wav:
+        assert wav.getframerate() == 16000
+        assert wav.getnchannels() == 1
+        assert wav.getsampwidth() == 2
 
 
 @pytest.mark.asyncio
