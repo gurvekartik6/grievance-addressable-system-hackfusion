@@ -43,7 +43,7 @@ async def test_revoked_session_keeps_draft_but_invalidates_capability(monkeypatc
 def test_callback_terminal_audit_is_idempotent():
     records=[]
     db=NS(add=records.append)
-    n=NS(id=uuid4(),status='provider_accepted',last_error=None)
+    n=NS(id=uuid4(),status='provider_accepted',last_error=None,channel='email')
     provider_callbacks.record_terminal(db,n,'delivered')
     provider_callbacks.record_terminal(db,n,'failed')
     assert n.status=='delivered' and len(records)==1
