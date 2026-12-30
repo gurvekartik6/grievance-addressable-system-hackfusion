@@ -76,3 +76,7 @@ Regression coverage was added for anonymous case-history access and anonymous or
 - The case-history integration test exposed that the workspace context supplies a department ID, not a Department object; current department display names are now resolved through the database. Assisted-helpdesk history now derives draft category, destination department, current draft status and whether the citizen completed submission, without returning grievance text or citizen identity.
 - Browser smoke navigation now targets the visible top navigation rather than the hidden desktop sidebar navigation, which was causing false viewport failures.
 - A focused helpdesk-history regression test now verifies operator, category, destination department, citizen-reviewed/submitted state and the no-store header while asserting that grievance description and draft payload are never returned.
+
+## Backend and PostgreSQL acceptance rerun — 30 December 2026
+
+The backend foundation release workflow is being rerun against the current main revision. Its PostgreSQL job provisions a disposable pgvector/PostgreSQL service, applies the current Alembic migrations, runs the schema verifier, and executes the complete pytest suite with RUN_DB_INTEGRATION=1. The isolated-acceptance job separately provisions synthetic-only data. No production database is used by these jobs. Record the run's actual job conclusions before sign-off.
