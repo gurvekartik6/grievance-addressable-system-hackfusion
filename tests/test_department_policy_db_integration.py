@@ -31,11 +31,13 @@ async def test_department_policy_activation_revises_existing_grievance_and_sla()
         Grievance,
         GrievanceCategory,
         GrievanceDepartment,
+        OutboxEvent,
         PolicyVersion,
         SLARecord,
         User,
     )
     from backend.app.services.governance import active_policy
+    from backend.app.services.sla_monitor import monitor_one
 
     department_id, category_id, grievance_id, user_id = (uuid4() for _ in range(4))
     suffix = uuid4().hex[:12].upper()
@@ -134,9 +136,28 @@ async def test_department_policy_activation_revises_existing_grievance_and_sla()
             assert sla.warning_at == submitted_at + timedelta(days=3, hours=-12)
             assert sla.calculation_snapshot["escalation_after_days"] == 2
             assert route is not None and route.confirmation_status == "confirmed"
+
+        # Exercise the policy-derived escalation deadline and idempotent outbox event.
+        async with AsyncSessionFactory() as db:
+            async with db.begin():
+                sla = await db.scalar(select(SLARecord).where(SLARecord.grievance_id == grievance_id))
+                sla.target_at = datetime.now(timezone.utc) - timedelta(days=3)
+                sla.breached_at = sla.target_at
+                sla.status = "breached"
+        async with AsyncSessionFactory() as db:
+            assert await monitor_one(db) is True
+        async with AsyncSessionFactory() as db:
+            escalation = await db.scalar(select(OutboxEvent).where(
+                OutboxEvent.aggregate_id == grievance_id,
+                OutboxEvent.event_type == "execution.sla_escalated",
+            ))
+            sla = await db.scalar(select(SLARecord).where(SLARecord.grievance_id == grievance_id))
+            assert escalation is not None
+            assert sla.calculation_snapshot["escalation_sent_at"]
     finally:
         async with AsyncSessionFactory() as db:
             async with db.begin():
+                await db.execute(delete(OutboxEvent).where(OutboxEvent.aggregate_id == grievance_id))
                 await db.execute(delete(AuditLog).where(AuditLog.subject_id.in_([department_id, grievance_id])))
                 await db.execute(delete(SLARecord).where(SLARecord.grievance_id == grievance_id))
                 await db.execute(delete(GrievanceDepartment).where(GrievanceDepartment.grievance_id == grievance_id))
