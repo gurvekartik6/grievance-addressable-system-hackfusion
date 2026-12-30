@@ -18,18 +18,18 @@ from backend.app.services import community_participation as participation
 
 @pytest.mark.skipif(os.getenv("RUN_DB_INTEGRATION") != "1", reason="Disposable PostgreSQL only")
 @pytest.mark.asyncio
-async def test_consent_based_publication_and_withdrawal():
+async def test_consent_based_publication_and_withdrawal(monkeypatch):
     from backend.app.infrastructure.database.engine import dispose_database_engine
     from backend.app.infrastructure.database.session import AsyncSessionFactory
 
     try:
         async with AsyncSessionFactory() as db:
-            await check_publication(db)
+            await check_publication(db, monkeypatch)
     finally:
         await dispose_database_engine()
 
 
-async def check_publication(db):
+async def check_publication(db, monkeypatch):
     dept, cat, role, reviewer_id = (uuid4() for _ in range(4))
     users, people, cases = ([uuid4() for _ in range(3)] for _ in range(3))
     reviewer = Principal(frozenset({("review:decide", dept)}), reviewer_id)
@@ -74,6 +74,43 @@ async def check_publication(db):
     await db.commit()
     status = await incidents.publication_status(db, cases[0], reviewer)
     assert status["status"] == "published" and status["eligible"] is True
+
+    # The real PostgreSQL search must retain a useful lexical fallback if the
+    # multilingual model cannot load, while reading only approved public rows.
+    async def unavailable_embedding(_value):
+        raise RuntimeError("embedding model unavailable")
+    monkeypatch.setattr(incidents, "embed_public_text", unavailable_embedding)
+    duplicate_result = await incidents.possible_duplicates(
+        db, actor,
+        "A public water pipe issue has been reported in the approved locality.",
+        "District level", "Pipes",
+    )
+    assert duplicate_result["semantic_search"] is False
+    assert [item["public_id"] for item in duplicate_result["matches"]] == [str(pid)]
+
+    # Exercise the actual PostgreSQL Haversine filter and projection, not only
+    # SQL compilation. Approximate and out-of-radius locations must be excluded.
+    root = await db.get(Grievance, cases[0])
+    root.location_data = {"latitude": 19.0760, "longitude": 72.8777}
+    root.location_precision = "point"
+    await db.commit()
+    nearby_result = await incidents.public_listing(
+        db, 0, latitude=19.0760, longitude=72.8777, radius_km=1,
+    )
+    assert [item["id"] for item in nearby_result["incidents"]] == [str(pid)]
+    assert nearby_result["incidents"][0]["distance_km"] == 0.0
+    outside_result = await incidents.public_listing(
+        db, 0, latitude=20.0, longitude=73.0, radius_km=1,
+    )
+    assert outside_result["incidents"] == []
+    root.location_precision = "approximate"
+    await db.commit()
+    approximate_result = await incidents.public_listing(
+        db, 0, latitude=19.0760, longitude=72.8777, radius_km=1,
+    )
+    assert approximate_result["incidents"] == []
+    await db.commit()
+
     assert (await incidents.subscribe(db, pid, actor, True, True))["status"] == "subscribed"
     management = await incidents.public_publication_management(db, reviewer)
     managed = next(item for item in management['publications'] if item['public_id'] == str(pid))
