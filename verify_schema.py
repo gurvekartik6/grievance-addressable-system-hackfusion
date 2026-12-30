@@ -11,7 +11,7 @@ def compare(connection):
     expected = Base.metadata.tables
     tables = set(inspector.get_table_names(schema='public'))
     checkpoints = {'checkpoints', 'checkpoint_blobs', 'checkpoint_writes', 'checkpoint_migrations'}
-    actual = tables - {'alembic_version', 'synthetic_evidence_embeddings'} - checkpoints
+    actual = tables - {'alembic_version', 'synthetic_evidence_embeddings', 'public_grievance_search_documents'} - checkpoints
     issues = [f'missing table: {t}' for t in sorted(set(expected)-actual)]
     issues += [f'extra table: {t}' for t in sorted(actual-set(expected))]
     for name in sorted(actual & set(expected)):
@@ -22,6 +22,26 @@ def compare(connection):
             if col.nullable != other['nullable']: issues.append(f'nullability: {name}.{col.name}')
             if col.type.compile(dialect=postgresql.dialect()) != other['type'].compile(dialect=postgresql.dialect()): issues.append(f'type: {name}.{col.name}')
         issues.extend(f'extra column: {name}.{c}' for c in columns)
+    # This publication search projection is migration-managed SQL, not an ORM model.
+    # Validate its presence and required contract separately instead of treating it as an
+    # unexpected table in the ORM metadata comparison.
+    if not inspector.has_table("public_grievance_search_documents", schema="public"):
+        issues.append("missing table: public_grievance_search_documents")
+    else:
+        public_columns = {c["name"]: c for c in inspector.get_columns("public_grievance_search_documents", schema="public")}
+        required_public_columns = {"id", "grievance_id", "public_id", "category", "locality",
+            "approved_summary", "publication_status", "reviewed_at", "withdrawn_at",
+            "search_vector", "created_at", "updated_at", "summary_embedding",
+            "embedding_model", "summary_reviewed_by"}
+        missing_public = required_public_columns - set(public_columns)
+        if missing_public:
+            issues.append("missing public search columns: " + ", ".join(sorted(missing_public)))
+        checks = {item["name"] for item in inspector.get_check_constraints("public_grievance_search_documents", schema="public")}
+        if not {"ck_public_grievance_search_status", "ck_public_grievance_search_summary"} <= checks:
+            issues.append("public search publication constraints mismatch")
+        indexes = {item["name"] for item in inspector.get_indexes("public_grievance_search_documents", schema="public")}
+        if not {"ix_public_grievance_search_vector", "ix_public_grievance_search_locality_category"} <= indexes:
+            issues.append("public search indexes mismatch")
     if not inspector.has_table("synthetic_evidence_embeddings", schema="public"):
         issues.append("missing table: synthetic_evidence_embeddings")
     else:
