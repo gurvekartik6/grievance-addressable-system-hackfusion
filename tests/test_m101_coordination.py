@@ -22,20 +22,32 @@ def setup(monkeypatch):
     return db,g,c,d,s,actor
 
 @pytest.mark.asyncio
-async def test_support_confirmation(setup):
+async def test_support_request_requires_separate_acceptance_and_records_both_departments(setup):
     db,g,c,d,s,actor=setup
-    assert await ex.coordinate(db,g.id,NS(version=3,department_id=s),actor)=={'version':4}
-    assert db.add.call_args.args[0].confirmation_status=='confirmed'
+    route=NS(involvement_type='supporting',confirmation_status='suggested')
+    event=NS(after_snapshot={'department_id':str(s),'requesting_department_id':str(d),
+        'justification':'Specialist equipment is required','required_action':'Inspect the damaged cable'})
+    db.scalar.side_effect=[None,None,route,event]
+    request=NS(version=3,department_id=s,justification='Specialist equipment is required',
+        required_action='Inspect the damaged cable')
+    assert await ex.request_support(db,g.id,request,actor)=={'version':4,'status':'suggested'}
+    created=db.add.call_args.args[0]
+    assert created.confirmation_status=='suggested'
+    first_audit=db.add_all.call_args_list[0].args[0][0]
+    assert first_audit.action=='execution.support_requested'
+    assert first_audit.after_snapshot['requesting_department_id']==str(d)
+    assert await ex.request_support(db,g.id,NS(version=4,department_id=s),actor,accept=True)=={'version':5,'status':'confirmed'}
+    assert route.confirmation_status=='confirmed'
     assert db.add_all.call_args.args[0][0].action=='execution.support_confirmed'
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize('mode',['wrong_department','stale','primary','sensitive'])
 async def test_support_rejection(setup,mode):
     db,g,c,d,s,actor=setup
-    if mode=='wrong_department': actor=Principal(frozenset({('execution:write',d)}),actor.user_id)
+    if mode=='wrong_department': actor=Principal(frozenset({('execution:write',s)}),actor.user_id)
     if mode=='sensitive': g.is_sensitive=True
     with pytest.raises(HTTPException) as err:
-        await ex.coordinate(db,g.id,NS(version=2 if mode=='stale' else 3,department_id=d if mode=='primary' else s),actor)
+        await ex.request_support(db,g.id,NS(version=2 if mode=='stale' else 3,department_id=d if mode=='primary' else s,justification='Specialist equipment is required',required_action='Inspect the damaged cable'),actor)
     assert err.value.status_code==(403 if mode in ('wrong_department','sensitive') else 409)
     db.add.assert_not_called()
 
