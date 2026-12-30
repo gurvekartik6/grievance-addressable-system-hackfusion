@@ -101,18 +101,19 @@ async def case_history(gid:UUID,response:Response,offset:int=Query(0,ge=0,le=100
         for row in logs:
             before=row.before_snapshot if isinstance(row.before_snapshot,dict) else {};after=row.after_snapshot if isinstance(row.after_snapshot,dict) else {}
             if historical_only and not row.action.startswith('jurisdiction.'):continue
-            scopes=[v for snap in (before,after) for k,v in snap.items() if k in ('department_id','source_department','target_department','department') and v]
+            scopes=[v for snap in (before,after) for k,v in snap.items() if k in ('department_id','requesting_department_id','source_department','target_department','department') and v]
             if scopes and not any(dept_allowed(v) for v in scopes):continue
             if row.actor_user_id:uids.add(row.actor_user_id)
             details={}
             if row.action.startswith('jurisdiction.'):
                 for key in ('transfer_id','target_category','department','version','deadline_not_extended'):
                     if key in after:details[key]=after[key]
-            elif row.action=='execution.support_requested':
-                details={k:after[k] for k in ('department_id','justification','required_action') if k in after}
-                if after.get('department_id'):
-                    try:dids.add(UUID(str(after['department_id'])))
-                    except ValueError:pass
+            elif row.action.startswith('execution.support_'):
+                details={k:after[k] for k in ('department_id','requesting_department_id','justification','required_action','version') if k in after}
+                for key in ('department_id','requesting_department_id'):
+                    if after.get(key):
+                        try:dids.add(UUID(str(after[key])))
+                        except ValueError:pass
             events.append({'id':'audit:'+str(row.id),'type':row.action,'at':row.created_at,'actor_id':str(row.actor_user_id) if row.actor_user_id else None,'details':details,'correlation_id':row.correlation_id})
         assignments=(await db.scalars(select(Assignment).where(Assignment.grievance_id==gid).order_by(Assignment.assigned_at,Assignment.id))).all()
         for row in (assignments if not historical_only else []):
@@ -160,6 +161,13 @@ async def case_history(gid:UUID,response:Response,offset:int=Query(0,ge=0,le=100
                 if value:
                     try:event[key.replace('_id','')]=categories.get(UUID(str(value)),'Category')
                     except ValueError:event[key.replace('_id','')]='Category'
+            detail=event.get('details')
+            if isinstance(detail,dict):
+                for source,target in (('department_id','department'),('requesting_department_id','requesting_department')):
+                    value=detail.get(source)
+                    if value:
+                        try:detail[target]=departments.get(UUID(str(value)),'Department')
+                        except ValueError:detail[target]='Department'
             for key in ('source_department_id','target_department_id','department_id'):
                 value=event.get(key)
                 if value:
