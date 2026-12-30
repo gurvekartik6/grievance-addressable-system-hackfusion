@@ -122,3 +122,5 @@ The first box-sizing correction did not remove the 320px overflow. The responsiv
 ## 320px overflow root-cause diagnostics — 30 December 2026
 
 The previous responsive diagnostic showed no visible element extending past the viewport, despite a document scroll width of 342px. The test now records document client width, body scroll width, horizontal scroll offset, workspace root geometry, and oversized scroll containers to distinguish an actual layout overflow from a horizontal scroll-position artifact before applying the final CSS correction.
+
+The browser test now resets any retained horizontal scroll offset before evaluating responsive geometry and reports document-coordinate right edges plus body computed width/overflow. This will expose the true overflow source rather than hiding it behind the current viewport scroll position.
