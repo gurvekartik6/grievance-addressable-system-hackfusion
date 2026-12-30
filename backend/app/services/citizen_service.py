@@ -227,7 +227,7 @@ class CitizenService:
     def grievance_view(g):
         return dict(grievance_id=str(g.id),tracking_reference=g.public_reference,status=g.status,description=g.description,submitted_at=g.submitted_at,due_at=g.due_at,version=g.version)
 
-    async def grievances(self, reference=None, offset=0, limit=50):
+    async def grievances(self, reference=None, offset=0, limit=50, prefix=None):
         from backend.app.models.registry import Assignment, OfficerProfile
         # One ownership-scoped page query. The subquery picks a single current
         # designation even when an earlier assignment remains in the history.
@@ -248,6 +248,8 @@ class CitizenService:
         if reference is not None:
             q = q.where(Grievance.public_reference == reference).limit(1)
         else:
+            if prefix is not None:
+                q = q.where(Grievance.public_reference.startswith(prefix, autoescape=True))
             q = q.order_by(Grievance.submitted_at.desc(), Grievance.id).offset(offset).limit(limit)
         results = []
         for g, category, department, officer in (await self.db.execute(q)).all():

@@ -38,3 +38,23 @@ def test_citizen_endpoints_require_login():
     with TestClient(app) as c:
         assert c.get('/api/v1/citizen/grievances').status_code==401
         assert c.get('/api/v1/me').status_code==401
+
+
+@pytest.mark.asyncio
+async def test_grievance_list_filters_by_tracking_reference_prefix():
+    from sqlalchemy.dialects import postgresql
+
+    class QueryDB:
+        statement = None
+
+        async def execute(self, statement):
+            self.statement = statement
+            return SimpleNamespace(all=lambda: [])
+
+    db = QueryDB()
+    service = CitizenService(db, uuid4())
+    assert await service.grievances(prefix="JS-ABC") == []
+
+    compiled = db.statement.compile(dialect=postgresql.dialect())
+    assert "public_reference LIKE" in str(compiled)
+    assert "JS-ABC" in compiled.params.values()
