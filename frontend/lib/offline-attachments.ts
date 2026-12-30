@@ -10,6 +10,7 @@ export type OfflineAttachment = {
   operationId: string;
   grievanceId: string;
   fileName: string;
+  documentType: string | null;
   mediaType: string;
   size: number;
   encryptedBlob: Blob;
@@ -52,7 +53,7 @@ function openDb(): Promise<IDBDatabase> {
 
 export async function stageOfflineAttachment(input: {
   attachmentId: string; accountBinding: string; operationId: string; grievanceId: string; file: File;
-  encryptedBlob: Blob;
+  documentType?: string | null; encryptedBlob: Blob;
 }): Promise<void> {
   if (!input.accountBinding || !input.operationId || !input.attachmentId) throw new Error('Attachment ownership metadata is required.');
   if (!input.encryptedBlob.size || input.encryptedBlob.size > 15 * 1024 * 1024 + 64) throw new Error('Encrypted attachment must be between 1 byte and 15 MB.');
@@ -61,7 +62,8 @@ export async function stageOfflineAttachment(input: {
     const tx = db.transaction(STORE, 'readwrite');
     tx.objectStore(STORE).add({
       attachmentId: input.attachmentId, accountBinding: input.accountBinding, operationId: input.operationId, grievanceId: input.grievanceId,
-      fileName: input.file.name.slice(0, 180), mediaType: input.file.type || 'application/octet-stream',
+      fileName: input.file.name.slice(0, 180), documentType: input.documentType || null,
+      mediaType: input.file.type || 'application/octet-stream',
       size: input.file.size, encryptedBlob: input.encryptedBlob, createdAt: new Date().toISOString(),
       state: 'queued', uploadId: null, uploadedBytes: 0,
     } satisfies OfflineAttachment);
@@ -148,7 +150,7 @@ export async function synchronizeOfflineAttachments(input: {
       const started = await api<{ attachment_id: string; part_size: number; part_count: number; status: string }>(
         input.token, '/offline/attachments/initiate', 'POST', {
           grievance_id: row.grievanceId, attachment_id: row.attachmentId,
-          file_name: row.fileName, content_type: row.mediaType,
+          file_name: row.fileName, content_type: row.mediaType, document_type: row.documentType,
           size_bytes: plain.size, sha256_hash: digest,
         });
       if (started.attachment_id !== row.attachmentId || started.part_count < 1 || started.part_count > 3) {

@@ -1,21 +1,99 @@
-"""Transactional deadline monitoring, independent of officer execution mutations."""
+"""Transactional SLA warning, breach and policy-configured escalation monitoring."""
 from datetime import datetime, timezone, timedelta
+
 from sqlalchemy import select
+
 from backend.app.models.registry import Grievance, SLARecord, AuditLog, OutboxEvent
 from backend.app.services.worker_isolation import case_filter
 
+
+ACTIVE_STATUSES = (
+    "submitted", "enrichment_pending", "enrichment_delayed", "triage",
+    "awaiting_clarification", "human_review", "assignment_pending", "assigned",
+    "in_progress", "awaiting_dependency", "resolution_proposed", "disputed", "reopened",
+)
+
+
 async def monitor_one(db):
-    now=datetime.now(timezone.utc)
+    """Process one due warning, breach or escalation with an idempotent DB marker."""
+    now = datetime.now(timezone.utc)
     async with db.begin():
-        row=(await db.execute(select(Grievance,SLARecord).join(SLARecord,SLARecord.grievance_id==Grievance.id).where(case_filter(),Grievance.status.in_(['submitted','enrichment_pending','enrichment_delayed','triage','awaiting_clarification','human_review','assignment_pending','assigned','in_progress','awaiting_dependency','resolution_proposed','disputed','reopened']), SLARecord.target_at<=now+timedelta(hours=24), SLARecord.status.not_in(['breached']), ((SLARecord.target_at<=now)|(SLARecord.status!='warning'))).order_by(SLARecord.target_at).limit(1).with_for_update(skip_locked=True,of=Grievance))).first()
-        if not row: return False
-        g,s=row; breached=s.target_at<=now; s.status='breached' if breached else 'warning'
-        if not breached:
-            s.warning_at = now
-        if breached:
-            from backend.app.agents.tracing import trace_step
-            with trace_step('sla_escalation'):
-                s.breached_at=now
-                db.add(AuditLog(actor_type='system',action='execution.sla_breached',subject_type='grievance',subject_id=g.id,after_snapshot={'status':'breached'}))
-        db.add(OutboxEvent(aggregate_type='grievance',aggregate_id=g.id,event_type='execution.sla_alert',payload={'grievance_id':str(g.id),'status':s.status}))
-        return True
+        rows = (await db.execute(
+            select(Grievance, SLARecord)
+            .join(SLARecord, SLARecord.grievance_id == Grievance.id)
+            .where(
+                case_filter(),
+                Grievance.status.in_(ACTIVE_STATUSES),
+                SLARecord.status.in_(("on_track", "warning", "breached")),
+            )
+            .order_by(SLARecord.target_at, Grievance.id)
+            .limit(100)
+            .with_for_update(skip_locked=True, of=Grievance)
+        )).all()
+        for grievance, sla in rows:
+            snapshot = sla.calculation_snapshot if isinstance(sla.calculation_snapshot, dict) else {}
+            if sla.status == "breached":
+                try:
+                    escalation_days = int(snapshot.get("escalation_after_days") or 0)
+                except (TypeError, ValueError):
+                    escalation_days = 0
+                if (escalation_days <= 0 or snapshot.get("escalation_sent_at")
+                        or now < sla.target_at + timedelta(days=escalation_days)):
+                    continue
+                snapshot = {**snapshot, "escalation_sent_at": now.isoformat()}
+                sla.calculation_snapshot = snapshot
+                with _trace("sla_escalation"):
+                    db.add(AuditLog(
+                        actor_type="system", action="execution.sla_escalated",
+                        subject_type="grievance", subject_id=grievance.id,
+                        policy_reference=str(sla.policy_version_id) if sla.policy_version_id else None,
+                        after_snapshot={"status": "escalated", "escalation_after_days": escalation_days},
+                    ))
+                db.add(OutboxEvent(
+                    aggregate_type="grievance", aggregate_id=grievance.id,
+                    event_type="execution.sla_escalated",
+                    payload={"grievance_id": str(grievance.id), "status": "escalated",
+                             "escalation_after_days": escalation_days},
+                ))
+                return True
+
+            if sla.status == "warning" and sla.target_at > now:
+                continue
+            warning_at = sla.warning_at or (sla.target_at - timedelta(hours=24))
+            if sla.target_at > now and warning_at > now:
+                continue
+
+            breached = sla.target_at <= now
+            if breached:
+                sla.status = "breached"
+                sla.breached_at = sla.breached_at or now
+                event_type = "execution.sla_alert"
+                payload_status = "breached"
+                action = "execution.sla_breached"
+            else:
+                sla.status = "warning"
+                sla.warning_at = now
+                event_type = "execution.sla_alert"
+                payload_status = "warning"
+                action = "execution.sla_warning"
+
+            with _trace("sla_escalation"):
+                db.add(AuditLog(
+                    actor_type="system", action=action, subject_type="grievance",
+                    subject_id=grievance.id,
+                    policy_reference=str(sla.policy_version_id) if sla.policy_version_id else None,
+                    after_snapshot={"status": payload_status, "target_at": sla.target_at.isoformat()},
+                ))
+            db.add(OutboxEvent(
+                aggregate_type="grievance", aggregate_id=grievance.id,
+                event_type=event_type,
+                payload={"grievance_id": str(grievance.id), "status": payload_status,
+                         "escalation_after_days": int(snapshot.get("escalation_after_days") or 0)},
+            ))
+            return True
+    return False
+
+
+def _trace(name):
+    from backend.app.agents.tracing import trace_step
+    return trace_step(name)

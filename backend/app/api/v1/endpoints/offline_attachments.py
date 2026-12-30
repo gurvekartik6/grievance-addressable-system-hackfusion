@@ -33,6 +33,7 @@ class Initiate(BaseModel):
     content_type: str = Field(min_length=1, max_length=120)
     size_bytes: int = Field(gt=0, le=MAX_SIZE)
     sha256_hash: str = Field(pattern=r"^[a-f0-9]{64}$")
+    document_type: str | None = Field(default=None, min_length=1, max_length=160)
 
 
 class PartRequest(BaseModel):
@@ -69,6 +70,8 @@ async def initiate(data: Initiate, response: Response,
         _fail(415, "Only JPEG and PNG evidence is supported")
     if not re.fullmatch(r"[^/\\\\]{1,180}", data.file_name):
         _fail(422, "Invalid file name")
+    if data.document_type is not None and not data.document_type.strip():
+        _fail(422, "Document type cannot be blank")
     await take_quota(str(actor.user_id), "offline_attachment_initiate", 10)
     async with db.begin():
         await db.execute(
@@ -81,8 +84,12 @@ async def initiate(data: Initiate, response: Response,
         ))
         if existing:
             await evidence_case(db, existing.grievance_id, actor, True)
+            attachment = await db.get(GrievanceAttachment, existing.attachment_id)
+            existing_type = ((attachment.extracted_metadata or {}).get("document_type")
+                             if attachment and isinstance(attachment.extracted_metadata, dict) else None)
             if (existing.grievance_id != data.grievance_id or existing.size_bytes != data.size_bytes
-                    or existing.sha256_hash != data.sha256_hash or existing.status == "aborted"):
+                    or existing.sha256_hash != data.sha256_hash or existing.status == "aborted"
+                    or existing_type != data.document_type):
                 _fail(409, "Attachment ID is already bound to another upload")
             return {"attachment_id": str(data.attachment_id),
                     "part_size": CHUNK_SIZE, "part_count": _part_count(existing.size_bytes),
@@ -101,9 +108,17 @@ async def initiate(data: Initiate, response: Response,
         if (photo_count or 0) + (attachment_count or 0) >= 3:
             _fail(409, "Citizen evidence limit reached")
     async with db.begin():
-        grievance, _, _ = await evidence_case(db, data.grievance_id, actor, True)
+        grievance, category, _ = await evidence_case(db, data.grievance_id, actor, True)
         if grievance.status in ('closed', 'resolved', 'disputed', 'resolution_proposed'):
             _fail(409, 'Evidence upload is unavailable in the current grievance state')
+        if data.document_type:
+            from backend.app.services.governance import active_policy
+            from backend.app.domain.policy import category_policy
+            policy = await active_policy(db, category.id)
+            config = category_policy(policy.rules, category)
+            required = {str(value).casefold() for value in config.get("required_documents", [])}
+            if required and data.document_type.casefold() not in required:
+                _fail(422, "Document type is not required by the active department policy")
     key = f"grievances/{data.grievance_id}/evidence/{uuid4().hex}"
     upload_id = await asyncio.to_thread(
         object_storage.create_multipart, key, data.content_type.lower(),
@@ -114,9 +129,17 @@ async def initiate(data: Initiate, response: Response,
         async with db.begin():
             await db.execute(text("SELECT pg_advisory_xact_lock(hashtext(:key))"),
                              {"key": "offline-evidence:" + str(data.grievance_id)})
-            grievance, _, _ = await evidence_case(db, data.grievance_id, actor, True)
+            grievance, category, _ = await evidence_case(db, data.grievance_id, actor, True)
             if grievance.status in ('closed', 'resolved', 'disputed', 'resolution_proposed'):
                 _fail(409, 'Evidence upload is unavailable in the current grievance state')
+            if data.document_type:
+                from backend.app.services.governance import active_policy
+                from backend.app.domain.policy import category_policy
+                policy = await active_policy(db, category.id)
+                config = category_policy(policy.rules, category)
+                required = {str(value).casefold() for value in config.get("required_documents", [])}
+                if required and data.document_type.casefold() not in required:
+                    _fail(422, "Document type is not required by the active department policy")
             existing = await db.scalar(select(OfflineAttachmentUpload).where(
                 OfflineAttachmentUpload.attachment_id == attachment_id))
             if existing:
@@ -139,7 +162,7 @@ async def initiate(data: Initiate, response: Response,
                 uploaded_by_user_id=actor.user_id, object_key=key,
                 original_filename=data.file_name, content_type=data.content_type.lower(),
                 size_bytes=data.size_bytes, sha256_hash=data.sha256_hash,
-                processing_status="uploading",
+                processing_status="uploading", extracted_metadata={"document_type": data.document_type},
             ))
             db.add(OfflineAttachmentUpload(
                 id=uuid4(), grievance_id=data.grievance_id,
@@ -158,6 +181,30 @@ async def initiate(data: Initiate, response: Response,
         raise
     return {"attachment_id": str(attachment_id), "part_size": CHUNK_SIZE,
             "part_count": _part_count(data.size_bytes), "status": "initiated"}
+
+
+
+@router.get("/citizen/grievances/{grievance_id}/evidence-requirements")
+async def evidence_requirements(grievance_id: UUID, response: Response,
+                                actor=Depends(principal), db=Depends(get_db_session)):
+    response.headers["Cache-Control"] = "no-store"
+    async with db.begin():
+        grievance, category, _ = await evidence_case(db, grievance_id, actor, True)
+        from backend.app.services.governance import active_policy
+        from backend.app.domain.policy import category_policy
+        policy = await active_policy(db, category.id)
+        config = category_policy(policy.rules, category)
+        required = list(config.get("required_documents", []))
+        rows = (await db.scalars(select(EvidenceRecord.provenance["document_type"].astext).where(
+            EvidenceRecord.subject_type == "grievance",
+            EvidenceRecord.subject_id == grievance.id,
+            EvidenceRecord.source_type == "CITIZEN_UPLOAD",
+            EvidenceRecord.provenance["document_type"].astext.is_not(None),
+            EvidenceRecord.verification_status != "rejected",
+        ))).all()
+        uploaded = sorted({str(value) for value in rows if value})
+    return {"required_documents": required, "uploaded_document_types": uploaded,
+            "policy_version": "V" + str(policy.version)}
 
 
 @router.post("/offline/attachments/{attachment_id}/part-url")
@@ -299,6 +346,7 @@ async def complete(attachment_id: UUID, data: Complete, response: Response,
             source_reference=key, content_hash=sanitized_hash,
             summary="Citizen-uploaded public infrastructure evidence; unverified.",
             provenance={"object_key": key, "attachment_id": str(attachment_id),
+                        "document_type": (attachment.extracted_metadata or {}).get("document_type"),
                         "storage": "private_s3"},
             verification_status="unverified",
         ))

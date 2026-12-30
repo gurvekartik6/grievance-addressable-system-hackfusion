@@ -3,15 +3,62 @@ from datetime import datetime, timezone
 from uuid import uuid4
 from fastapi import HTTPException
 from sqlalchemy import select, or_, and_, cast, String
-from backend.app.models.registry import (Grievance, GrievanceCategory, GrievanceDepartment, PolicyVersion, HumanReview, AuditLog, OutboxEvent, GrievanceStatusHistory, CitizenDispute)
-from backend.app.domain.policy import evaluate
+from backend.app.models.registry import (Grievance, GrievanceCategory, GrievanceDepartment, PolicyVersion, HumanReview, AuditLog, OutboxEvent, GrievanceStatusHistory, CitizenDispute, EvidenceRecord)
+from backend.app.domain.policy import evaluate, category_policy
 from backend.app.services.worker_isolation import case_filter
 
 async def active_policy(db, category_id):
+    """Prefer the department policy; retain category-level release compatibility."""
     now = datetime.now(timezone.utc)
-    rows = (await db.scalars(select(PolicyVersion).where(PolicyVersion.policy_key==f'category:{category_id}', PolicyVersion.status=='active', PolicyVersion.effective_from<=now, or_(PolicyVersion.effective_until.is_(None),PolicyVersion.effective_until>now)).limit(2))).all()
-    if len(rows)!=1: raise HTTPException(409,'Policy unavailable or ambiguous')
+    category = await db.get(GrievanceCategory, category_id)
+    if category is None or category.responsible_department_id is None:
+        raise HTTPException(409, "Category routing unavailable")
+    department_key = f"department:{category.responsible_department_id}"
+    department_rows = (await db.scalars(select(PolicyVersion).where(
+        PolicyVersion.policy_key == department_key,
+        PolicyVersion.status == "active",
+        PolicyVersion.effective_from <= now,
+        or_(PolicyVersion.effective_until.is_(None), PolicyVersion.effective_until > now),
+    ).order_by(PolicyVersion.version.desc()).limit(2))).all()
+    if len(department_rows) > 1:
+        raise HTTPException(409, "Department policy unavailable or ambiguous")
+    if department_rows:
+        try:
+            category_policy(department_rows[0].rules, category)
+        except ValueError as exc:
+            raise HTTPException(409, "Department policy does not cover this category") from exc
+        return department_rows[0]
+    rows = (await db.scalars(select(PolicyVersion).where(
+        PolicyVersion.policy_key == f"category:{category_id}",
+        PolicyVersion.status == "active",
+        PolicyVersion.effective_from <= now,
+        or_(PolicyVersion.effective_until.is_(None), PolicyVersion.effective_until > now),
+    ).limit(2))).all()
+    if len(rows) != 1:
+        raise HTTPException(409, "Policy unavailable or ambiguous")
     return rows[0]
+
+
+async def require_policy_evidence(db, grievance, category, policy):
+    """Fail closed until every policy-required evidence type is uploaded."""
+    try:
+        config = category_policy(policy.rules, category)
+    except ValueError as exc:
+        raise HTTPException(409, "Department policy is unavailable") from exc
+    required = {str(value).strip().casefold() for value in config.get("required_documents", [])}
+    if not required:
+        return
+    rows = (await db.scalars(select(EvidenceRecord.provenance["document_type"].astext).where(
+        EvidenceRecord.subject_type == "grievance",
+        EvidenceRecord.subject_id == grievance.id,
+        EvidenceRecord.source_type == "CITIZEN_UPLOAD",
+        EvidenceRecord.provenance["document_type"].astext.is_not(None),
+        EvidenceRecord.verification_status != "rejected",
+    ))).all()
+    present = {str(value).strip().casefold() for value in rows if value}
+    missing = sorted(required - present)
+    if missing:
+        raise HTTPException(409, "Required evidence is missing: " + ", ".join(missing))
 
 async def context(db, grievance_id):
     g=await db.scalar(select(Grievance).where(Grievance.id==grievance_id,case_filter()).with_for_update())
@@ -42,6 +89,7 @@ async def open_review(db, grievance_id, version, actor, *, transaction=True):
         p=await active_policy(db,c.id)
         try: result=evaluate(p.rules,g,c)
         except ValueError as e: raise HTTPException(409,str(e)) from e
+        await require_policy_evidence(db, g, c, p)
         transition(db,g,'human_review',actor,p,'review.requested')
         r=HumanReview(id=uuid4(),subject_type='grievance',subject_id=g.id,review_type='assignment',evidence_snapshot={**result,'policy_id':str(p.id),'policy_version':p.version,'department_id':str(d),'grievance_version':g.version})
         db.add(r)
@@ -70,6 +118,7 @@ async def decide(db, review_id, data, actor, *, transaction=True):
         try: result=evaluate(p.rules,g,c)
         except ValueError as e: raise HTTPException(409,str(e)) from e
         if not snapshot_matches(r.evidence_snapshot,p,d,result): raise HTTPException(409,'Policy or routing changed; review blocked')
+        await require_policy_evidence(db, g, c, p)
         r.status='completed'; r.decision=data.decision; r.decision_reason=data.reason_code; r.assigned_reviewer_id=actor.user_id; r.reviewed_at=datetime.now(timezone.utc)
         r.evidence_snapshot={**r.evidence_snapshot,'decision_reason_summary':getattr(data,'reason_summary',data.reason_code)}
         target='assignment_pending' if data.decision=='approve_for_assignment' else 'triage'
@@ -107,6 +156,7 @@ async def prepare_review(db, grievance_id, version, actor):
         p=await active_policy(db,c.id)
         try: evaluate(p.rules,g,c)
         except ValueError: raise HTTPException(409,'Unsupported policy')
+        await require_policy_evidence(db, g, c, p)
         if g.status=='submitted':
             transition(db,g,'enrichment_pending',actor,p,'enrichment.started')
         if g.status=='enrichment_pending':

@@ -10,7 +10,7 @@ receive=nodes['Receive assignment event']
 receive['parameters']['path']='jansahayak-lifecycle'
 receive['webhookId']='f256410b-2729-4ad2-88de-9695214701af'
 validate=nodes['Validate event contract']['parameters']
-validate['jsCode']=validate['jsCode'].replace("'lifecycle.closed'", """'lifecycle.closed','execution.sla_breached','offline.submitted','exotel.submitted'""").replace(
+validate['jsCode']=validate['jsCode'].replace("'lifecycle.closed'", """'lifecycle.closed','execution.sla_breached','execution.sla_escalated','offline.submitted','exotel.submitted'""").replace(
     'const valid =',"""const stamp=headers['x-jansahayak-timestamp'];
 const signature=headers['x-jansahayak-signature'];
 const valid = /^\\d{10,12}$/.test(stamp) && /^sha256=[a-f0-9]{64}$/.test(signature)

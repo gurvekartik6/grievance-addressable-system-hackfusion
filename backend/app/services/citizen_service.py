@@ -158,21 +158,40 @@ class CitizenService:
             metadata=category.policy_metadata
             record=metadata.get('record') if isinstance(metadata,dict) else None
             imported_protection=bool((metadata is not None and not isinstance(metadata,dict)) or (isinstance(metadata,dict) and 'record' in metadata and (not isinstance(record,dict) or record.get('sensitive')!='FALSE' or record.get('identity_hiding')!='FALSE')))
-            protected=bool(category.sensitive or category.identity_hiding or imported_protection or protected_description(fields['description']))
+            from backend.app.services.governance import active_policy
+            from backend.app.domain.policy import category_policy
+            policy = await active_policy(self.db, category.id)
+            try:
+                policy_settings = category_policy(policy.rules, category)
+            except ValueError as exc:
+                raise HTTPException(409, 'Department policy configuration unavailable') from exc
+            protected=bool(
+                category.sensitive or category.identity_hiding or imported_protection
+                or policy_settings.get('sensitive') or policy_settings.get('identity_hiding')
+                or protected_description(fields['description'])
+            )
             if external and protected:
                 raise HTTPException(409,'Continue securely in the portal')
             department = await self.db.scalar(select(Department).where(Department.id==category.responsible_department_id).with_for_update(read=True).execution_options(populate_existing=True))
             if department is None or not department.is_active:
                 raise HTTPException(409,'Department unavailable')
             now = datetime.now(timezone.utc)
+            sla_days = int(policy_settings.get('sla_days') or category.sla_days or 0)
+            warning_hours = int(policy_settings.get('warning_hours') or 24)
+            escalation_days = int(policy_settings.get('escalation_days') or 0)
+            required_documents = list(policy_settings.get('required_documents') or [])
             try:
-                due = sla_due(now, category.sla_days)
-            except ValueError as exc:
+                due = sla_due(now, sla_days)
+            except (ValueError, TypeError) as exc:
                 raise HTTPException(409,'SLA configuration unavailable') from exc
             from backend.app.agents.local_intelligence import master_priority
             from backend.app.agents.intake_hints import review_priority
             base_priority=master_priority(category,fields['description'])
             priority=review_priority(base_priority,fields['description'],protected=protected)
+            policy_priority = policy_settings.get('priority')
+            if policy_priority in {'low', 'normal', 'medium', 'high', 'critical'}:
+                rank = {'low': 0, 'normal': 1, 'medium': 2, 'high': 3, 'critical': 4}
+                priority = max((priority, policy_priority), key=lambda value: rank[value])
             from backend.app.agents.locality_catalog import locality_display
             normalized_locality=locality_display(fields['locality_reference'])
             if not normalized_locality or len(normalized_locality)>100:
@@ -184,10 +203,17 @@ class CitizenService:
                 location_data=({'latitude':fields['latitude'],'longitude':fields['longitude'],
                     'landmark':fields['locality_reference']} if fields.get('latitude') is not None else None),
                 status='submitted',submitted_at=now,due_at=due,
-                is_sensitive=bool(category.sensitive or imported_protection or protected_description(fields['description'])),identity_hidden=bool(category.identity_hiding or imported_protection or protected_description(fields['description'])),version=1)
+                is_sensitive=bool(category.sensitive or imported_protection or policy_settings.get('sensitive') or protected_description(fields['description'])),
+                identity_hidden=bool(category.identity_hiding or imported_protection or policy_settings.get('identity_hiding') or protected_description(fields['description'])),
+                extra_data={'department_policy': {
+                    'policy_version_id': str(policy.id), 'policy_version': policy.version,
+                    'required_documents': required_documents,
+                    'require_human_review': bool(policy_settings.get('require_human_review', True)),
+                }},
+                version=1)
             if external and call_answers is not None:
                 keys=('issue','locality_and_landmark','duration','people_affected','immediate_danger')
-                g.extra_data={'call_intake':dict(zip(keys,call_answers,strict=True))}
+                g.extra_data={**(g.extra_data or {}),'call_intake':dict(zip(keys,call_answers,strict=True))}
             self.db.add(g)
             await self.db.flush()
             if data.public_sharing_consent:
@@ -202,7 +228,19 @@ class CitizenService:
                         action='community.public_consent_granted',subject_type='grievance',subject_id=g.id))
             self.db.add_all([
                 GrievanceDepartment(grievance_id=g.id,department_id=department.id,involvement_type='primary',confirmation_status='suggested'),
-                SLARecord(grievance_id=g.id,target_at=due,calculation_snapshot={'sla_days':category.sla_days,'basis':'calendar_days','base_priority':base_priority,'reported_impact_review_priority':priority}),
+                SLARecord(
+                    grievance_id=g.id, target_at=due,
+                    warning_at=due-timedelta(hours=warning_hours),
+                    policy_version_id=policy.id,
+                    calculation_snapshot={
+                        'sla_days': sla_days, 'warning_hours': warning_hours,
+                        'escalation_after_days': escalation_days,
+                        'required_documents': required_documents,
+                        'basis': 'calendar_days', 'base_priority': base_priority,
+                        'reported_impact_review_priority': priority,
+                        'policy_key': policy.policy_key, 'policy_version': policy.version,
+                    },
+                ),
                 GrievanceStatusHistory(grievance_id=g.id,new_status='submitted',changed_by_user_id=self.user_id),
                 AuditLog(actor_user_id=self.user_id,actor_type='citizen',action='grievance.submitted',subject_type='grievance',subject_id=g.id),
                 OutboxEvent(aggregate_type='grievance',aggregate_id=g.id,event_type='grievance.submitted',payload={'grievance_id':str(g.id),'version':1,

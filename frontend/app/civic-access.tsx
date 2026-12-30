@@ -66,6 +66,8 @@ function OfflineAttachmentPanel(props:CaseProps) {
  const t=(key:string)=>tr(props.lang,key);
  const [caseId,CaseId]=useState('');
  const [file,FileState]=useState<File|null>(null);
+ const [documentType,DocumentType]=useState('');
+ const [requirements,Requirements]=useState<{required_documents:string[];uploaded_document_types:string[]}>({required_documents:[],uploaded_document_types:[]});
  const [passphrase,Passphrase]=useState('');
  const [binding,Binding]=useState('');
  const [rows,Rows]=useState<OfflineAttachment[]>([]);
@@ -74,15 +76,27 @@ function OfflineAttachmentPanel(props:CaseProps) {
  useEffect(()=>{let active=true;draftSlot(props.token).then(value=>{if(active)Binding(value)}).catch(()=>{if(active)Message('Offline account binding unavailable.')});return()=>{active=false}},[props.token]);
  async function refresh(){if(!binding)return;Rows(await listOfflineAttachments(binding))}
  useEffect(()=>{void refresh().catch(()=>Message('Could not read local evidence queue.'))},[binding]);
+ useEffect(()=>{
+  let active=true;
+  Requirements({required_documents:[],uploaded_document_types:[]});
+  DocumentType('');
+  if(!caseId)return;
+  request<{required_documents:string[];uploaded_document_types:string[]}>(props.token,
+   '/citizen/grievances/'+encodeURIComponent(caseId)+'/evidence-requirements')
+   .then(value=>{if(active){Requirements(value);DocumentType(value.required_documents[0]||'')}})
+   .catch(()=>{if(active)Message('Could not load the active evidence requirements.')});
+  return()=>{active=false};
+ },[caseId,props.token]);
  async function stage(){
   if(!file||!caseId||passphrase.length<12||!binding)return;
+  if(requirements.required_documents.length&&!documentType){Message('Choose one of the required evidence types.');return;}
   Busy(true);Message('');
   try{
    if(await hasOfflineDeviceEncryption())await unlockOfflineDevice(passphrase);
    else await initializeOfflineDevice(passphrase);
    const encryptedBlob=await encryptOfflineBlob(file,passphrase);
    await stageOfflineAttachment({attachmentId:crypto.randomUUID(),accountBinding:binding,
-    operationId:crypto.randomUUID(),grievanceId:caseId,file,encryptedBlob});
+    operationId:crypto.randomUUID(),grievanceId:caseId,file,documentType:documentType||null,encryptedBlob});
    FileState(null);await refresh();Message('Evidence encrypted and saved on this device. It has not reached the department yet.');
   }catch(error){Message(error instanceof Error?error.message:'Could not stage evidence.')}
   finally{Busy(false)}
@@ -91,18 +105,29 @@ function OfflineAttachmentPanel(props:CaseProps) {
   if(!props.online||!binding||passphrase.length<12)return;
   Busy(true);Message('');
   try{const result=await synchronizeOfflineAttachments({accountBinding:binding,passphrase,token:props.token});
-   await refresh();Message(result.uploaded+' uploaded; '+result.deferred+' waiting to resume.');
+   await refresh();
+   const latest=await request<{required_documents:string[];uploaded_document_types:string[]}>(props.token,
+    '/citizen/grievances/'+encodeURIComponent(caseId)+'/evidence-requirements').catch(()=>requirements);
+   Requirements(latest);
+   Message(result.uploaded+' uploaded; '+result.deferred+' waiting to resume.');
   }catch{Message('Upload outcome is unknown. Reconnect and retry; the same attachment ID will resume the multipart upload.')}
   finally{Busy(false)}
  }
  return <details className="workspace-detail"><summary>{t('Encrypted offline evidence uploads')}</summary>
   <p>{t('Stage evidence while offline. Upload resumes in parts after reconnecting. Evidence remains unverified until reviewed.')}</p>
   <label>{t('Choose grievance')}<select value={caseId} onChange={e=>CaseId(e.target.value)}><option value="">{t('Select grievance')}</option>{props.cases.map(item=><option key={item.id} value={item.id}>{item.reference}</option>)}</select></label>
+  {requirements.required_documents.length>0&&<div>
+   <p>{t('Required evidence types')}: {requirements.required_documents.map(type=>type+' · '+(requirements.uploaded_document_types.some(value=>value.toLowerCase()===type.toLowerCase())?t('Uploaded'):t('Missing'))).join(', ')}</p>
+   <label>{t('Evidence type')}<select value={documentType} onChange={e=>DocumentType(e.target.value)}>
+    <option value="">{t('Select required evidence type')}</option>
+    {requirements.required_documents.map(type=><option key={type} value={type}>{t(type)}</option>)}
+   </select></label>
+  </div>}
   <label>{t('Evidence image')}<input type="file" accept="image/jpeg,image/png" onChange={e=>FileState(e.target.files?.[0]||null)}/></label>
   <label>{t('Device passphrase (12+ characters)')}<input type="password" autoComplete="new-password" value={passphrase} onChange={e=>Passphrase(e.target.value)}/></label>
-  <div className="civic-access-row"><button type="button" disabled={busy||!file||!caseId||passphrase.length<12||!binding} onClick={()=>void stage()}>{t('Encrypt and save offline')}</button>
+  <div className="civic-access-row"><button type="button" disabled={busy||!file||!caseId||passphrase.length<12||!binding||(requirements.required_documents.length>0&&!documentType)} onClick={()=>void stage()}>{t('Encrypt and save offline')}</button>
   <button type="button" disabled={busy||!props.online||!rows.some(row=>row.state!=='uploaded')||passphrase.length<12} onClick={()=>void sync()}>{t('Resume evidence uploads')}</button></div>
-  {rows.map(row=><p key={row.attachmentId}>{row.fileName} · {row.state} · {row.uploadedBytes}/{row.size} bytes</p>)}
+  {rows.filter(row=>row.grievanceId===caseId).map(row=><p key={row.attachmentId}>{row.fileName} · {row.documentType||t('General evidence')} · {row.state} · {row.uploadedBytes}/{row.size} bytes</p>)}
   <p role="status">{t(message)}</p>
  </details>;
 }

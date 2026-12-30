@@ -4,7 +4,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.exc import IntegrityError
 
 from backend.app.core.auth import Principal, principal
@@ -31,7 +31,7 @@ class CategoryPolicy(BaseModel):
     sla_days: int = Field(ge=1, le=365)
     warning_hours: int = Field(default=24, ge=1, le=720)
     priority: str = Field(default="normal", pattern=r"^(low|normal|medium|high|critical)$")
-    required_documents: list[str] = Field(default_factory=list, max_length=30)
+    required_documents: list[str] = Field(default_factory=list, max_length=3)
     sensitive: bool = False
     identity_hiding: bool = False
     auto_resolution_allowed: bool = False
@@ -49,6 +49,8 @@ def validate_policy(categories: list[CategoryPolicy]) -> None:
     if len(codes) != len(set(codes)):
         raise HTTPException(422, "Category codes must be unique within a department")
     for item in categories:
+        if item.warning_hours > item.sla_days * 24:
+            raise HTTPException(422, "Warning period cannot exceed the category SLA")
         if (item.sensitive or item.identity_hiding or item.require_human_review) and item.auto_resolution_allowed:
             raise HTTPException(422, "Sensitive, identity-hidden or human-review categories cannot allow automatic resolution")
         docs = [value.strip() for value in item.required_documents]
@@ -82,6 +84,34 @@ def serialize(row: PolicyVersion | None):
     }
 
 
+def category_view(category: GrievanceCategory) -> dict:
+    metadata = category.policy_metadata if isinstance(category.policy_metadata, dict) else {}
+    configured = metadata.get("department_policy") if isinstance(metadata.get("department_policy"), dict) else {}
+    imported = metadata.get("record") if isinstance(metadata.get("record"), dict) else {}
+    priority = configured.get("priority") or str(imported.get("default_priority") or "normal").lower()
+    return {
+        "code": category.code, "name": category.name, "description": category.description or "",
+        "sla_days": int(configured.get("sla_days") or category.sla_days or 7),
+        "warning_hours": int(configured.get("warning_hours") or 24),
+        "priority": priority if priority in {"low", "normal", "medium", "high", "critical"} else "normal",
+        "required_documents": list(configured.get("required_documents") or []),
+        "sensitive": bool(category.sensitive), "identity_hiding": bool(category.identity_hiding),
+        "auto_resolution_allowed": bool(category.auto_resolution_allowed),
+        "require_human_review": bool(configured.get("require_human_review", category.sensitive or category.identity_hiding or not category.auto_resolution_allowed)),
+        "escalation_days": int(configured.get("escalation_days") or 0),
+    }
+
+
+async def validate_coverage(session, department_id: UUID, categories: list[CategoryPolicy]) -> None:
+    existing = (await session.scalars(select(GrievanceCategory).where(
+        GrievanceCategory.responsible_department_id == department_id
+    ))).all()
+    configured = {item.code.upper() for item in categories}
+    missing = sorted(category.code for category in existing if category.code.upper() not in configured)
+    if missing:
+        raise HTTPException(422, "Policy must include every existing department category: " + ", ".join(missing))
+
+
 @router.get("/admin/staff-departments/{department_id}/policy")
 async def read_department_policy(department_id: UUID, actor: Principal = Depends(principal), session=Depends(get_db_session)):
     require_admin(actor)
@@ -89,7 +119,12 @@ async def read_department_policy(department_id: UUID, actor: Principal = Depends
     rows = await policy_rows(session, department_id)
     active = next((row for row in rows if row.status == "active"), None)
     draft = next((row for row in rows if row.status == "draft"), None)
-    return {"active": serialize(active), "draft": serialize(draft), "history": [serialize(row) for row in rows]}
+    catalog = (await session.scalars(select(GrievanceCategory).where(
+        GrievanceCategory.responsible_department_id == department_id
+    ).order_by(GrievanceCategory.code))).all()
+    return {"active": serialize(active), "draft": serialize(draft),
+            "history": [serialize(row) for row in rows],
+            "available_categories": [category_view(item) for item in catalog]}
 
 
 @router.put("/admin/staff-departments/{department_id}/policy")
@@ -99,6 +134,7 @@ async def save_department_policy(department_id: UUID, data: DepartmentPolicyInpu
     async with session.begin():
         department = await get_department(session, department_id)
         key = policy_key(department_id)
+        await session.execute(text("SELECT pg_advisory_xact_lock(hashtext(:key))"), {"key": key})
         draft = await session.scalar(
             select(PolicyVersion).where(PolicyVersion.policy_key == key, PolicyVersion.status == "draft")
             .order_by(PolicyVersion.version.desc()).with_for_update()
@@ -109,6 +145,7 @@ async def save_department_policy(department_id: UUID, data: DepartmentPolicyInpu
                                   rules={"schema_version": 1}, created_by_user_id=actor.user_id)
             session.add(draft)
         draft.rules = {
+            "policy_type": "department_scoped",
             "schema_version": 1,
             "department_id": str(department.id),
             "department_code": department.code,
@@ -132,8 +169,11 @@ async def validate_department_policy(department_id: UUID, actor: Principal = Dep
     if draft is None:
         raise HTTPException(404, "Save a policy draft before validating it")
     try:
+        if draft.rules.get("policy_type") != "department_scoped":
+            raise HTTPException(422, "Draft uses an unsupported policy schema; save it again before validation")
         parsed = DepartmentPolicyInput.model_validate({"categories": draft.rules.get("categories", [])})
         validate_policy(parsed.categories)
+        await validate_coverage(session, department_id, parsed.categories)
     except Exception as exc:
         if isinstance(exc, HTTPException):
             raise
@@ -148,14 +188,18 @@ async def activate_department_policy(department_id: UUID, actor: Principal = Dep
     async with session.begin():
         department = await get_department(session, department_id)
         key = policy_key(department_id)
+        await session.execute(text("SELECT pg_advisory_xact_lock(hashtext(:key))"), {"key": key})
         draft = await session.scalar(
             select(PolicyVersion).where(PolicyVersion.policy_key == key, PolicyVersion.status == "draft")
             .order_by(PolicyVersion.version.desc()).with_for_update()
         )
         if draft is None:
             raise HTTPException(404, "No department policy draft is available")
+        if draft.rules.get("policy_type") != "department_scoped":
+            raise HTTPException(422, "Draft uses an unsupported policy schema; save it again before activation")
         parsed = DepartmentPolicyInput.model_validate({"categories": draft.rules.get("categories", [])})
         validate_policy(parsed.categories)
+        await validate_coverage(session, department.id, parsed.categories)
         category_map = {}
         for item in parsed.categories:
             code = item.code.upper()
@@ -177,15 +221,29 @@ async def activate_department_policy(department_id: UUID, actor: Principal = Dep
                 category.sensitive = item.sensitive
                 category.identity_hiding = item.identity_hiding
                 category.auto_resolution_allowed = item.auto_resolution_allowed
-            category.policy_metadata = {
-                "department_policy_version": draft.version,
-                "required_documents": item.required_documents,
-                "warning_hours": item.warning_hours,
-                "priority": item.priority,
-                "require_human_review": item.require_human_review,
-                "escalation_days": item.escalation_days,
+            # Preserve imported master metadata because AI agents use it as an independent safety veto.
+            metadata = category.policy_metadata if isinstance(category.policy_metadata, dict) else {
+                "legacy_policy_metadata": category.policy_metadata
             }
-            category_map[code] = (category, item)
+            imported = metadata.get("record") if isinstance(metadata.get("record"), dict) else {}
+            imported_sensitive = imported.get("sensitive") != "FALSE" if imported else False
+            imported_identity_hiding = imported.get("identity_hiding") != "FALSE" if imported else False
+            effective_sensitive = bool(item.sensitive or category.sensitive or imported_sensitive)
+            effective_identity_hiding = bool(item.identity_hiding or category.identity_hiding or imported_identity_hiding)
+            category.sensitive = effective_sensitive
+            category.identity_hiding = effective_identity_hiding
+            category.auto_resolution_allowed = bool(
+                item.auto_resolution_allowed and not effective_sensitive and not effective_identity_hiding
+            )
+            effective = item.model_dump() | {
+                "code": code, "sensitive": effective_sensitive,
+                "identity_hiding": effective_identity_hiding,
+                "auto_resolution_allowed": category.auto_resolution_allowed,
+            }
+            category.policy_metadata = {
+                **metadata, "department_policy": {"version": draft.version, **effective},
+            }
+            category_map[code] = (category, item, effective)
 
         open_grievances = (await session.scalars(
             select(Grievance).join(GrievanceCategory, Grievance.category_id == GrievanceCategory.id)
@@ -198,13 +256,20 @@ async def activate_department_policy(department_id: UUID, actor: Principal = Dep
             config = category_map.get(category.code) if category else None
             if config is None:
                 continue
-            _, item = config
+            _, item, effective = config
             submitted = grievance.submitted_at or grievance.created_at
             target_at = submitted + timedelta(days=item.sla_days)
             grievance.due_at = target_at
-            grievance.priority = item.priority
-            grievance.is_sensitive = item.sensitive
-            grievance.identity_hidden = item.identity_hiding
+            priority_rank = {"low": 0, "normal": 1, "medium": 2, "high": 3, "critical": 4}
+            current_priority = grievance.priority if grievance.priority in priority_rank else "normal"
+            grievance.priority = max((current_priority, item.priority), key=lambda value: priority_rank[value])
+            grievance.is_sensitive = bool(grievance.is_sensitive or effective["sensitive"])
+            grievance.identity_hidden = bool(grievance.identity_hidden or effective["identity_hiding"])
+            extra = grievance.extra_data if isinstance(grievance.extra_data, dict) else {}
+            grievance.extra_data = {**extra, "department_policy": {
+                "version": draft.version, "required_documents": item.required_documents,
+                "require_human_review": item.require_human_review,
+            }}
             record = await session.scalar(select(SLARecord).where(SLARecord.grievance_id == grievance.id).with_for_update())
             if record is None:
                 record = SLARecord(grievance_id=grievance.id, target_at=target_at,
@@ -212,14 +277,18 @@ async def activate_department_policy(department_id: UUID, actor: Principal = Dep
                     status="breached" if target_at <= now else "on_track",
                     policy_version_id=draft.id,
                     calculation_snapshot={"department_policy_version": draft.version, "sla_days": item.sla_days,
-                                          "warning_hours": item.warning_hours, "submission_date_preserved": submitted.isoformat()})
+                                          "warning_hours": item.warning_hours, "escalation_after_days": item.escalation_days,
+                                          "required_documents": item.required_documents,
+                                          "submission_date_preserved": submitted.isoformat()})
                 session.add(record)
             else:
                 record.target_at = target_at
                 record.warning_at = target_at - timedelta(hours=item.warning_hours)
                 record.policy_version_id = draft.id
                 record.calculation_snapshot = {"department_policy_version": draft.version, "sla_days": item.sla_days,
-                                               "warning_hours": item.warning_hours, "submission_date_preserved": submitted.isoformat()}
+                                               "warning_hours": item.warning_hours, "escalation_after_days": item.escalation_days,
+                                               "required_documents": item.required_documents,
+                                               "submission_date_preserved": submitted.isoformat()}
                 if record.breached_at or target_at <= now:
                     record.status = "breached"
                     record.breached_at = record.breached_at or now

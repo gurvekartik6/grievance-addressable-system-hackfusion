@@ -21,11 +21,11 @@ from backend.app.models.registry import Grievance,GrievanceCategory,Notification
 logger=logging.getLogger(__name__)
 
 EVENT='communication.live'
-EVENTS=frozenset({'lifecycle.resolution_proposed','execution.assignment_acknowledged','execution.assignment_unavailable','grievance.submitted','execution.officer_designated','execution.officer_reassigned','execution.sla_alert','lifecycle.resolved','lifecycle.reopened','lifecycle.clarification_requested','lifecycle.closed'})
+EVENTS=frozenset({'lifecycle.resolution_proposed','execution.assignment_acknowledged','execution.assignment_unavailable','grievance.submitted','execution.officer_designated','execution.officer_reassigned','execution.sla_alert','execution.sla_escalated','lifecycle.resolved','lifecycle.reopened','lifecycle.clarification_requested','lifecycle.closed'})
 ASSIGNMENTS=frozenset({'execution.officer_designated','execution.officer_reassigned'})
 
 WORKFLOW_EVENTS=EVENTS | {'execution.assignment_acknowledged','execution.assignment_unavailable',
-    'execution.sla_alert','lifecycle.resolution_proposed','lifecycle.resolved'}
+    'execution.sla_alert','execution.sla_escalated','lifecycle.resolution_proposed','lifecycle.resolved'}
 
 def eligible(g,c):
     from backend.app.agents.assistance import protected_description
@@ -115,6 +115,8 @@ async def enqueue(db,event,g,channel,*,citizen_id=None,user_id=None,binding=None
             kind=meta['origin']+'.submitted'
         elif kind=='execution.sla_alert' and meta.get('status')=='breached':
             kind='execution.sla_breached'
+        elif kind=='execution.sla_escalated':
+            kind='execution.sla_escalated'
         route={'workflow_kind':kind}
     nid=uuid5(NAMESPACE_URL,f'jansahayak:live:{event.id}:{channel}:{citizen_id or user_id or "workflow"}')
     row=await db.scalar(insert(Notification).values(id=nid,citizen_id=citizen_id,recipient_user_id=user_id,channel=channel,template_key=event.event_type,status='pending',payload={**route,'simulated':False,'event_id':str(event.id),'grievance_id':str(g.id),**({'binding':binding} if binding else {})}).on_conflict_do_nothing(index_elements=['id']).returning(Notification.id))
