@@ -5,6 +5,7 @@ import '../styles/civic-components.css';
 import '../styles/workspace-pages.css';
 import '../styles/visual-refresh.css';
 import '../styles/workspace-shell-polish.css';
+import '../styles/geographic-map.css';
 import {SessionProvider} from './session';
 import {ToastProvider} from './toast';
 import {PwaProvider} from './pwa-provider';
