@@ -296,7 +296,7 @@ async def request_support(db,gid,data,actor,accept=False,cancel=False):
         g.version+=1
         details={'department_id':str(target),'version':g.version}
         if event=='execution.support_requested':
-            details.update({'justification':justification,'required_action':required_action})
+            details.update({'justification':justification,'required_action':required_action,'requesting_department_id':str(d)})
         record(db,g,actor,p,event,details)
         return {'version':g.version,'status':'cancelled' if cancel else 'confirmed' if accept else 'suggested'}
 
