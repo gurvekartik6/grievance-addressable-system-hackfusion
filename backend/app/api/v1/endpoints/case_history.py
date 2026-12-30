@@ -23,7 +23,10 @@ async def case_history(gid:UUID,response:Response,offset:int=Query(0,ge=0,le=100
         owner=await db.scalar(select(Citizen.user_id).where(Citizen.id==g.citizen_id)) if g.citizen_id else None
         if owner!=actor.user_id: raise HTTPException(404,'Case unavailable')
     else:
-        current_access=admin or actor.allows('review:decide',d) or actor.allows('execution:write',d)
+        scoped_departments={scope for code,scope in actor.grants if code in ('review:decide','execution:write') and scope is not None}
+        supporting_access=bool(scoped_departments and await db.scalar(select(GrievanceDepartment.id).where(GrievanceDepartment.grievance_id==gid,GrievanceDepartment.department_id.in_(scoped_departments),GrievanceDepartment.involvement_type=='supporting',GrievanceDepartment.confirmation_status.in_(['suggested','confirmed'])).limit(1)))
+        current_access=admin or actor.allows('review:decide',d) or actor.allows('execution:write',d) or supporting_access
+        sensitive_access=admin or actor.allows('review:sensitive',d) or any(actor.allows('review:sensitive',dep) for dep in scoped_departments)
         historical_access=False
         if not current_access and not field_only(actor):
             for transfer in transfer_records:
@@ -31,7 +34,7 @@ async def case_history(gid:UUID,response:Response,offset:int=Query(0,ge=0,le=100
                 if any(actor.allows(cap,UUID(str(snap[key]))) for key in ('source_department','target_department') if snap.get(key) for cap in ('review:decide','execution:write')):
                     historical_access=True;break
         if not (current_access or historical_access): raise HTTPException(404,'Case unavailable')
-        if protected and not actor.allows('review:sensitive',d): raise HTTPException(404,'Case unavailable')
+        if protected and not sensitive_access: raise HTTPException(404,'Case unavailable')
         if field_only(actor) and not await db.scalar(select(Assignment.id).where(Assignment.grievance_id==gid,Assignment.assignee_user_id==actor.user_id,Assignment.status=='assigned').limit(1)):
             raise HTTPException(404,'Case unavailable')
     def dept_allowed(value):
