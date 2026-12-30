@@ -90,3 +90,7 @@ Corrections committed on main: the helpdesk direct-call test now supplies explic
 ## Browser acceptance follow-up — 30 December 2026
 
 The backend and PostgreSQL jobs now pass. Browser acceptance next exposed that the citizen tracking-reference field updated only its exact-lookup state, while the visible case list used the workspace search state; additionally, the list search included descriptions and statuses despite the field being labeled as a tracking-reference search. The field now updates the shared search state and filters only tracking references. Rerun the complete foundation workflow against this revision.
+
+## Tracking-search browser fixture correction — 30 December 2026
+
+The browser acceptance fixture used OTHER-2 as the non-matching reference, but that reference itself contains the letter T. The one-character T search therefore correctly matched both references. The fixture now uses CASE-2 so the one-character search assertion tests a genuinely non-matching reference. No production tracking behavior was changed for this fixture correction. Rerun the full foundation workflow.
