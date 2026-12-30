@@ -1,3 +1,4 @@
+import pytest
 from backend.app.agents.assistance import rank_categories,next_citizen_step,plan_steps
 def test_multilingual_ranking():
     assert rank_categories('रस्त्यावर खड्डा आहे',{'C001','C009'})==['C001']
