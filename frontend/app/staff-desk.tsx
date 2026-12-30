@@ -14,6 +14,7 @@ import Team, { type Officer } from './team';
 import CaseActions, { type Detail } from './case-actions';
 import SupportRequests from './support-requests';
 import { SiteEvidence, JurisdictionTransfers } from './civic-access';
+import CaseActivityHistory from './case-activity-history';
 import OfflineStaffCache from './offline-staff-cache';
 import { usePwa } from './pwa-provider';
 import { encryptOfflineValue } from '../lib/offline-crypto';
@@ -203,7 +204,7 @@ export default function StaffDesk({ department, ...props }: WorkspaceProps & { d
             {selected && <div className="m45-case-detail case-reader" role="region" aria-label={selected.reference} tabIndex={-1} ref={detailPanel}><CaseActions
               key={selected.id + selected.version} {...props} item={selected} department={department}
               back={back} refresh={() => open(selected.id)} act={act}
-              /></div>}
+              /><CaseActivityHistory token={token} lang={lang} grievanceId={selected.id}/></div>}
           </div>
         ))}
       {department && show('team') && <Team {...props} />}
