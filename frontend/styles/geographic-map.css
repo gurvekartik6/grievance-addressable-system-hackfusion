@@ -21,3 +21,13 @@
 .civic-workspace .district-hotspots-wide .hotspot-area-list button{max-width:100%;white-space:normal;text-align:left}
 @media(max-width:980px){.civic-workspace .district-performance-grid{grid-template-columns:minmax(0,1fr)}.civic-workspace .district-side-panels{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:640px){.civic-workspace .district-hotspots-wide{padding:14px}.civic-workspace .district-hotspots-wide .geo-map-canvas{height:340px;min-height:300px}.civic-workspace .district-live-hotspots .geo-map-canvas{height:320px;min-height:280px}}
+
+/* District overview reading order: SLA, department performance, then full-width map. */
+.civic-workspace .district-overview-sections{display:grid;grid-template-columns:minmax(0,1fr);gap:20px;width:100%;min-width:0}
+.civic-workspace .district-sla-first,.civic-workspace .district-departments-section{width:100%;min-width:0}
+.civic-workspace .district-sla-first .sla-panel,.civic-workspace .district-departments-section .district-performance-panel{width:100%;min-width:0;box-sizing:border-box}
+.civic-workspace .district-hotspots-wide{width:100%;box-sizing:border-box;margin-top:0}
+.civic-workspace .district-hotspots-wide .geo-map-canvas{height:clamp(420px,48vw,620px);min-height:400px}
+.civic-workspace .hotspot-area-list button[aria-pressed="true"],.civic-workspace .hotspot-area-list button[data-selected="true"]{background:var(--service-deep)!important;border-color:var(--service-deep)!important;color:#fff!important;box-shadow:0 0 0 3px color-mix(in srgb,var(--service-brand) 24%,transparent),0 8px 18px #102a221f;transform:translateY(-1px)}
+.civic-workspace .hotspot-area-list button[aria-pressed="true"]:after{content:" ✓";font-weight:900}
+@media(max-width:640px){.civic-workspace .district-overview-sections{gap:14px}.civic-workspace .district-hotspots-wide .geo-map-canvas{height:380px;min-height:340px}}

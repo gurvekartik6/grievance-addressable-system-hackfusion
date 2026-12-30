@@ -15,8 +15,8 @@ export default function HotspotMap({hotspots,lang,filtered=false}:{hotspots:Repo
  return <section className="hotspot-map"><h3>{tr(lang,'Geographic hotspot overview')}</h3>
  <p>{tr(lang,'Historical aggregate counts at approximate taluka reference points; not complaint locations.')}</p>
  {!filtered&&<label>{tr(lang,'Category')}<select value={category} onChange={e=>{C(e.target.value);S('')}}><option value="">{tr(lang,'All categories')}</option>{categories.map(c=><option key={c} value={c}>{tr(lang,c)}</option>)}</select></label>}
- <RealHotspotMap points={mapped} emptyLabel={tr(lang,'No mapped areas for this selection.')}/>
- <div className="hotspot-area-list">{areas.map(([k,a])=><button type="button" key={k} className="civic-outline" aria-pressed={selected===k} onClick={()=>S(k)}>{a.name} · {a.count}{!points[k]?' · '+tr(lang,'Location unavailable'):''}</button>)}</div>
+ <RealHotspotMap points={mapped} selectedId={selected} emptyLabel={tr(lang,'No mapped areas for this selection.')}/>
+ <div className="hotspot-area-list">{areas.map(([k,a])=><button type="button" key={k} className="civic-outline" aria-pressed={selected===k} data-selected={selected===k?'true':'false'} onClick={()=>S(k)}>{a.name} · {a.count}{!points[k]?' · '+tr(lang,'Location unavailable'):''}</button>)}</div>
  {selected&&<ul>{hotspots.filter(h=>key(h.area)===selected&&(!category||h.category===category)).map(h=><li key={h.category}>{tr(lang,h.category)} · {h.count} · {h.start} – {h.end}
  {h.departments?.length?<p>{tr(lang,'Department')} · {h.departments.join(', ')}</p>:null}
  {h.recurring_categories?.length?<p>{tr(lang,'Recurring categories')} · {h.recurring_categories.join(', ')}</p>:null}

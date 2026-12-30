@@ -91,7 +91,7 @@ export function SiteLocation({lang,value,onChange}:{lang:string;value:Place;onCh
   <small>{t('OpenStreetMap and Photon receive the map area and place searches. Use public places only.')}</small>
   <div className={styles.row}><button type="button" onClick={()=>show(true)}>{t('Use current location')}</button>
   <button type="button" className="civic-outline" onClick={()=>show(false)}>{t('Open map')}</button></div>
-  <label>{t('Address or landmark')}<input maxLength={100} value={value.landmark} onChange={e=>onChange({...value,landmark:e.target.value})}/></label>
+  <label>{t('Address or landmark')}<input maxLength={100} value={value.landmark} onChange={e=>onChange({...value,landmark:e.target.value})}/></label><small role="status">{value.lat&&value.lon?t('Map location selected')+': '+Number(value.lat).toFixed(5)+', '+Number(value.lon).toFixed(5):value.landmark.trim()?t('Landmark saved; select a map point for precise geographic placement.'):t('Choose a public place or pin on the map to add the grievance location.')}</small>
   <details><summary>{t('Approximate location')}{value.lat&&value.lon?' · '+value.lat+', '+value.lon:''}</summary>
   <div className="civic-access-coords">{(['lat','lon'] as const).map(k=><label key={k}>{t(k==='lat'?'Latitude':'Longitude')}<input type="number" step="any" min={k==='lat'?-90:-180} max={k==='lat'?90:180} value={value[k]} onChange={e=>onChange({...value,[k]:e.target.value})}/></label>)}</div></details>
   <dialog ref={dialog} className={styles.sheet} aria-label={t('Approximate location')} onClose={()=>{cancel();setOpen(false);drag.current=null}} onKeyDown={e=>{if(e.key==='Enter'&&e.target instanceof HTMLInputElement)e.preventDefault()}}>

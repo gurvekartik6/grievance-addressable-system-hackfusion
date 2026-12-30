@@ -28,8 +28,8 @@ function loadLeaflet():Promise<any>{
   return leafletPromise;
 }
 
-export default function RealHotspotMap({points,emptyLabel='No publishable geographic data yet.',className=''}:{
-  points:GeographicPoint[];emptyLabel?:string;className?:string;
+export default function RealHotspotMap({points,selectedId,emptyLabel='No publishable geographic data yet.',className=''}:{
+  points:GeographicPoint[];selectedId?:string;emptyLabel?:string;className?:string;
 }){
   const node=useRef<HTMLDivElement|null>(null);
   const map=useRef<any>(null);
@@ -53,15 +53,15 @@ export default function RealHotspotMap({points,emptyLabel='No publishable geogra
         const intensity=p.count/maximum;
         const marker=L.circleMarker([p.lat,p.lon],{
           radius:Math.max(8,Math.min(25,8+17*Math.sqrt(intensity))),
-          color:'#ffffff',weight:2,fillColor:intensity>.66?'#b42318':intensity>.33?'#d97706':'#08796d',
-          fillOpacity:.78
+          color:p.id===selectedId?'#102a22':'#ffffff',weight:p.id===selectedId?5:2,fillColor:p.id===selectedId?'#2563eb':intensity>.66?'#b42318':intensity>.33?'#d97706':'#08796d',
+          fillOpacity:p.id===selectedId?1:.78
         }).addTo(layer.current);
         const popup=document.createElement('div');popup.className='geo-map-popup';
         const heading=document.createElement('strong');heading.textContent=p.name;popup.appendChild(heading);
         const count=document.createElement('p');count.textContent=p.count.toLocaleString()+' reports';popup.appendChild(count);
         if(p.detail){const detail=document.createElement('p');detail.textContent=p.detail;popup.appendChild(detail);}
         if(p.approximate){const note=document.createElement('small');note.textContent='Approximate public area reference — not an incident address.';popup.appendChild(note);}
-        marker.bindPopup(popup);
+        marker.bindPopup(popup);\n        if(p.id===selectedId){marker.openPopup();map.current.setView([p.lat,p.lon],Math.max(map.current.getZoom(),12),{animate:true});}
       });
       if(valid.length===1)map.current.setView([valid[0].lat,valid[0].lon],11);
       else if(valid.length>1)map.current.fitBounds(L.latLngBounds(valid.map(p=>[p.lat,p.lon])),{padding:[28,28],maxZoom:11});
@@ -70,7 +70,7 @@ export default function RealHotspotMap({points,emptyLabel='No publishable geogra
       setError('');
     }).catch(()=>{if(!cancelled)setError('The map tiles could not be loaded. Use the location list below or open OpenStreetMap.');});
     return()=>{cancelled=true;};
-  },[valid]);
+  },[valid,selectedId]);
   return <div className={'geo-map-wrap '+className}>
     <div ref={node} className="geo-map-canvas" role="region" aria-label="Interactive OpenStreetMap showing geographic grievance hotspots"/>
     {error&&<p className="geo-map-error" role="status">{error}</p>}
