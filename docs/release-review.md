@@ -63,3 +63,8 @@ Regression coverage was added for anonymous case-history access and anonymous or
 - pip-audit currently reports CVE-2026-137940 against Pillow 13.0.0. The upstream GitHub advisory lists no patched PyPI version. The repository does not call Pillow ImageMath; CI records a narrowly scoped ignore for this advisory only. Revisit when upstream publishes a fix.
 - A missing pytest import in the existing assistance tests was corrected so the backend suite can be collected and executed.
 - Workflow YAML was corrected after the first dispatch; rerun the foundation workflow against the corrected workflow definition before release sign-off.
+
+- The coordination contract tests now assert request-then-accept semantics and verify both requesting and supporting department attribution. The public-photo consent schema now enforces that photo consent cannot exist without explicit public-summary consent.
+- Private telephone speech remains on local synthesis; only fixed public prompts use Sarvam Bulbul v3, with local prompt fallback if the provider is unavailable. The Sarvam STT fixture now includes the detected language required by the current response contract.
+- The PostgreSQL schema verifier now separately checks the migration-managed public search projection instead of incorrectly classifying it as an unmodeled ORM table.
+- Legacy call-dialog and intake-trace expectations were aligned with the current safe no-active-code prompt and actual recorded intake action set. Re-run all suites against this revision; do not treat these edits as passing evidence until the workflow completes.
