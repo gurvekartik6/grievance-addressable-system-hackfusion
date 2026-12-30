@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy import select
 from backend.app.core.auth import principal
 from backend.app.infrastructure.database.session import get_db_session
-from backend.app.models.registry import Citizen, GrievanceStatusHistory, AuditLog, Assignment, HumanReview, IdempotencyRecord, Department, User, GrievanceDepartment
+from backend.app.models.registry import Citizen, GrievanceStatusHistory, AuditLog, Assignment, HumanReview, IdempotencyRecord, Department, User, GrievanceDepartment, WorkOrder, EvidenceRecord, ResolutionRecord
 from backend.app.services.governance import context
 from backend.app.services.field_access import field_only
 router=APIRouter()
@@ -47,6 +47,24 @@ async def case_history(gid:UUID,response:Response,offset:int=Query(0,ge=0,le=100
     for row in history:
         if row.changed_by_user_id:uids.add(row.changed_by_user_id)
         events.append({'id':'status:'+str(row.id),'type':'status_changed','at':row.created_at,'status':row.new_status,'previous_status':row.previous_status,'actor_id':None if citizen else str(row.changed_by_user_id) if row.changed_by_user_id else None,'reason':None if citizen else row.reason})
+    resolution=await db.scalar(select(ResolutionRecord).where(ResolutionRecord.grievance_id==gid))
+    if resolution:
+        if resolution.resolved_by_user_id and not citizen:uids.add(resolution.resolved_by_user_id)
+        events.append({'id':'resolution:'+str(resolution.id),'type':'resolution','at':resolution.resolved_at,'status':'recorded','summary':resolution.resolution_summary if citizen or not protected else None,'actor_id':None if citizen else str(resolution.resolved_by_user_id) if resolution.resolved_by_user_id else None})
+    evidence=(await db.scalars(select(EvidenceRecord).where(EvidenceRecord.subject_type=='grievance',EvidenceRecord.subject_id==gid).order_by(EvidenceRecord.created_at,EvidenceRecord.id))).all()
+    for item in evidence:
+        if item.verified_by_user_id and not citizen:uids.add(item.verified_by_user_id)
+        events.append({'id':'evidence:'+str(item.id),'type':'evidence','at':item.created_at,'evidence_type':item.evidence_type,'source_type':item.source_type,'verification_status':item.verification_status,'verified_at':item.verified_at,'actor_id':None if citizen else str(item.verified_by_user_id) if item.verified_by_user_id else None})
+    if not citizen:
+        orders=(await db.scalars(select(WorkOrder).where(WorkOrder.grievance_id==gid).order_by(WorkOrder.created_at,WorkOrder.id))).all()
+        assignment_ids={order.assignment_id for order in orders if order.assignment_id}
+        assignments_by_id={a.id:a for a in (await db.scalars(select(Assignment).where(Assignment.id.in_(assignment_ids)))).all()} if assignment_ids else {}
+        for order in orders:
+            if not dept_allowed(order.department_id):continue
+            dids.add(order.department_id)
+            assignment=assignments_by_id.get(order.assignment_id)
+            if assignment and assignment.assignee_user_id:uids.add(assignment.assignee_user_id)
+            events.append({'id':'work-order:'+str(order.id),'type':'work_order','at':order.created_at,'status':order.status,'department_id':str(order.department_id),'title':order.title,'assignee_id':str(assignment.assignee_user_id) if assignment and assignment.assignee_user_id else None,'completed_at':order.completed_at})
     if not citizen:
         logs=(await db.scalars(select(AuditLog).where(AuditLog.subject_type=='grievance',AuditLog.subject_id==gid).order_by(AuditLog.created_at,AuditLog.id))).all()
         for row in logs:
