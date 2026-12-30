@@ -3,7 +3,6 @@
 All tables are declared here so Alembic can discover the complete metadata.
 Business state transitions and authorization remain service-layer responsibilities.
 """
-
 from sqlalchemy import (
     Boolean,
     CheckConstraint,
@@ -33,151 +32,555 @@ def _model(name, table, columns, constraints=()):
         options = dict(options)
         foreign_key = options.pop("foreign_key", None)
         if foreign_key:
-            attrs[col_name] = Column(
-                col_type,
-                ForeignKey(
-                    foreign_key, **{k: options.pop(k) for k in list(options) if k == "ondelete"}
-                ),
-                **options,
-            )
+            attrs[col_name] = Column(col_type, ForeignKey(foreign_key, **{
+                k: options.pop(k) for k in list(options) if k == "ondelete"
+            }), **options)
         else:
             attrs[col_name] = Column(col_type, **options)
     return type(name, (CommonModel,), attrs)
 
 
-def S(name, length=160, **kw):
-    return (name, String(length), kw)
+def S(name, length=160, **kw): return (name, String(length), kw)
+def T(name, **kw): return (name, Text(), kw)
+def B(name, **kw): return (name, Boolean(), kw)
+def I(name, **kw): return (name, Integer(), kw)
+def N(name, precision=12, scale=4, **kw): return (name, Numeric(precision, scale), kw)
+def J(name, **kw): return (name, JSONB(), {"default": dict, **kw})
+def D(name, **kw): return (name, DateTime(timezone=True), kw)
+def FK(name, target, **kw): return (name, UUID(as_uuid=True), {"ForeignKey": target, **kw})
 
 
-def T(name, **kw):
-    return (name, Text(), kw)
+def _fk(name, target, **kw):
+    return (name, UUID(as_uuid=True), {"foreign_key": target, **kw})
 
 
-def B(name, **kw):
-    return (name, Boolean(), kw)
+# Identity and access control (6)
+User = _model("User", "users", [
+    S("email", 320, unique=True), S("phone_number", 32, unique=True),
+    S("display_name", 160, nullable=False), S("preferred_language", 12, nullable=False, default="mr"),
+    B("is_active", nullable=False, default=True), B("is_service_account", nullable=False, default=False),
+])
+ExternalIdentity = _model("ExternalIdentity", "external_identities", [
+    _fk("user_id", "users.id", nullable=False, ondelete="CASCADE"),
+    S("provider", 40, nullable=False), S("subject", 255, nullable=False),
+], [UniqueConstraint("provider", "subject", name="uq_external_identity_provider_subject")])
+Role = _model("Role", "roles", [
+    S("code", 60, nullable=False, unique=True), S("name", 120, nullable=False),
+    T("description"), B("is_system_role", nullable=False, default=False),
+])
+Permission = _model("Permission", "permissions", [
+    S("code", 100, nullable=False, unique=True), T("description"),
+])
+UserRole = _model("UserRole", "user_roles", [
+    _fk("user_id", "users.id", nullable=False, ondelete="CASCADE"),
+    _fk("role_id", "roles.id", nullable=False, ondelete="CASCADE"),
+    _fk("scope_department_id", "departments.id", ondelete="CASCADE"),
+], [
+    Index(
+        "uq_user_role_global",
+        "user_id",
+        "role_id",
+        unique=True,
+        postgresql_where=text("scope_department_id IS NULL"),
+    ),
+    Index(
+        "uq_user_role_department",
+        "user_id",
+        "role_id",
+        "scope_department_id",
+        unique=True,
+        postgresql_where=text("scope_department_id IS NOT NULL"),
+    ),
+])
+RolePermission = _model("RolePermission", "role_permissions", [
+    _fk("role_id", "roles.id", nullable=False, ondelete="CASCADE"),
+    _fk("permission_id", "permissions.id", nullable=False, ondelete="CASCADE"),
+], [UniqueConstraint("role_id", "permission_id", name="uq_role_permission")])
 
 
-def I(name, **kw):
-    return (name, Integer(), kw)
+# Department management (3)
+Department = _model("Department", "departments", [
+    S("source_department_id", 80, unique=True), S("code", 80, nullable=False, unique=True),
+    S("name", 180, nullable=False), T("description"), S("jurisdiction_code", 100, index=True),
+    B("is_active", nullable=False, default=True), B("is_real_contact", nullable=False, default=False),
+], [Index("uq_department_active_normalized_name",
+    text("lower(btrim(regexp_replace(name, '[[:space:]]+', ' ', 'g')))"),
+    unique=True, postgresql_where=text("is_active IS TRUE"))])
+OfficerProfile = _model("OfficerProfile", "officer_profiles", [
+    _fk("user_id", "users.id", nullable=False, unique=True, ondelete="CASCADE"),
+    S("employee_code", 80, unique=True), S("designation", 160),
+    J("skills"), I("max_active_workload", nullable=False, default=20),
+    B("is_available", nullable=False, default=True),
+], [
+    CheckConstraint(
+        "max_active_workload >= 0",
+        name="ck_officer_max_active_workload_nonnegative",
+    ),
+])
+DepartmentMembership = _model("DepartmentMembership", "department_memberships", [
+    _fk("department_id", "departments.id", nullable=False, ondelete="CASCADE"),
+    _fk("user_id", "users.id", nullable=False, ondelete="CASCADE"),
+    S("membership_role", 60, nullable=False, default="officer"),
+    B("is_primary", nullable=False, default=False),
+], [UniqueConstraint("department_id", "user_id", name="uq_department_membership")])
 
 
-def N(name, precision=12, scal¶»§q«^t¤°(€€€€€€€€¤°(€€€t°(¤)I½±•A•Éµ¥ÍÍ¥½¸€ô}µ½‘•° (€€€€‰I½±•A•Éµ¥ÍÍ¥½¸ˆ°(€€€€‰É½±•}Á•Éµ¥ÍÍ¥½¹Ìˆ°(€€€l(€€€€€€€}™¬ ‰É½±•}¥ˆ°€‰É½±•Ì¹¥ˆ°¹Õ±±…‰±”õ…±Í”°½¹‘•±•Ñ”ô‰Mˆ¤°(€€€€€€€}™¬ ‰Á•Éµ¥ÍÍ¥½¹}¥ˆ°€‰Á•Éµ¥ÍÍ¥½¹Ì¹¥ˆ°¹Õ±±…‰±”õ…±Í”°½¹‘•±•Ñ”ô‰Mˆ¤°(€€€t°(€€€mU¹¥ÅÕ•½¹ÍÑÉ…¥¹Ð ‰É½±•}¥ˆ°€‰Á•Éµ¥ÍÍ¥½¹}¥ˆ°¹…µ”ô‰ÕÅ}É½±•}Á•Éµ¥ÍÍ¥½¸ˆ¥t°(¤(((Œ•Á…ÉÑµ•¹Ðµ…¹…•µ•¹Ð€ Ì¤)•Á…ÉÑµ•¹Ð€ô}µ½‘•° (€€€€‰•Á…ÉÑµ•¹Ðˆ°(€€€€‰‘•Á…ÉÑµ•¹ÑÌˆ°(€€€l(€€€€€€€L ‰Í½ÕÉ•}‘•Á…ÉÑµ•¹Ñ}¥ˆ°€àÀ°Õ¹¥ÅÕ”õQÉÕ”¤°(€€€€€€€L ‰½‘”ˆ°€àÀ°¹Õ±±…‰±”õ…±Í”°Õ¹¥ÅÕ”õQÉÕ”¤°(€€€€€€€L ‰¹…µ”ˆ°€ÄàÀ°¹Õ±±…‰±”õ…±Í”¤°(€€€€€€€P ‰‘•ÍÉ¥ÁÑ¥½¸ˆ¤°(€€€€€€€L ‰©ÕÉ¥Í‘¥Ñ¥½¹}½‘”ˆ°€ÄÀÀ°¥¹‘•àõQÉÕ”¤°(€€€€€€€ ‰¥Í}…Ñ¥Ù”ˆ°¹Õ±±…‰±”õ…±Í”°‘•™…Õ±ÐõQÉÕ”¤°(€€€€€€€ ‰¥Í}É•…±}½¹Ñ…Ðˆ°¹Õ±±…‰±”õ…±Í”°‘•™…Õ±Ðõ…±Í”¤°(€€€t°(€€€l(€€€€€€€%¹‘•à (€€€€€€€€€€€€‰ÕÅ}‘•Á…ÉÑµ•¹Ñ}…Ñ¥Ù•}¹½Éµ…±¥é•‘}¹…µ”ˆ°(€€€€€€€€€€€Ñ•áÐ ‰±½Ý•È¡‰ÑÉ¥´¡É••áÁ}É•Á±…”¡¹…µ”°€mléÍÁ…”éut¬œ°€œ€œ°€œœ¤¤¤ˆ¤°(€€€€€€€€€€€Õ¹¥ÅÕ”õQÉÕ”°(€€€€€€€€€€€Á½ÍÑÉ•ÍÅ±}Ý¡•É”õÑ•áÐ ‰¥Í}…Ñ¥Ù”%LQIUˆ¤°(€€€€€€€€¤(€€€t°(¤)=™™¥•ÉAÉ½™¥±”€ô}µ½‘•° (€€€€‰=™™¥•ÉAÉ½™¥±”ˆ°(€€€€‰½™™¥•É}ÁÉ½™¥±•Ìˆ°(€€€l(€€€€€€€}™¬ ‰ÕÍ•É}¥ˆ°€‰ÕÍ•ÉÌ¹¥ˆ°¹Õ±±…‰±”õ…±Í”°Õ¹¥ÅÕ”õQÉÕ”°½¹‘•±•Ñ”ô‰Mˆ¤°(€€€€€€€L ‰•µÁ±½å••}½‘”ˆ°€àÀ°Õ¹¥ÅÕ”õQÉÕ”¤°(€€€€€€€L ‰‘•Í¥¹…Ñ¥½¸ˆ°€ÄØÀ¤°(€€€€€€€( ‰Í­¥±±Ìˆ¤°(€€€€€€€$ ‰µ…á}…Ñ¥Ù•}Ý½É­±½…ˆ°¹Õ±±…‰±”õ…±Í”°‘•™…Õ±ÐôÈÀ¤°(€€€€€€€ ‰¥Í}…Ù…¥±…‰±”ˆ°¹Õ±±…‰±”õ…±Í”°‘•™…Õ±ÐõQÉÕ”¤°(€€€t°(€€€l(€€€€€€€¡•­½¹ÍÑÉ…¥¹Ð (€€€€€€€€€€€€‰µ…á}…Ñ¥Ù•}Ý½É­±½…€øô€Àˆ°(€€€€€€€€€‚ÚîÆ­yÖÇ6R’À¢2‚&ÆæwVvR"Â"ÂçVÆÆ&ÆSÔfÇ6RÂFVfVÇCÒ&×""’À¢2‚'7FGW2"ÂCÂçVÆÆ&ÆSÔfÇ6RÂFVfVÇCÒ'7V&Ö—GFVB"’À¢2‚'&–÷&—G’"Â3ÂçVÆÆ&ÆSÔfÇ6RÂFVfVÇCÒ&æ÷&ÖÂ"’À¢â‚'6WfW&—G•÷66÷&R"ÂRÂ"’À¢2‚'6VçF–ÖVçEöÆ&VÂ"ÂC’À¢2‚&Æö6Æ—G•ö6öFR"ÂÂ–æFWƒÕG'VR’À¢2‚&Æö6F–öå÷&V6—6–öâ"Â3’À¢¢‚&Æö6F–öåöFF"’À¢B‚'7V&Ö—GFVEöB"ÂçVÆÆ&ÆSÔfÇ6RÂ6W'fW%öFVfVÇC×FW‡B‚&æ÷r‚’"’’À¢B‚&GVUöB"’À¢"‚&—5÷6Vç6—F—fR"ÂçVÆÆ&ÆSÔfÇ6RÂFVfVÇCÔfÇ6R’À¢"‚&–FVçF—G•ö†–FFVâ"ÂçVÆÆ&ÆSÔfÇ6RÂFVfVÇCÔfÇ6R’À¢’‚'fW'6–öâ"ÂçVÆÆ&ÆSÔfÇ6RÂFVfVÇCÓ’À¢¢‚&W‡G&öFF"’À¢ÒÀ¢°¢–æFW‚‚&—…öw&–Wfæ6U÷7FGW5ö7&VFVB"Â'7FGW2"Â&7&VFVEöB"’À¢–æFW‚‚&—…öw&–Wfæ6Uö6FVv÷'•ö7&VFVB"Â&6FVv÷'•ö–B"Â&7&VFVEöB"’À¢–æFW‚‚&—…öw&–Wfæ6UöÆö6Æ—G•÷7V&Ö—GFVB"Â&Æö6Æ—G•ö6öFR"Â'7V&Ö—GFVEöB"’À¢ÒÀ¢¤w&–Wfæ6U7FGW4†—7F÷'’ÒöÖöFVÂ€¢$w&–Wfæ6U7FGW4†—7F÷'’"À¢&w&–Wfæ6U÷7FGW5ö†—7F÷'’"À¢°¢öf²‚&w&–Wfæ6Uö–B"Â&w&–Wfæ6W2æ–B"ÂçVÆÆ&ÆSÔfÇ6RÂöæFVÆWFSÒ$444DR"’À¢2‚'&Wf–÷W5÷7FGW2"ÂC’À¢2‚&æWu÷7FGW2"ÂCÂçVÆÆ&ÆSÔfÇ6R’À¢öf²‚&6†ævVEö'•÷W6W%ö–B"Â'W6W'2æ–B"ÂöæFVÆWFSÒ%4UBåTÄÂ"’À¢B‚'&V6öâ"’À¢¢‚'G&ç6—F–öåöÖWFFF"’À¢ÒÀ¢´–æFW‚‚&—…öw&–Wfæ6U÷7FGW5ö†—7F÷'•öw&–Wfæ6R"Â&w&–Wfæ6Uö–B"Â&7&VFVEöB"•ÒÀ¢¤w&–Wfæ6TGF6†ÖVçBÒöÖöFVÂ€¢$w&–Wfæ6TGF6†ÖVçB"À¢&w&–Wfæ6UöGF6†ÖVçG2"À¢°¢öf²‚&w&–Wfæ6Uö–KkºwµçZÐÛÛœÝ˜Z[
-ˆ™ÜšY]˜[˜ÙWÚYØ[™Y]WÙÜšY]˜[˜ÙWÚY‹ˆ˜[YOH˜Ú×Ù\XØ]WØØ[™Y]WØØ[›ÛšXØ[ÜZ\ˆ‹ˆ
-KˆÚXÚÐÛÛœÝ˜Z[
-ˆœÙ[X[X×ÜØÛÜ™HTÈ•SÔˆ
-Ù[X[X×ÜØÛÜ™HHS‘Ù[X[X×ÜØÛÜ™HHJH‹ˆ˜[YOH˜Ú×Ù\XØ]WÜÙ[X[X×ÜØÛÜ™H‹ˆ
-KˆÚXÚÐÛÛœÝ˜Z[
-ˆ›ØØ][Û—ÜØÛÜ™HTÈ•SÔˆ
-ØØ][Û—ÜØÛÜ™HHS‘ØØ][Û—ÜØÛÜ™HHJH‹ˆ˜[YOH˜Ú×Ù\XØ]WÛØØ][Û—ÜØÛÜ™H‹ˆ
-KˆÚXÚÐÛÛœÝ˜Z[
-ˆ[\Ü˜[ÜØÛÜ™HTÈ•SÔˆ
-[\Ü˜[ÜØÛÜ™HHS‘[\Ü˜[ÜØÛÜ™HHJH‹ˆ˜[YOH˜Ú×Ù\XØ]WÝ[\Ü˜[ÜØÛÜ™H‹ˆ
-KˆKŠB‘ÜšY]˜[˜ÙQ\\Y[HÛ[Ù[
-ˆ‘ÜšY]˜[˜ÙQ\\Y[‹ˆ™ÜšY]˜[˜ÙWÙ\\Y[È‹ˆÂˆÙšÊ™ÜšY]˜[˜ÙWÚY‹™ÜšY]˜[˜Ù\ËšY‹[X›OQ˜[ÙKÛ™[]OHÐTÐÐQHŠKˆÙšÊ™\\Y[ÚY‹™\\Y[ËšY‹[X›OQ˜[ÙKÛ™[]OH”‘TÕ’PÕŠKˆÊš[›Û™[Y[Ý\H‹Ì[X›OQ˜[ÙKY˜][HœÝ\Ü[™ÈŠKˆÊ˜ÛÛ™š\›X][Û—ÜÝ]\È‹Ì[X›OQ˜[ÙKY˜][HœÝYÙÙ\ÝYŠKˆKˆÕ[š\]YPÛÛœÝ˜Z[
-™ÜšY]˜[˜ÙWÚY‹™\\Y[ÚY‹˜[YOH\WÙÜšY]˜[˜ÙWÙ\\Y[ŠWKŠB‚‚ˆÈ\ÜÚYÛ›Y[[™Ü\˜][ÛœÈ
-JB\ÜÚYÛ›Y[HÛ[Ù[
-ˆ\ÜÚYÛ›Y[‹ˆ˜\ÜÚYÛ›Y[È‹ˆÂˆÙšÊ™ÜšY]˜[˜ÙWÚY‹™ÜšY]˜[˜Ù\ËšY‹[X›OQ˜[ÙKÛ™[]OHÐTÐÐQHŠKˆÙšÊ™\\Y[ÚY‹™\\Y[ËšY‹[X›OQ˜[ÙKÛ™[]OH”‘TÕ’PÕŠKˆÙšÊ˜\ÜÚYÛ™YWÝ\Ù\—ÚY‹\Ù\œËšY‹Û™[]OH”ÑU•SŠKˆ-®éÜj×model(
-    "ResolutionRecord",
-    "resolution_records",
-    [
-        _fk("grievance_id", "grievances.id", nullable=False, unique=True, ondelete="CASCADE"),
-        _fk("resolved_by_user_id", "users.id", ondelete="SET NULL"),
-        T("resolution_summary", nullable=False),
-        S("resolution_code", 80),
-        J("evidence"),
-        D("resolved_at", nullable=False),
-        B("citizen_confirmed"),
-    ],
-)
+# Grievance management (8)
+Citizen = _model("Citizen", "citizens", [
+    _fk("user_id", "users.id", unique=True, ondelete="SET NULL"),
+    S("citizen_reference", 100, unique=True), S("full_name", 180),
+    S("preferred_language", 12, nullable=False, default="mr"),
+    T("contact_phone_encrypted"), T("contact_email_encrypted"),
+    B("identity_verified", nullable=False, default=False), J("privacy_preferences"),
+])
+GrievanceCategory = _model("GrievanceCategory", "grievance_categories", [
+    S("source_category_id", 80, unique=True), S("code", 80, nullable=False, unique=True),
+    S("name", 180, nullable=False), T("description"),
+    _fk("parent_id", "grievance_categories.id", ondelete="RESTRICT"),
+    _fk("responsible_department_id", "departments.id", ondelete="RESTRICT"),
+    I("sla_days"), B("sensitive", nullable=False, default=False),
+    B("identity_hiding", nullable=False, default=False),
+    B("auto_resolution_allowed", nullable=False, default=False), J("policy_metadata"),
+], [
+    CheckConstraint(
+        "sla_days IS NULL OR sla_days >= 0",
+        name="ck_grievance_category_sla_days_nonnegative",
+    ),
+])
+Grievance = _model("Grievance", "grievances", [
+    S("public_reference", 40, nullable=False, unique=True),
+    S("source_grievance_id", 80, unique=True),
+    _fk("citizen_id", "citizens.id", ondelete="SET NULL"),
+    _fk("category_id", "grievance_categories.id", nullable=False, ondelete="RESTRICT"),
+    S("title", 240, nullable=False), T("description", nullable=False),
+    S("language", 12, nullable=False, default="mr"), S("status", 40, nullable=False, default="submitted"),
+    S("priority", 30, nullable=False, default="normal"), N("severity_score", 5, 2),
+    S("sentiment_label", 40), S("locality_code", 100, index=True),
+    S("location_precision", 30), J("location_data"),
+    D("submitted_at", nullable=False, server_default=text("now()")), D("due_at"),
+    B("is_sensitive", nullable=False, default=False), B("identity_hidden", nullable=False, default=False),
+    I("version", nullable=False, default=1), J("extra_data"),
+], [
+    Index("ix_grievance_status_created", "status", "created_at"),
+    Index("ix_grievance_category_created", "category_id", "created_at"),
+    Index("ix_grievance_locality_submitted", "locality_code", "submitted_at"),
+])
+GrievanceStatusHistory = _model("GrievanceStatusHistory", "grievance_status_history", [
+    _fk("grievance_id", "grievances.id", nullable=False, ondelete="CASCADE"),
+    S("previous_status", 40), S("new_status", 40, nullable=False),
+    _fk("changed_by_user_id", "users.id", ondelete="SET NULL"), T("reason"), J("transition_metadata"),
+], [Index("ix_grievance_status_history_grievance", "grievance_id", "created_at")])
+GrievanceAttachment = _model("GrievanceAttachment", "grievance_attachments", [
+    _fk("grievance_id", "grievances.id", nullable=False, ondelete="CASCADE"),
+    _fk("uploaded_by_user_id", "users.id", ondelete="SET NULL"),
+    S("object_key", 500, nullable=False, unique=True), S("original_filename", 255, nullable=False),
+    S("content_type", 120, nullable=False), I("size_bytes", nullable=False),
+    S("sha256_hash", 64), S("processing_status", 40, nullable=False, default="pending"),
+    J("extracted_metadata"),
+], [
+    CheckConstraint(
+        "size_bytes >= 0",
+        name="ck_grievance_attachment_size_nonnegative",
+    ),
+])
+GrievanceRelation = _model("GrievanceRelation", "grievance_relations", [
+    _fk("source_grievance_id", "grievances.id", nullable=False, ondelete="CASCADE"),
+    _fk("target_grievance_id", "grievances.id", nullable=False, ondelete="CASCADE"),
+    S("relation_type", 50, nullable=False), N("confidence", 5, 4),
+    S("confirmation_status", 30, nullable=False, default="suggested"), J("evidence"),
+], [
+    UniqueConstraint(
+        "source_grievance_id",
+        "target_grievance_id",
+        "relation_type",
+        name="uq_grievance_relation",
+    ),
+    CheckConstraint(
+        "source_grievance_id <> target_grievance_id",
+        name="ck_grievance_relation_no_self_reference",
+    ),
+    CheckConstraint(
+        "confidence IS NULL OR (confidence >= 0 AND confidence <= 1)",
+        name="ck_grievance_relation_confidence",
+    ),
+])
+DuplicateCandidate = _model("DuplicateCandidate", "duplicate_candidates", [
+    _fk("grievance_id", "grievances.id", nullable=False, ondelete="CASCADE"),
+    _fk("candidate_grievance_id", "grievances.id", nullable=False, ondelete="CASCADE"),
+    N("semantic_score", 6, 5), N("location_score", 6, 5), N("temporal_score", 6, 5),
+    S("review_status", 30, nullable=False, default="pending"),
+    _fk("reviewed_by_user_id", "users.id", ondelete="SET NULL"),
+], [
+    UniqueConstraint(
+        "grievance_id",
+        "candidate_grievance_id",
+        name="uq_duplicate_candidate_pair",
+    ),
+    CheckConstraint(
+        "grievance_id < candidate_grievance_id",
+        name="ck_duplicate_candidate_canonical_pair",
+    ),
+    CheckConstraint(
+        "semantic_score IS NULL OR (semantic_score >= 0 AND semantic_score <= 1)",
+        name="ck_duplicate_semantic_score",
+    ),
+    CheckConstraint(
+        "location_score IS NULL OR (location_score >= 0 AND location_score <= 1)",
+        name="ck_duplicate_location_score",
+    ),
+    CheckConstraint(
+        "temporal_score IS NULL OR (temporal_score >= 0 AND temporal_score <= 1)",
+        name="ck_duplicate_temporal_score",
+    ),
+])
+GrievanceDepartment = _model("GrievanceDepartment", "grievance_departments", [
+    _fk("grievance_id", "grievances.id", nullable=False, ondelete="CASCADE"),
+    _fk("department_id", "departments.id", nullable=False, ondelete="RESTRICT"),
+    S("involvement_type", 30, nullable=False, default="supporting"),
+    S("confirmation_status", 30, nullable=False, default="suggested"),
+], [UniqueConstraint("grievance_id", "department_id", name="uq_grievance_department")])
+
+
+# Assignment and operations (5)
+Assignment = _model("Assignment", "assignments", [
+    _fk("grievance_id", "grievances.id", nullable=False, ondelete="CASCADE"),
+    _fk("department_id", "departments.id", nullable=False, ondelete="RESTRICT"),
+    _fk("assignee_user_id", "users.id", ondelete="SET NULL"),
+    _fk("assigned_by_user_id", "users.id", ondelete="SET NULL"),
+    S("status", 30, nullable=False, default="assigned"), T("assignment_reason"),
+    D("assigned_at", nullable=False, server_default=text("now()")), D("accepted_at"), D("completed_at"),
+    I("version", nullable=False, default=1),
+], [Index("ix_assignment_assignee_status", "assignee_user_id", "status")])
+SLARecord = _model("SLARecord", "sla_records", [
+    _fk("grievance_id", "grievances.id", nullable=False, unique=True, ondelete="CASCADE"),
+    D("target_at", nullable=False), D("warning_at"), D("breached_at"),
+    S("status", 30, nullable=False, default="on_track"),
+    _fk("policy_version_id", "policy_versions.id", ondelete="SET NULL"),
+    J("calculation_snapshot"),
+])
+WorkOrder = _model("WorkOrder", "work_orders", [
+    _fk("grievance_id", "grievances.id", nullable=False, ondelete="CASCADE"),
+    _fk("department_id", "departments.id", nullable=False, ondelete="RESTRICT"),
+    _fk("assignment_id", "assignments.id", ondelete="SET NULL"),
+    S("work_order_number", 60, nullable=False, unique=True), S("title", 240, nullable=False),
+    T("instructions", nullable=False), S("status", 30, nullable=False, default="created"),
+    D("due_at"), D("completed_at"), S("external_reference", 160), I("version", nullable=False, default=1),
+], [Index("ix_work_order_status_due", "status", "due_at")])
+WorkOrderDependency = _model("WorkOrderDependency", "work_order_dependencies", [
+    _fk("work_order_id", "work_orders.id", nullable=False, ondelete="CASCADE"),
+    _fk("depends_on_work_order_id", "work_orders.id", nullable=False, ondelete="RESTRICT"),
+    S("dependency_type", 40, nullable=False, default="must_complete_first"),
+], [
+    UniqueConstraint(
+        "work_order_id",
+        "depends_on_work_order_id",
+        name="uq_work_order_dependency",
+    ),
+    CheckConstraint(
+        "work_order_id <> depends_on_work_order_id",
+        name="ck_work_order_no_self_dependency",
+    ),
+])
+ResolutionRecord = _model("ResolutionRecord", "resolution_records", [
+    _fk("grievance_id", "grievances.id", nullable=False, unique=True, ondelete="CASCADE"),
+    _fk("resolved_by_user_id", "users.id", ondelete="SET NULL"),
+    T("resolution_summary", nullable=False), S("resolution_code", 80),
+    J("evidence"), D("resolved_at", nullable=False), B("citizen_confirmed"),
+])
 
 
 # Durable workflow execution (4)
-WorkflowExecution = _model(
-    "WorkflowExecution",
-    "workflow_executions",
-    [
-        S("workflow_type", 100, nullable=False),
-        S("subject_type", 80, nullable=False),
-        ("subject_id", UUID(as_uuid=True), {"nullable": False, "index": True}),
-        S("status", 30, nullable=False, default="pending"),
-        S("correlation_id", 100, nullable=False, index=True),
-        S("trace_id", 100, index=True),
-        _fk("initiated_by_user_id", "users.id", ondelete="SET NULL"),
-        J("checkpoint"),
-        D("started_at"),
-        D("completed_at"),
-        S("last_error_code", 100),
-    ],
-    [Index("ix_workflow_status_updated", "status", "updated_at")],
-)
-WorkflowStep = _model(
-    "WorkflowStep",
-    "workflow_steps",
-    [
-        _fk("workflow_execution_id", "workflow_executions.id", nullable=False, ondelete="CASCADE"),
-        S("step_key", 120, nullable=False),
-        S("step_type", 80, nullable=False),
-        S("status", 30, nullable=False, default="pending"),
-        I("attempt_count", nullable=False, defau¶»§q«^t€‰•™™•Ñ¥Ù•}Õ¹Ñ¥°%L9U10=H•™™•Ñ¥Ù•}™É½´%L9U10=H•™™•Ñ¥Ù•}Õ¹Ñ¥°€øô•™™•Ñ¥Ù•}™É½´ˆ°(€€€€€€€€€€€¹…µ”ô‰­}Á½±¥å}•™™•Ñ¥Ù•}‘…Ñ•}½É‘•Èˆ°(€€€€€€€€¤°(€€€t°(¤)!Õµ…¹I•Ù¥•Ü€ô}µ½‘•° (€€€€‰!Õµ…¹I•Ù¥•Üˆ°(€€€€‰¡Õµ…¹}É•Ù¥•ÝÌˆ°(€€€l(€€€€€€€L ‰ÍÕ‰©•Ñ}ÑåÁ”ˆ°€àÀ°¹Õ±±…‰±”õ…±Í”¤°(€€€€€€€€ ‰ÍÕ‰©•Ñ}¥ˆ°UU%¡…Í}ÕÕ¥õQÉÕ”¤°ì‰¹Õ±±…‰±”ˆè…±Í”°€‰¥¹‘•àˆèQÉÕ•ô¤°(€€€€€€€L ‰É•Ù¥•Ý}ÑåÁ”ˆ°€àÀ°¹Õ±±…‰±”õ…±Í”¤°(€€€€€€€L ‰ÍÑ…ÑÕÌˆ°€ÌÀ°¹Õ±±…‰±”õ…±Í”°‘•™…Õ±Ðô‰Á•¹‘¥¹œˆ¤°(€€€€€€€}™¬ ‰…ÍÍ¥¹•‘}É•Ù¥•Ý•É}¥ˆ°€‰ÕÍ•ÉÌ¹¥ˆ°½¹‘•±•Ñ”ô‰MP9U10ˆ¤°(€€€€€€€L ‰‘•¥Í¥½¸ˆ°€àÀ¤°(€€€€€€€P ‰‘•¥Í¥½¹}É•…Í½¸ˆ¤°(€€€€€€€( ‰•Ù¥‘•¹•}Í¹…ÁÍ¡½Ðˆ¤°(€€€€€€€ ‰É•Ù¥•Ý•‘}…Ðˆ¤°(€€€t°(€€€m%¹‘•à ‰¥á}¡Õµ…¹}É•Ù¥•Ý}ÍÑ…ÑÕÍ}É•…Ñ•ˆ°€‰ÍÑ…ÑÕÌˆ°€‰É•…Ñ•‘}…Ðˆ¥t°(¤)Õ‘¥Ñ1½œ€ô}µ½‘•° (€€€€‰Õ‘¥Ñ1½œˆ°(€€€€‰…Õ‘¥Ñ}±½Ìˆ°(€€€l(€€€€€€€}™¬ ‰…Ñ½É}ÕÍ•É}¥ˆ°€‰ÕÍ•ÉÌ¹¥ˆ°½¹‘•±•Ñ”ô‰MP9U10ˆ¤°(€€€€€€€L ‰…Ñ½É}ÑåÁ”ˆ°€ÐÀ°¹Õ±±…‰±”õ…±Í”¤°(€€€€€€€L ‰…Ñ¥½¸ˆ°€ÄÈÀ°¹Õ±±…‰±”õ…±Í”¤°(€€€€€€€L ‰ÍÕ‰©•Ñ}ÑåÁ”ˆ°€àÀ°¹Õ±±…‰±”õ…±Í”¤°(€€€€€€€€ ‰ÍÕ‰©•Ñ}¥ˆ°UU%¡…Í}ÕÕ¥õQÉÕ”¤°ì‰¹Õ±±…‰±”ˆèQÉÕ”°€‰¥¹‘•àˆèQÉÕ•ô¤°(€€€€€€€L ‰É•ÅÕ•ÍÑ}¥ˆ°€ÄÀÀ°¥¹‘•àõQÉÕ”¤°(€€€€€€€L ‰½ÉÉ•±…Ñ¥½¹}¥ˆ°€ÄÀÀ°¥¹‘•àõQÉÕ”¤°(€€€€€€€( ‰‰•™½É•}Í¹…ÁÍ¡½Ðˆ¤°(€€€€€€€( ‰…™Ñ•É}Í¹…ÁÍ¡½Ðˆ¤°(€€€€€€€L ‰Á½±¥å}É•™•É•¹”ˆ°€ÄØÀ¤°(€€€€€€€L ‰Í½ÕÉ•}¥Á}¡…Í ˆ°€ÄÈà¤°(€€€t°(€€€m%¹‘•à ‰¥á}…Õ‘¥Ñ}ÍÕ‰©•Ñ}É•…Ñ•ˆ°€‰ÍÕ‰©•Ñ}ÑåÁ”ˆ°€‰ÍÕ‰©•Ñ}¥ˆ°€‰É•…Ñ•‘}…Ðˆ¥t°(¤)%Ñ¥½¹1½œ€ô}µ½‘•° (€€€€‰%Ñ¥½¹1½œˆ°(€€€€‰…¥}…Ñ¥½¹}±½Ìˆ°(€€€l(€€€€€€€}™¬ ‰Ý½É­™±½Ý}•á•ÕÑ¥½¹}¥ˆ°€‰Ý½É­™±½Ý}•á•ÕÑ¥½¹ÎÚîÆ­yÔ7F–öäÆörç'VâÒ&VÆF–öç6†—„vVçE'Vâ ¤vVçEFööÄ6ÆÂÒöÖöFVÂ€¢$vVçEFööÄ6ÆÂ"À¢&vVçE÷FööÅö6ÆÇ2"À¢°¢öf²‚&vVçE÷'Våö–B"Â&vVçE÷'Vç2æ–B"ÂçVÆÆ&ÆSÔfÇ6RÂöæFVÆWFSÒ$444DR"’À¢2‚'FööÅöæÖR"Â#ÂçVÆÆ&ÆSÔfÇ6R’À¢2‚'FööÅ÷fW'6–öâ"Âƒ’À¢2‚'7FGW2"Â3ÂçVÆÆ&ÆSÔfÇ6R’À¢¢‚&–çWE÷7VÖÖ'’"’À¢¢‚&÷WGWE÷7VÖÖ'’"’À¢’‚&GW&F–öåö×2"’À¢2‚&W'&÷%ö6öFR"Â’À¢ÒÀ¢°¢6†V6´6öç7G&–çB€¢&GW&F–öåö×2•2åTÄÂõ"GW&F–öåö×2ãÒ"À¢æÖSÒ&6µövVçE÷FööÅöGW&F–öåöæöææVvF—fR"À¢’À¢ÒÀ¢¥&WG&–WfÄWf–FVæ6RÒöÖöFVÂ€¢%&WG&–WfÄWf–FVæ6R"À¢'&WG&–WfÅöWf–FVæ6R"À¢°¢öf²‚&vVçE÷'Våö–B"Â&vVçE÷'Vç2æ–B"ÂöæFVÆWFSÒ%4UBåTÄÂ"’À¢öf²‚&w&–Wfæ6Uö–B"Â&w&–Wfæ6W2æ–B"ÂöæFVÆWFSÒ%4UBåTÄÂ"’À¢öf²‚'&WG&–WfVEöw&–Wfæ6Uö–B"Â&w&–Wfæ6W2æ–B"ÂöæFVÆWFSÒ%4UBåTÄÂ"’À¢2‚'6÷W&6U÷&VfW&Væ6R"ÂS’À¢’‚'&æ²"ÂçVÆÆ&ÆSÔfÇ6R’À¢â‚'6–Ö–Æ&—G•÷66÷&R"ÂrÂb’À¢2‚&W†6W'Eö†6‚"ÂcB’À¢¢‚'&WG&–WfÅöÖWFFF"’À¢ÒÀ¢°¢6†V6´6öç7G&–çB‚'&æ²ãÒ"ÂæÖSÒ&6µ÷&WG&–WfÅöWf–FVæ6U÷&æµ÷÷6—F—fR"’À¢6†V6´6öç7G&–çB€¢'6–Ö–Æ&—G•÷66÷&R•2åTÄÂõ"‡6–Ö–Æ&—G•÷66÷&RãÒäB6–Ö–Æ&—G•÷66÷&RÃÒ’"À¢æÖSÒ&6µ÷&WG&–WfÅ÷6–Ö–Æ&—G•÷66÷&R"À¢’À¢ÒÀ¢¤–çFVÆÆ–vVæ6Tf–æF–ærÒöÖöFVÂ€¢$–çFVÆÆ–vVæ6Tf–æF–ær"À¢&–çFVÆÆ–vVæ6Uöf–æF–æw2"À¢°¢2‚&f–æF–æu÷G—R"ÂÂçVÆÆ&ÆSÔfÇ6R’À¢2‚'7V+kºwµçYY˜][H˜ÛÛ\]YŠKˆ
-˜\ÜÝ[\[ÛœÈ‹”ÓÓŠ
-KÈ›[X›HŽˆ˜[Ù_JKˆ
-š[œ]ÜÛ˜\ÚÝ‹”ÓÓŠ
-KÈ›[X›HŽˆ˜[Ù_JKˆŠœ™\Ý[ÜÝ[[X\žHŠKˆÊ›Y]ÙÛÙÞWÝ™\œÚ[Ûˆ‹
-KˆKŠB”Ú[][][Û”™\Ý[HÛ[Ù[
-ˆ”Ú[][][Û”™\Ý[‹ˆœÚ[][][Û—Ü™\Ý[È‹ˆÂˆÙšÊœÚ[][][Û—Ü[—ÚY‹œÚ[][][Û—Ü[œËšY‹[X›OQ˜[ÙKÛ™[]OHÐTÐÐQHŠKˆÊ›Y]šX×ÚÙ^H‹LŒ[X›OQ˜[ÙJKˆÊœØÙ[˜\š[×ÚÙ^H‹LŒ[X›OQ˜[ÙJKˆŠ›Y]šX×Ý˜[YH‹NŠKˆÊ[š]‹
-KˆŠ™]Z[ÈŠKˆKŠB‚‚ˆÈÚ]^™[ˆ[™ØYÙ[Y[
-ŠB“›ÝYšXØ][ÛˆHÛ[Ù[
-ˆ“›ÝYšXØ][Ûˆ‹ˆ››ÝYšXØ][ÛœÈ‹ˆÂˆÙšÊœ™XÚ\Y[Ý\Ù\—ÚY‹\Ù\œËšY‹Û™[]OH”ÑU•SŠKˆÙšÊ˜Ú]^™[—ÚY‹˜Ú]^™[œËšY‹Û™[]OH”ÑU•SŠKˆÊ˜Ú[›™[‹Ì[X›OQ˜[ÙJKˆÊ[\]WÚÙ^H‹LŒ[X›OQ˜[ÙJKˆÊœÝ]\È‹Ì[X›OQ˜[ÙKY˜][Hœ[™[™ÈŠKˆÊ™\Ý[˜][Û—Ü™Y™\™[˜ÙH‹MJKˆŠœ^[ØYŠKˆJ˜][\ØÛÝ[‹[X›OQ˜[ÙKY˜][L
-Kˆ
-œØÚY[YØ]‹[X›OQ˜[ÙKÙ\™\—ÙY˜][]^
-››ÝÊ
-HŠJKˆ
-œÙ[Ø]ŠKˆÊœ›ÝšY\—Ü™Y™\™[˜ÙH‹N
-Kˆ
-›\ÝÙ\œ›ÜˆŠKˆKˆÂˆ[™^
-ˆš^Û›ÝYšXØ][Ûœ×Ü™XÚ\Y[Ý\Ù\—ÚYÜ™XÙ[‹ˆœ™XÚ\Y[Ý\Ù\—ÚY‹ˆ^
-˜Ü™X]YØ]TÐÈŠKˆšY‹ˆ
-Kˆ[™^
-š^Û›ÝYšXØ][Ûœ×ØÚ]^™[—ÚYÜ™XÙ[‹˜Ú]^™[—ÚY‹^
-˜Ü™X]YØ]TÐÈŠKšY­®éÜj× I("size_bytes", nullable=False),
-        S("sha256_hash", 64, nullable=False),
-        S("status", 30, nullable=False, default="initiated"),
-        J("completed_parts"),
-        D("expires_at", nullable=False),
-    ],
-    [
-        Index("ix_offline_upload_owner_status", "uploaded_by_user_id", "status"),
-        CheckConstraint("size_bytes > 0 AND size_bytes <= 15728640", name="ck_offline_upload_size"),
-    ],
-)
+WorkflowExecution = _model("WorkflowExecution", "workflow_executions", [
+    S("workflow_type", 100, nullable=False), S("subject_type", 80, nullable=False),
+    ("subject_id", UUID(as_uuid=True), {"nullable": False, "index": True}),
+    S("status", 30, nullable=False, default="pending"),
+    S("correlation_id", 100, nullable=False, index=True), S("trace_id", 100, index=True),
+    _fk("initiated_by_user_id", "users.id", ondelete="SET NULL"),
+    J("checkpoint"), D("started_at"), D("completed_at"), S("last_error_code", 100),
+], [Index("ix_workflow_status_updated", "status", "updated_at")])
+WorkflowStep = _model("WorkflowStep", "workflow_steps", [
+    _fk("workflow_execution_id", "workflow_executions.id", nullable=False, ondelete="CASCADE"),
+    S("step_key", 120, nullable=False), S("step_type", 80, nullable=False),
+    S("status", 30, nullable=False, default="pending"), I("attempt_count", nullable=False, default=0),
+    J("input_summary"), J("output_summary"), T("error_summary"), D("started_at"), D("completed_at"),
+], [
+    UniqueConstraint("workflow_execution_id", "step_key", name="uq_workflow_step_key"),
+    CheckConstraint(
+        "attempt_count >= 0",
+        name="ck_workflow_step_attempt_count_nonnegative",
+    ),
+])
+IdempotencyRecord = _model("IdempotencyRecord", "idempotency_records", [
+    S("scope", 120, nullable=False), S("idempotency_key", 200, nullable=False),
+    S("request_hash", 64, nullable=False), S("status", 30, nullable=False, default="in_progress"),
+    J("response_snapshot"), S("resource_type", 80),
+    ("resource_id", UUID(as_uuid=True), {"nullable": True}), D("expires_at"),
+], [UniqueConstraint("scope", "idempotency_key", name="uq_idempotency_scope_key")])
+OutboxEvent = _model("OutboxEvent", "outbox_events", [
+    S("aggregate_type", 80, nullable=False), ("aggregate_id", UUID(as_uuid=True), {"nullable": False}),
+    S("event_type", 120, nullable=False), ("payload", JSONB(), {"nullable": False}),
+    S("status", 30, nullable=False, default="pending"), I("attempt_count", nullable=False, default=0),
+    D("available_at", nullable=False, server_default=text("now()")), D("published_at"), T("last_error"),
+], [
+    Index("ix_outbox_status_created", "status", "created_at"),
+    CheckConstraint(
+        "attempt_count >= 0",
+        name="ck_outbox_attempt_count_nonnegative",
+    ),
+])
 
-GrievanceDraft = _model(
-    "GrievanceDraft",
-    "grievance_drafts",
-    [
-        _fk("citizen_user_id", "users.id", nullable=False, ondelete="CASCADE", index=True),
-        S("language", 12, nullable=False),
-        J("draft_payload", nullable=False),
-        J("evidence_manifest"),
-        S("draft_status", 40, nullable=False),
-        I("version", nullable=False, default=1),
-        D("expires_at"),
-        _fk("grievance_id", "grievances.id", unique=True, ondelete="RESTRICT"),
-    ],
-)
+
+# Policy, review, evidence and accountability (5)
+PolicyVersion = _model("PolicyVersion", "policy_versions", [
+    S("policy_key", 120, nullable=False, index=True), I("version", nullable=False),
+    S("status", 30, nullable=False, default="draft"), ("rules", JSONB(), {"nullable": False}),
+    D("effective_from"), D("effective_until"),
+    _fk("created_by_user_id", "users.id", ondelete="SET NULL"),
+], [
+    UniqueConstraint("policy_key", "version", name="uq_policy_key_version"),
+    CheckConstraint(
+        "effective_until IS NULL OR effective_from IS NULL OR effective_until >= effective_from",
+        name="ck_policy_effective_date_order",
+    ),
+])
+HumanReview = _model("HumanReview", "human_reviews", [
+    S("subject_type", 80, nullable=False), ("subject_id", UUID(as_uuid=True), {"nullable": False, "index": True}),
+    S("review_type", 80, nullable=False), S("status", 30, nullable=False, default="pending"),
+    _fk("assigned_reviewer_id", "users.id", ondelete="SET NULL"),
+    S("decision", 80), T("decision_reason"), J("evidence_snapshot"), D("reviewed_at"),
+], [Index("ix_human_review_status_created", "status", "created_at")])
+AuditLog = _model("AuditLog", "audit_logs", [
+    _fk("actor_user_id", "users.id", ondelete="SET NULL"), S("actor_type", 40, nullable=False),
+    S("action", 120, nullable=False), S("subject_type", 80, nullable=False),
+    ("subject_id", UUID(as_uuid=True), {"nullable": True, "index": True}),
+    S("request_id", 100, index=True), S("correlation_id", 100, index=True),
+    J("before_snapshot"), J("after_snapshot"), S("policy_reference", 160), S("source_ip_hash", 128),
+], [Index("ix_audit_subject_created", "subject_type", "subject_id", "created_at")])
+AIActionLog = _model("AIActionLog", "ai_action_logs", [
+    _fk("workflow_execution_id", "workflow_executions.id", ondelete="SET NULL"),
+    _fk("agent_run_id", "agent_runs.id", ondelete="SET NULL"),
+    S("actor_type", 40, nullable=False, default="agent"), S("action_name", 120, nullable=False),
+    S("subject_type", 80), ("subject_id", UUID(as_uuid=True), {"nullable": True}),
+    N("confidence", 6, 5), S("policy_outcome", 40),
+    _fk("policy_version_id", "policy_versions.id", ondelete="SET NULL"),
+    T("sanitized_summary", nullable=False), S("outcome", 40, nullable=False),
+], [
+    CheckConstraint(
+        "confidence IS NULL OR (confidence >= 0 AND confidence <= 1)",
+        name="ck_ai_action_log_confidence",
+    ),
+])
+EvidenceRecord = _model("EvidenceRecord", "evidence_records", [
+    S("subject_type", 80, nullable=False), ("subject_id", UUID(as_uuid=True), {"nullable": False, "index": True}),
+    S("evidence_type", 80, nullable=False), S("source_type", 80, nullable=False),
+    S("source_reference", 500), S("content_hash", 64), T("summary", nullable=False),
+    J("provenance"), S("verification_status", 30, nullable=False, default="unverified"),
+    _fk("verified_by_user_id", "users.id", ondelete="SET NULL"), D("verified_at"),
+])
+
+
+# Agent execution and intelligence (8)
+AgentRun = _model("AgentRun", "agent_runs", [
+    _fk("workflow_execution_id", "workflow_executions.id", ondelete="SET NULL"),
+    S("agent_name", 120, nullable=False), S("agent_version", 80),
+    S("model_provider", 80), S("model_name", 120), S("status", 30, nullable=False, default="running"),
+    J("input_summary"), J("output_summary"), N("confidence", 6, 5),
+    S("trace_id", 120, index=True), D("started_at"), D("completed_at"), S("error_code", 100),
+], [
+    Index("ix_agent_run_workflow_created", "workflow_execution_id", "created_at"),
+    CheckConstraint(
+        "confidence IS NULL OR (confidence >= 0 AND confidence <= 1)",
+        name="ck_agent_run_confidence",
+    ),
+])
+# The existing foreign key orders inserts for linked adapter events.
+AIActionLog.run = relationship(AgentRun)
+
+AgentToolCall = _model("AgentToolCall", "agent_tool_calls", [
+    _fk("agent_run_id", "agent_runs.id", nullable=False, ondelete="CASCADE"),
+    S("tool_name", 120, nullable=False), S("tool_version", 80),
+    S("status", 30, nullable=False), J("input_summary"), J("output_summary"),
+    I("duration_ms"), S("error_code", 100),
+], [
+    CheckConstraint(
+        "duration_ms IS NULL OR duration_ms >= 0",
+        name="ck_agent_tool_duration_nonnegative",
+    ),
+])
+RetrievalEvidence = _model("RetrievalEvidence", "retrieval_evidence", [
+    _fk("agent_run_id", "agent_runs.id", ondelete="SET NULL"),
+    _fk("grievance_id", "grievances.id", ondelete="SET NULL"),
+    _fk("retrieved_grievance_id", "grievances.id", ondelete="SET NULL"),
+    S("source_reference", 500), I("rank", nullable=False), N("similarity_score", 7, 6),
+    S("excerpt_hash", 64), J("retrieval_metadata"),
+], [
+    CheckConstraint("rank >= 1", name="ck_retrieval_evidence_rank_positive"),
+    CheckConstraint(
+        "similarity_score IS NULL OR (similarity_score >= 0 AND similarity_score <= 1)",
+        name="ck_retrieval_similarity_score",
+    ),
+])
+IntelligenceFinding = _model("IntelligenceFinding", "intelligence_findings", [
+    S("finding_type", 100, nullable=False), S("subject_type", 80, nullable=False),
+    ("subject_id", UUID(as_uuid=True), {"nullable": False, "index": True}),
+    S("title", 240, nullable=False), T("summary", nullable=False), N("confidence", 6, 5),
+    S("status", 30, nullable=False, default="suggested"),
+    J("supporting_evidence"), J("contradicting_evidence"),
+    _fk("reviewed_by_user_id", "users.id", ondelete="SET NULL"),
+], [
+    Index("ix_finding_type_created", "finding_type", "created_at"),
+    CheckConstraint(
+        "confidence IS NULL OR (confidence >= 0 AND confidence <= 1)",
+        name="ck_intelligence_finding_confidence",
+    ),
+])
+GraphNode = _model("GraphNode", "graph_nodes", [
+    S("entity_type", 80, nullable=False), S("entity_key", 180, nullable=False),
+    S("display_label", 240, nullable=False), S("source_subject_type", 80),
+    ("source_subject_id", UUID(as_uuid=True), {"nullable": True}),
+    J("attributes"), J("provenance"),
+], [UniqueConstraint("entity_type", "entity_key", name="uq_graph_entity_key")])
+GraphEdge = _model("GraphEdge", "graph_edges", [
+    _fk("source_node_id", "graph_nodes.id", nullable=False, ondelete="CASCADE"),
+    _fk("target_node_id", "graph_nodes.id", nullable=False, ondelete="CASCADE"),
+    S("relation_type", 80, nullable=False), N("confidence", 6, 5),
+    S("confirmation_status", 30, nullable=False, default="suggested"), J("evidence"),
+], [
+    UniqueConstraint(
+        "source_node_id",
+        "target_node_id",
+        "relation_type",
+        name="uq_graph_edge",
+    ),
+    CheckConstraint(
+        "source_node_id <> target_node_id",
+        name="ck_graph_edge_no_self_loop",
+    ),
+    CheckConstraint(
+        "confidence IS NULL OR (confidence >= 0 AND confidence <= 1)",
+        name="ck_graph_edge_confidence",
+    ),
+])
+SimulationRun = _model("SimulationRun", "simulation_runs", [
+    S("simulation_type", 100, nullable=False),
+    _fk("initiated_by_user_id", "users.id", ondelete="SET NULL"),
+    S("status", 30, nullable=False, default="completed"),
+    ("assumptions", JSONB(), {"nullable": False}), ("input_snapshot", JSONB(), {"nullable": False}),
+    J("result_summary"), S("methodology_version", 80),
+])
+SimulationResult = _model("SimulationResult", "simulation_results", [
+    _fk("simulation_run_id", "simulation_runs.id", nullable=False, ondelete="CASCADE"),
+    S("metric_key", 120, nullable=False), S("scenario_key", 120, nullable=False),
+    N("metric_value", 18, 6), S("unit", 40), J("details"),
+])
+
+
+# Citizen engagement (2)
+Notification = _model("Notification", "notifications", [
+    _fk("recipient_user_id", "users.id", ondelete="SET NULL"),
+    _fk("citizen_id", "citizens.id", ondelete="SET NULL"),
+    S("channel", 30, nullable=False), S("template_key", 120, nullable=False),
+    S("status", 30, nullable=False, default="pending"), S("destination_reference", 255),
+    J("payload"), I("attempt_count", nullable=False, default=0),
+    D("scheduled_at", nullable=False, server_default=text("now()")), D("sent_at"), S("provider_reference", 180), T("last_error"),
+], [
+    Index("ix_notifications_recipient_user_id_recent", "recipient_user_id", text("created_at DESC"), "id"),
+    Index("ix_notifications_citizen_id_recent", "citizen_id", text("created_at DESC"), "id"),
+    CheckConstraint(
+        "attempt_count >= 0",
+        name="ck_notification_attempt_count_nonnegative",
+    ),
+])
+CitizenDispute = _model("CitizenDispute", "citizen_disputes", [
+    _fk("grievance_id", "grievances.id", nullable=False, ondelete="RESTRICT"),
+    _fk("citizen_id", "citizens.id", ondelete="SET NULL"),
+    _fk("submitted_by_user_id", "users.id", ondelete="SET NULL"),
+    T("dispute_reason", nullable=False), S("status", 30, nullable=False, default="submitted"),
+    _fk("resolution_summary_id", "resolution_records.id", ondelete="SET NULL"),
+    _fk("reviewed_by_user_id", "users.id", ondelete="SET NULL"),
+    S("review_outcome", 80), D("reviewed_at"),
+])
+
+
+ALL_MODELS = [
+    User, ExternalIdentity, Role, Permission, UserRole, RolePermission,
+    Department, OfficerProfile, DepartmentMembership,
+    Citizen, GrievanceCategory, Grievance, GrievanceStatusHistory,
+    GrievanceAttachment, GrievanceRelation, DuplicateCandidate, GrievanceDepartment,
+    Assignment, SLARecord, WorkOrder, WorkOrderDependency, ResolutionRecord,
+    WorkflowExecution, WorkflowStep, IdempotencyRecord, OutboxEvent,
+    PolicyVersion, HumanReview, AuditLog, AIActionLog, EvidenceRecord,
+    AgentRun, AgentToolCall, RetrievalEvidence, IntelligenceFinding,
+    GraphNode, GraphEdge, SimulationRun, SimulationResult,
+    Notification, CitizenDispute,
+]
+
+OfflineAttachmentUpload = _model("OfflineAttachmentUpload", "offline_attachment_uploads", [
+    _fk("grievance_id", "grievances.id", nullable=False, ondelete="CASCADE"),
+    _fk("uploaded_by_user_id", "users.id", nullable=False, ondelete="CASCADE"),
+    _fk("attachment_id", "grievance_attachments.id", nullable=False, unique=True, ondelete="CASCADE"),
+    S("object_key", 500, nullable=False, unique=True),
+    S("multipart_upload_id", 500, nullable=False, unique=True),
+    S("original_filename", 255, nullable=False),
+    S("content_type", 120, nullable=False),
+    I("size_bytes", nullable=False),
+    S("sha256_hash", 64, nullable=False),
+    S("status", 30, nullable=False, default="initiated"),
+    J("completed_parts"),
+    D("expires_at", nullable=False),
+], [
+    Index("ix_offline_upload_owner_status", "uploaded_by_user_id", "status"),
+    CheckConstraint("size_bytes > 0 AND size_bytes <= 15728640", name="ck_offline_upload_size"),
+])
+
+GrievanceDraft = _model("GrievanceDraft", "grievance_drafts", [
+    _fk("citizen_user_id", "users.id", nullable=False, ondelete="CASCADE", index=True),
+    S("language", 12, nullable=False), J("draft_payload", nullable=False),
+    J("evidence_manifest"), S("draft_status", 40, nullable=False),
+    I("version", nullable=False, default=1), D("expires_at"),
+    _fk("grievance_id", "grievances.id", unique=True, ondelete="RESTRICT"),
+])
 ALL_MODELS.append(GrievanceDraft)
 ALL_MODELS.append(OfflineAttachmentUpload)
 
-CommunitySupport = _model(
-    "CommunitySupport",
-    "community_supports",
-    [
-        _fk("grievance_id", "grievances.id", nullable=False, ondelete="CASCADE"),
-        _fk("citizen_user_id", "users.id", nullable=False, ondelete="CASCADE"),
-        S("status", 24, nullable=False, default="supported"),
-    ],
-    [
-        UniqueConstraint(
-            "grievance_id", "citizen_user_id", name="uq_community_support_citizen_grievance"
-        ),
-        Index("ix_community_support_grievance_status", ¶»§q«^u¥Ù¥}É…Ñ¥¹}É…¹”ˆ¤°(€€€t°(¤)11}5=1L¹•áÑ•¹¡m½µµÕ¹¥ÑåMÕÁÁ½ÉÐ°½µµÕ¹¥ÑåÑ¥Ù¥Ñä°½µµÕ¹¥ÑåY½±Õ¹Ñ••È°¥Ù¥M•ÉÙ¥•I…Ñ¥¹t¤(((ŒÕÉ…‰±”Á½±¥ä•Í…±…Ñ¥½¸ÍÑ…Ñ”…¹…ÁÁ•¹µ½¹±ä•Ù•¹Ð¡¥ÍÑ½Éä¸)A½±¥åÍ…±…Ñ¥½¹MÑ…Ñ”€ô}µ½‘•° (€€€€‰A½±¥åÍ…±…Ñ¥½¹MÑ…Ñ”ˆ°(€€€€‰Á½±¥å}•Í…±…Ñ¥½¹}ÍÑ…Ñ”ˆ°(€€€l(€€€€€€€}™¬ ‰É¥•Ù…¹•}¥ˆ°€‰É¥•Ù…¹•Ì¹¥ˆ°¹Õ±±…‰±”õ…±Í”°Õ¹¥ÅÕ”õQÉÕ”°½¹‘•±•Ñ”ô‰Mˆ¤°(€€€€€€€}™¬ ‰Á½±¥å}Ù•ÉÍ¥½¹}¥ˆ°€‰Á½±¥å}Ù•ÉÍ¥½¹Ì¹¥ˆ°¹Õ±±…‰±”õ…±Í”°½¹‘•±•Ñ”ô‰IMQI%Pˆ¤°(€€€€€€€L ‰±•Ù•°ˆ°€ÌÀ°¹Õ±±…‰±”õ…±Í”°‘•™…Õ±Ðô‰¹½¹”ˆ¤°(€€€€€€€ ‰¹•áÑ}•Í…±…Ñ¥½¹}…Ðˆ¤°(€€€€€€€ ‰½Ù•É…±±}…•}ÍÑ…ÉÑ•‘}…Ðˆ°¹Õ±±…‰±”õ…±Í”¤°(€€€€€€€ ‰Ñ½Á}±•Ù•±}½Ù•É‘Õ”ˆ°¹Õ±±…‰±”õ…±Í”°‘•™…Õ±Ðõ…±Í”¤°(€€€t°(¤)A½±¥åÍ…±…Ñ¥½¹Ù•¹Ð€ô}µ½‘•° (€€€€‰A½±¥åÍ…±…Ñ¥½¹Ù•¹Ðˆ°(€€€€‰Á½±¥å}•Í…±…Ñ¥½¹}•Ù•¹ÑÌˆ°(€€€l(€€€€€€€}™¬ ‰É¥•Ù…¹•}¥ˆ°€‰É¥•Ù…¹•Ì¹¥ˆ°¹Õ±±…‰±”õ…±Í”°½¹‘•±•Ñ”ô‰Mˆ¤°(€€€€€€€}™¬ ‰Á½±¥å}Ù•ÉÍ¥½¹}¥ˆ°€‰Á½±¥å}Ù•ÉÍ¥½¹Ì¹¥ˆ°¹Õ±±…‰±”õ…±Í”°½¹‘•±•Ñ”ô‰IMQI%Pˆ¤°(€€€€€€€L ‰™É½µ}±•Ù•°ˆ°€ÌÀ°¹Õ±±…‰±”õ…±Í”¤°(€€€€€€€L ‰Ñ½}±•Ù•°ˆ°€ÌÀ°¹Õ±±…‰±”õ…±Í”¤°(€€€€€€€L ‰ÑÉ¥•Èˆ°€ÐÀ°¹Õ±±…‰±”õ…±Í”¤°(€€€€€€€ ‰ÑÉ¥•É•‘}…Ðˆ°¹Õ±±…‰±”õ…±Í”°Í•ÉÙ•É}‘•™…Õ±ÐõÑ•áÐ ‰¹½Ü ¤ˆ¤¤°(€€€€€€€( ‰•Ù•¹Ñ}µ•Ñ…‘…Ñ„ˆ°¹Õ±±…‰±”õ…±Í”¤°(€€€t°(€€€m%¹‘•à ‰¥á}Á½±¥å}•Í…±…Ñ¥½¹}•Ù•¹ÑÍ}É¥•Ù…¹•}Ñ¥µ”ˆ°€‰É¥•Ù…¹•}¥ˆ°€‰ÑÉ¥•É•‘}…Ðˆ¥t°(¤)11}5=1L¹•áÑ•¹¡mA½±¥åÍ…±…Ñ¥½¹MÑ…Ñ”°A½±¥åÍ…±…Ñ¥½¹Ù•¹Ñt¤
+CommunitySupport = _model("CommunitySupport", "community_supports", [
+    _fk("grievance_id", "grievances.id", nullable=False, ondelete="CASCADE"),
+    _fk("citizen_user_id", "users.id", nullable=False, ondelete="CASCADE"),
+    S("status", 24, nullable=False, default="supported"),
+], [
+    UniqueConstraint("grievance_id", "citizen_user_id", name="uq_community_support_citizen_grievance"),
+    Index("ix_community_support_grievance_status", "grievance_id", "status"),
+])
+CommunityActivity = _model("CommunityActivity", "community_activities", [
+    _fk("department_id", "departments.id", nullable=False, ondelete="RESTRICT"),
+    _fk("created_by_user_id", "users.id", nullable=False, ondelete="RESTRICT"),
+    S("title", 180, nullable=False), T("description", nullable=False),
+    S("activity_type", 50, nullable=False), S("locality", 120, nullable=False),
+    D("starts_at", nullable=False), D("ends_at", nullable=False),
+    I("capacity"), S("status", 24, nullable=False, default="draft"),
+    S("completion_summary", 500), D("verified_at"),
+    _fk("verified_by_user_id", "users.id", ondelete="SET NULL"),
+], [
+    Index("ix_community_activity_status_start", "status", "starts_at"),
+    CheckConstraint("ends_at > starts_at", name="ck_community_activity_dates"),
+    CheckConstraint("capacity IS NULL OR capacity > 0", name="ck_community_activity_capacity"),
+])
+CommunityVolunteer = _model("CommunityVolunteer", "community_volunteers", [
+    _fk("activity_id", "community_activities.id", nullable=False, ondelete="CASCADE"),
+    _fk("citizen_user_id", "users.id", nullable=False, ondelete="CASCADE"),
+    S("status", 24, nullable=False, default="registered"),
+    D("verified_at"), _fk("verified_by_user_id", "users.id", ondelete="SET NULL"),
+], [
+    UniqueConstraint("activity_id", "citizen_user_id", name="uq_community_volunteer"),
+    Index("ix_community_volunteer_activity_status", "activity_id", "status"),
+])
+CivicServiceRating = _model("CivicServiceRating", "civic_service_ratings", [
+    _fk("grievance_id", "grievances.id", nullable=False, ondelete="CASCADE"),
+    _fk("citizen_user_id", "users.id", nullable=False, ondelete="CASCADE"),
+    S("rating_type", 24, nullable=False), I("rating", nullable=False),
+    S("resolution_state", 24), T("comment"),
+], [
+    UniqueConstraint("grievance_id", "citizen_user_id", "rating_type", name="uq_civic_rating_type"),
+    CheckConstraint("rating >= 1 AND rating <= 5", name="ck_civic_rating_range"),
+])
+ALL_MODELS.extend([CommunitySupport, CommunityActivity, CommunityVolunteer, CivicServiceRating])
