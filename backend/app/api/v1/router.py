@@ -47,29 +47,4 @@ router.include_router(enrollment.router,tags=['Staff enrollment'])
 from backend.app.api.v1.endpoints import operations
 router.include_router(operations.router,tags=['Operations'])
 
-from backend.app.api.v1.endpoints import assistance
-router.include_router(assistance.router,tags=['Agent assistance'])
-
-from backend.app.api.v1.endpoints import staff_email
-router.include_router(staff_email.router,tags=['Staff email access'])
-
-from backend.app.api.v1.endpoints import demo
-router.include_router(demo.router,tags=['Isolated demo'])
-
-from backend.app.api.v1.endpoints import communication
-router.include_router(communication.router,tags=['Isolated communication'])
-
-from backend.app.api.v1.endpoints import devops
-router.include_router(devops.router,tags=['DevOps'])
-
-from backend.app.api.v1.endpoints import civic_access
-router.include_router(civic_access.router,tags=['Civic access'])
-
-from backend.app.api.v1.endpoints import community
-router.include_router(community.router,tags=['Community incidents'])
-
-from backend.app.api.v1.endpoints import offline_sync
-router.include_router(offline_sync.router, tags=['Offline synchronization'])
-
-from backend.app.api.v1.endpoints import offline_attachments
-router.include_router(offline_attachments.router, tags=['Offline attachments'])
+from backend.app.api.v1.endpoints import assis¶»§q«^
