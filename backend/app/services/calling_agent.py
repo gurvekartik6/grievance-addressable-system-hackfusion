@@ -54,9 +54,9 @@ RECOVER={
 def ready():
     return bool(
         cfg.exotel_account_sid
-        and cfg.stt_provider.strip().lower() == "sarvam"
         and cfg.sarvam_api_key
-        and cfg.tts_provider.strip().lower() == "sarvam"
+        and cfg.sarvam_tts_model.strip()
+        and cfg.sarvam_tts_speaker.strip()
         and len(cfg.exotel_stream_secret) >= 32
         and len(cfg.communication_binding_secret) >= 32
         and not cfg.isolated_demo_mode
