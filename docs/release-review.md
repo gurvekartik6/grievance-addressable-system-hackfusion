@@ -80,3 +80,9 @@ Regression coverage was added for anonymous case-history access and anonymous or
 ## Backend and PostgreSQL acceptance rerun — 30 December 2026
 
 The backend foundation release workflow is being rerun against the current main revision. Its PostgreSQL job provisions a disposable pgvector/PostgreSQL service, applies the current Alembic migrations, runs the schema verifier, and executes the complete pytest suite with RUN_DB_INTEGRATION=1. The isolated-acceptance job separately provisions synthetic-only data. No production database is used by these jobs. Record the run's actual job conclusions before sign-off.
+
+## Acceptance rerun follow-up — 30 December 2026
+
+The first full foundation run provisioned PostgreSQL 16 with pgvector, applied Alembic successfully, passed the schema verifier and n8n SQL journal, and executed 529 passing tests in the PostgreSQL suite before exposing two test failures. The non-PostgreSQL verify suite had 510 passing tests and one failure. The isolated account/lifecycle suite had one passing and one failing test. The frontend unit tests, type check, translation report and production build passed; the browser suite then exposed a missing stable test selector on the citizen tracking-reference input.
+
+Corrections committed on main: the helpdesk direct-call test now supplies explicit pagination values; the citizen registration integration test creates its required active category policy when absent; the isolated SLA test resets its warning timestamp when moving the synthetic deadline; and the citizen tracking-reference input has the stable test selector used by the browser acceptance test. Rerun the foundation workflow and record its actual results before proceeding to live end-to-end acceptance.
