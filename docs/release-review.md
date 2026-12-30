@@ -108,3 +108,7 @@ The current case-details panel presents the tracking reference as a labeled stat
 Staff role identity is rendered in the workspace sidebar as a strong label, while the page heading is the active task (for example, “My work” or “Department inbox”). The browser test now checks the visible sidebar role identity and uses the current role names “Officer workspace”, “Department workspace” and “District workspace”.
 
 The staff role check now passes. The browser assertion was waiting on a locator matching every navigation button, which Playwright correctly rejected in strict mode. It now waits for the first visible navigation item.
+
+## Staff case-detail diagnostics — 30 December 2026
+
+The staff portal enrollment and workspace navigation now pass. The remaining browser timeout occurs after opening a staff case; the acceptance script now records the rendered page text if the case detail does not appear, so the next run can distinguish a failed detail request from a rendering or assertion mismatch.
