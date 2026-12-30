@@ -1,0 +1,95 @@
+"""Role-aware, privacy-filtered case activity history."""
+from uuid import UUID
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from sqlalchemy import select
+from backend.app.core.auth import principal
+from backend.app.infrastructure.database.session import get_db_session
+from backend.app.models.registry import Citizen, GrievanceStatusHistory, AuditLog, Assignment, HumanReview, IdempotencyRecord, Department, User
+from backend.app.services.governance import context
+from backend.app.services.field_access import field_only
+router=APIRouter()
+PUBLIC_STATES={'submitted','enrichment_pending','enrichment_delayed','triage','awaiting_clarification','human_review','assignment_pending','assigned','in_progress','awaiting_dependency','resolution_proposed','resolved','disputed','reopened','closed'}
+
+@router.get('/workspace/grievances/{gid}/history')
+async def case_history(gid:UUID,response:Response,offset:int=Query(0,ge=0,le=100000),limit:int=Query(50,ge=1,le=100),actor=Depends(principal),db=Depends(get_db_session)):
+    response.headers['Cache-Control']='no-store, private'
+    if not actor.user_id: raise HTTPException(404,'Case unavailable')
+    g,c,d=await context(db,gid)
+    protected=bool(g.is_sensitive or g.identity_hidden or c.sensitive or c.identity_hiding)
+    citizen=actor.allows('citizen:self')
+    admin=actor.allows('intelligence:admin')
+    if citizen:
+        owner=await db.scalar(select(Citizen.user_id).where(Citizen.id==g.citizen_id)) if g.citizen_id else None
+        if owner!=actor.user_id: raise HTTPException(404,'Case unavailable')
+    else:
+        if not (admin or actor.allows('review:decide',d) or actor.allows('execution:write',d)): raise HTTPException(404,'Case unavailable')
+        if protected and not actor.allows('review:sensitive',d): raise HTTPException(404,'Case unavailable')
+        if field_only(actor) and not await db.scalar(select(Assignment.id).where(Assignment.grievance_id==gid,Assignment.assignee_user_id==actor.user_id,Assignment.status=='assigned').limit(1)):
+            raise HTTPException(404,'Case unavailable')
+    def dept_allowed(value):
+        if admin:return True
+        try: dep=UUID(str(value))
+        except (ValueError,TypeError):return False
+        return actor.allows('execution:write',dep) or actor.allows('review:decide',dep)
+    events=[];uids=set();dids=set()
+    history=(await db.scalars(select(GrievanceStatusHistory).where(GrievanceStatusHistory.grievance_id==gid,*([GrievanceStatusHistory.new_status.in_(PUBLIC_STATES)] if citizen else [])).order_by(GrievanceStatusHistory.created_at,GrievanceStatusHistory.id))).all()
+    for row in history:
+        if row.changed_by_user_id:uids.add(row.changed_by_user_id)
+        events.append({'id':'status:'+str(row.id),'type':'status_changed','at':row.created_at,'status':row.new_status,'previous_status':row.previous_status,'actor_id':None if citizen else str(row.changed_by_user_id) if row.changed_by_user_id else None,'reason':None if citizen else row.reason})
+    if not citizen:
+        logs=(await db.scalars(select(AuditLog).where(AuditLog.subject_type=='grievance',AuditLog.subject_id==gid).order_by(AuditLog.created_at,AuditLog.id))).all()
+        for row in logs:
+            before=row.before_snapshot if isinstance(row.before_snapshot,dict) else {};after=row.after_snapshot if isinstance(row.after_snapshot,dict) else {}
+            scopes=[v for snap in (before,after) for k,v in snap.items() if k in ('department_id','source_department','target_department') and v]
+            if scopes and not any(dept_allowed(v) for v in scopes):continue
+            if row.actor_user_id:uids.add(row.actor_user_id)
+            details={}
+            if row.action.startswith('jurisdiction.'):
+                for key in ('transfer_id','target_category','department','version','deadline_not_extended'):
+                    if key in after:details[key]=after[key]
+            elif row.action=='execution.support_requested':
+                details={k:after[k] for k in ('department_id','justification','required_action') if k in after}
+            events.append({'id':'audit:'+str(row.id),'type':row.action,'at':row.created_at,'actor_id':str(row.actor_user_id) if row.actor_user_id else None,'details':details,'correlation_id':row.correlation_id})
+        assignments=(await db.scalars(select(Assignment).where(Assignment.grievance_id==gid).order_by(Assignment.assigned_at,Assignment.id))).all()
+        for row in assignments:
+            if not dept_allowed(row.department_id):continue
+            dids.add(row.department_id)
+            for uid in (row.assignee_user_id,row.assigned_by_user_id):
+                if uid:uids.add(uid)
+            events.append({'id':'assignment:'+str(row.id),'type':'assignment','at':row.assigned_at,'status':row.status,'department_id':str(row.department_id),'assignee_id':str(row.assignee_user_id) if row.assignee_user_id else None,'assigned_by_id':str(row.assigned_by_user_id) if row.assigned_by_user_id else None,'reason':row.assignment_reason,'accepted_at':row.accepted_at,'completed_at':row.completed_at})
+        if admin or actor.allows('review:decide',d):
+            reviews=(await db.scalars(select(HumanReview).where(HumanReview.subject_type=='grievance',HumanReview.subject_id==gid).order_by(HumanReview.created_at,HumanReview.id))).all()
+            for row in reviews:
+                if row.assigned_reviewer_id:uids.add(row.assigned_reviewer_id)
+                events.append({'id':'review:'+str(row.id),'type':'review','at':row.reviewed_at or row.created_at,'review_type':row.review_type,'status':row.status,'decision':row.decision,'reason':row.decision_reason,'reviewer_id':str(row.assigned_reviewer_id) if row.assigned_reviewer_id else None})
+        transfers=(await db.scalars(select(IdempotencyRecord).where(IdempotencyRecord.scope=='civic:jurisdiction_transfer',IdempotencyRecord.resource_type=='grievance',IdempotencyRecord.resource_id==gid).order_by(IdempotencyRecord.created_at,IdempotencyRecord.id))).all()
+        for row in transfers:
+            snap=row.response_snapshot if isinstance(row.response_snapshot,dict) else {}
+            if not (dept_allowed(snap.get('source_department')) or dept_allowed(snap.get('target_department'))):continue
+            for key in ('source_department','target_department'):
+                if snap.get(key):
+                    try:dids.add(UUID(str(snap[key])))
+                    except ValueError:pass
+            if snap.get('requested_by'):
+                try:uids.add(UUID(str(snap['requested_by'])))
+                except ValueError:pass
+            events.append({'id':'transfer:'+str(row.id),'type':'jurisdiction_transfer','at':row.created_at,'status':row.status,'source_category_id':snap.get('source_category'),'source_department_id':snap.get('source_department'),'target_category_id':snap.get('target_category'),'target_department_id':snap.get('target_department'),'requested_by_id':snap.get('requested_by'),'reason':snap.get('reason'),'expires_at':row.expires_at})
+        names={u.id:u.display_name for u in (await db.scalars(select(User).where(User.id.in_(uids)))).all()} if uids else {}
+        departments={x.id:x.name for x in (await db.scalars(select(Department).where(Department.id.in_(dids)))).all()} if dids else {}
+        for event in events:
+            uid=event.pop('actor_id',None)
+            if uid:
+                try:event['actor']=names.get(UUID(uid),'Staff member')
+                except ValueError:event['actor']='Staff member'
+            for key in ('source_department_id','target_department_id','department_id'):
+                value=event.get(key)
+                if value:
+                    try:event[key.replace('_id','')]=departments.get(UUID(str(value)),'Department')
+                    except ValueError:event[key.replace('_id','')]='Department'
+            for key in ('assignee_id','assigned_by_id','reviewer_id','requested_by_id'):
+                value=event.get(key)
+                if value:
+                    try:event[key.replace('_id','')]=names.get(UUID(str(value)),'Staff member')
+                    except ValueError:event[key.replace('_id','')]='Staff member'
+    events.sort(key=lambda x:(x['at'] or g.created_at,x['id']))
+    return {'reference':g.public_reference,'status':g.status,'protected':protected if not citizen else None,'total':len(events),'offset':offset,'limit':limit,'events':events[offset:offset+limit]}
