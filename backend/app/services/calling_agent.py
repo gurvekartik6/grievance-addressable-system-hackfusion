@@ -192,7 +192,13 @@ async def dialog(ws, start, frames, client):
     phone=caller_number(start.get('from'))
     if not phone:
         return
-    await play(ws,bytes(3200)+await call_speech.speak('Jan Sahayak.', 'en', fixed=True))
+    # The first spoken audio must use the language selected for this call.
+    lang=(grant.response_snapshot or {}).get('language','en')
+    await play(ws,bytes(3200)+await call_speech.speak(
+        PROMPTS[lang][0].split('।')[0] if lang == 'hi' else
+        {'en':'Welcome to Jan Sahayak.', 'hi':'जन सहायक में आपका स्वागत है।',
+         'mr':'जन सहाय्यकमध्ये आपले स्वागत आहे.', 'gu':'જન સહાયકમાં આપનું સ્વાગત છે.',
+         'te':'జన సహాయక్ కు స్వాగతం.'}[lang], lang, fixed=True))
     async with AsyncSessionFactory() as db, db.begin():
         users=(await db.scalars(select(User).where(User.phone_number==phone,User.is_active.is_(True),
                                                User.is_service_account.is_(False)).limit(2))).all()

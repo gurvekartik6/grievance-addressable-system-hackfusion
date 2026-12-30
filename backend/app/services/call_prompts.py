@@ -2,6 +2,14 @@
 import unicodedata
 
 # Welcome, retry, new code, temporary failure, no answer
+GREETINGS = {
+    'en': 'Welcome to Jan Sahayak.',
+    'hi': 'जन सहायक में आपका स्वागत है।',
+    'mr': 'जन सहाय्यकमध्ये आपले स्वागत आहे.',
+    'gu': 'જન સહાયકમાં આપનું સ્વાગત છે.',
+    'te': 'జన సహాయక్ కు స్వాగతం.',
+}
+
 PROMPTS = {
     'en': (
         'Welcome to Jan Sahayak. After the tone, say the six digits of your portal call code, one digit at a time.',

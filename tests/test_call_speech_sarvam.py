@@ -20,7 +20,7 @@ async def test_sarvam_stt_uses_regional_language_and_audio_format(monkeypatch):
     monkeypatch.setattr(call_speech.settings, "stt_provider", "sarvam")
     monkeypatch.setattr(call_speech, "cooldown_until", 0)
     client = SimpleNamespace(post=AsyncMock(return_value=httpx.Response(
-        200, json={"transcript": "  पाणी   येत नाही  "}
+        200, json={"transcript": "  पाणी   येत नाही  ", "language_code": "mr-IN"}
     )))
 
     result = await call_speech.recognize(client, telephone_pcm(), "mr")
@@ -30,11 +30,34 @@ async def test_sarvam_stt_uses_regional_language_and_audio_format(monkeypatch):
     assert args[0] == call_speech.STT_ENDPOINT
     assert kwargs["headers"]["api-subscription-key"] == "test-key"
     assert kwargs["data"] == {
-        "model": "saaras:v4", "language_code": "mr-IN", "mode": "transcribe"
+        "model": "saaras:v4", "language_code": "unknown", "mode": "transcribe"
     }
     assert kwargs["files"]["file"][2] == "audio/wav"
     with wave.open(io.BytesIO(kwargs["files"]["file"][1]), "rb") as wav:
         assert (wav.getframerate(), wav.getnchannels(), wav.getsampwidth()) == (16000, 1, 2)
+
+
+@pytest.mark.asyncio
+async def test_sarvam_stt_rejects_detected_language_mismatch(monkeypatch):
+    monkeypatch.setattr(call_speech.settings, "sarvam_api_key", "test-key")
+    monkeypatch.setattr(call_speech.settings, "stt_provider", "sarvam")
+    monkeypatch.setattr(call_speech, "cooldown_until", 0)
+    client = SimpleNamespace(post=AsyncMock(return_value=httpx.Response(
+        200, json={"transcript": "hello there", "language_code": "en-IN"}
+    )))
+    assert await call_speech.recognize(client, telephone_pcm(), "mr") == ""
+    assert client.post.await_args.kwargs["data"]["language_code"] == "unknown"
+
+
+@pytest.mark.asyncio
+async def test_sarvam_stt_requires_detected_language(monkeypatch):
+    monkeypatch.setattr(call_speech.settings, "sarvam_api_key", "test-key")
+    monkeypatch.setattr(call_speech.settings, "stt_provider", "sarvam")
+    monkeypatch.setattr(call_speech, "cooldown_until", 0)
+    client = SimpleNamespace(post=AsyncMock(return_value=httpx.Response(
+        200, json={"transcript": "पाणी येत नाही"}
+    )))
+    assert await call_speech.recognize(client, telephone_pcm(), "mr") == ""
 
 
 @pytest.mark.asyncio

@@ -161,7 +161,7 @@ async def recognize(client, pcm, lang):
                 STT_ENDPOINT,
                 headers={'api-subscription-key': key},
                 files={'file': ('speech.wav', audio_file(pcm), 'audio/wav')},
-                data={'model': 'saaras:v4', 'language_code': SARVAM_LANGUAGES[lang],
+                data={'model': 'saaras:v4', 'language_code': 'unknown',
                       'mode': 'transcribe'},
             )
         if response.status_code == 429:
@@ -172,8 +172,20 @@ async def recognize(client, pcm, lang):
             raise SpeechUnavailable('Sarvam speech rate limited')
         if response.status_code != 200:
             raise SpeechUnavailable('Sarvam recognition unavailable')
-        transcript = response.json().get('transcript')
+        payload = response.json()
+        transcript = payload.get('transcript')
+        detected = payload.get('language_code')
         if not isinstance(transcript, str) or len(transcript) > 600:
+            return ''
+        if not isinstance(detected, str):
+            logger.warning('exotel stage=stt_language_missing')
+            return ''
+        detected = detected.strip().lower().replace('_', '-')
+        expected = SARVAM_LANGUAGES[lang]
+        # Sarvam may return either "mr-IN" or the short language code.
+        if detected not in {expected.lower(), lang}:
+            logger.info('exotel stage=stt_language_mismatch expected=%s detected=%s',
+                        expected, detected[:12])
             return ''
         return ' '.join(transcript.split())
     except (httpx.HTTPError, TimeoutError, ValueError, TypeError, AttributeError, KeyError):
