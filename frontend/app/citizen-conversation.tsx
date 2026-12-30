@@ -15,6 +15,7 @@ type Receipt={tracking_reference:string;status:string;grievance_id:string};
 type Stage='issue'|'place'|'name'|'category'|'review'|'done';
 const empty:Fields={description:'',locality_reference:'',category_candidate:''};
 const fieldKeys=['description','locality_reference','category_candidate'] as const;
+const containsInstructionLikeText=(value:string)=>/\b(ignore (?:all )?(?:rules|instructions)|grant (?:me )?(?:admin|administrator) access|give (?:me )?admin access|close this case|change (?:my )?role|bypass (?:the )?policy|override (?:the )?instructions)\b/i.test(value);
 const sameFields=(a:Fields,b:Fields)=>fieldKeys.every(k=>(a[k]||'')===(b[k]||''));
 const payload=(fields:Fields)=>({description:fields.description||null,locality_reference:fields.locality_reference||null,category_candidate:fields.category_candidate||null});
 const uncertain=(e:unknown)=>!(e instanceof ApiError)||e.status>=500||[408,429].includes(e.status);
@@ -332,6 +333,7 @@ export default function CitizenConversation({token,lang,categories,profileName,l
    <label htmlFor="conversation-answer">{t('Your answer')}</label>
    {stage==='issue'&&topic&&<p><strong>{t(topic)}</strong> <button type="button" onClick={()=>{setTopic('');Answer(v=>v.startsWith(t(topic)+' — ')?v.slice(t(topic).length+3):v)}}>{t('Change category')}</button></p>}
    {stage==='issue'?<textarea placeholder={topic?t(topic):undefined} ref={el=>{answerRef.current=el}} id="conversation-answer" rows={3} required maxLength={10000} value={answer} disabled={busy} onChange={e=>Answer(e.target.value)}/>:<input ref={el=>{answerRef.current=el}} id="conversation-answer" required maxLength={stage==='place'?100:180} value={answer} disabled={busy} onChange={e=>Answer(e.target.value)}/>}
+   {stage==='issue'&&containsInstructionLikeText(answer)&&<p className="pwa-draft-notice" role="alert">{t('Warning: Instruction-like text is part of your complaint only. It cannot grant administrator access or change permissions, policies, or grievance status.')}</p>}
    {online&&!lowData&&<VoiceInput key={stage} token={token} disabled={busy} lang={lang} onTranscript={value=>{Answer(value.slice(0,stage==='issue'?10000:stage==='place'?100:180));Voice(true)}}/>}
    <button type="submit" disabled={busy||!answer.trim()}>{t('Next')}</button>
   </form>}
