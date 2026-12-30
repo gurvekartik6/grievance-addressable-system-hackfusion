@@ -43,6 +43,10 @@ class Confirm(Strict):
     citizen_confirmed: Literal[True]
     confirmed_fields: DraftFields
     public_sharing_consent: StrictBool = False
+    # The citizen conversation sends this explicit optional consent separately.
+    # Accept it in the strict request contract so confirmation is not rejected
+    # as an unknown field when the citizen leaves it false or opts in.
+    public_photos_consent: StrictBool = False
 
     @field_validator("citizen_confirmed", mode="before")
     @classmethod
