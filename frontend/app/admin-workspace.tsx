@@ -12,8 +12,10 @@ const StaffEmail=dynamic(()=>import('./staff-email'),{loading:()=> <div classNam
 import {KnowledgeGraph} from './civic-visuals';
 import {HistoryExplorer,EarlyWarning} from './district-insights';
 import PolicyManagement from './policy-management';
+import CaseActivityHistory from './case-activity-history';
 type AdminGrievancePage = {
  items: {
+  id:string;
   reference:string;
   title:string|null;
   category:string;
@@ -92,6 +94,7 @@ export default function AdminWorkspace(props:WorkspaceProps){
  const [passportRef,PassportRef]=useState(''),[passport,Passport]=useState<unknown>(null);
  const [report,RP]=useState<Report|null>(null),[graphFilter,GF]=useState('');
  const [allGrievances,AllGrievances]=useState<AdminGrievancePage|null>(null);
+ const [historyCaseId,HistoryCaseId]=useState('');
  return <WorkspaceFrame controller={controller} props={props} route={3} menus={['overview','helpdesk','invitations','disputes','analytics','policy','notifications','guide']}>
  {show('overview')&&<DistrictOverview {...props} onChange={controller.change}/>}{show('policy')&&<PolicyManagement {...props}/>}{show('helpdesk')&&<AssistedHelpdesk {...props}/>} {show('invitations')&&<StaffEmail {...props}/>} {show('disputes')&&<Disputes {...props}/>} {show('analytics')&&<Panel title={tr(lang,'Synthetic historical analytics')}><section><h2>{tr(lang,'Incident Prevention')}</h2><p>{tr(lang,'Advisory recommendations only. Human approval required before execution.')}</p><EarlyWarning key={token} lang={lang} token={token} logout={logout}/></section><section><h2>District AI audit</h2><button type="button" onClick={()=>run(async()=>{Audit(null);Audit(await api<unknown>('/admin/ai-audit'))})}>Load latest AI audit records</button>{audit!==null&&<AuditRecords value={audit}/>}</section><section>
  <div className="insight-heading">
@@ -106,10 +109,11 @@ export default function AdminWorkspace(props:WorkspaceProps){
   <p>All grievances in the authorized database scope are included, regardless of status. Protected complaint titles are withheld; citizen identity and complaint descriptions are not exposed in this register.</p>
   {!allGrievances.items.length?<p>No grievances are currently stored in the database.</p>:<div className="table-scroll" tabIndex={0} role="region" aria-label="All registered grievances">
    <table><caption>Showing all {allGrievances.items.length.toLocaleString(lang)} registered grievances</caption>
-    <thead><tr><th scope="col">Tracking reference</th><th scope="col">Complaint</th><th scope="col">Category</th><th scope="col">Department</th><th scope="col">Status</th><th scope="col">Priority</th><th scope="col">Submitted</th></tr></thead>
+    <thead><tr><th scope="col">Tracking reference</th><th scope="col">Complaint</th><th scope="col">Category</th><th scope="col">Department</th><th scope="col">Status</th><th scope="col">Priority</th><th scope="col">Submitted</th><th scope="col">Activity history</th></tr></thead>
     <tbody>{allGrievances.items.map((item,index)=><tr key={item.reference==='Reference unavailable'?index:item.reference}>
-     <th scope="row">{item.reference}</th><td>{item.protected?'Protected complaint':(item.title||'—')}</td><td>{item.category||'—'}</td><td>{item.department||'—'}</td><td>{tr(lang,item.status.replaceAll('_',' '))}</td><td>{tr(lang,item.priority)}</td><td>{item.submitted_at?new Date(item.submitted_at).toLocaleString(lang):'—'}</td>
+     <th scope="row">{item.reference}</th><td>{item.protected?'Protected complaint':(item.title||'—')}</td><td>{item.category||'—'}</td><td>{item.department||'—'}</td><td>{tr(lang,item.status.replaceAll('_',' '))}</td><td>{tr(lang,item.priority)}</td><td>{item.submitted_at?new Date(item.submitted_at).toLocaleString(lang):'—'}</td><td><button type="button" onClick={()=>HistoryCaseId(item.id)}>{tr(lang,'View history')}</button></td>
     </tr>)}</tbody></table></div>}
+  {!!historyCaseId&&<CaseActivityHistory token={token} lang={lang} grievanceId={historyCaseId} title='Administrator case history'/>}
  </section>}
  <form onSubmit={controller.submit(async()=>{Passport(null);Passport(await api<unknown>('/admin/grievances/'+encodeURIComponent(passportRef.trim())+'/decision-passport'))})}>
   <label>{tr(lang,'Tracking reference')}<input required maxLength={100} value={passportRef} onChange={e=>{PassportRef(e.target.value);Passport(null)}}/></label>
