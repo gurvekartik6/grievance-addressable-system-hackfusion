@@ -65,6 +65,10 @@ class DialogTests(unittest.IsolatedAsyncioTestCase):
         db.get=AsyncMock(return_value=self.user)
         mock('AsyncSessionFactory',lambda:db)
         mock('ready',lambda:True)
+        stack.enter_context(patch.object(agent.call_speech.settings, 'sarvam_api_key', 'fixture'))
+        stack.enter_context(patch.object(agent.call_speech, 'sarvam_render', AsyncMock(return_value=bytes([1, 0]) * 800)))
+        stack.enter_context(patch.object(agent.call_speech, 'sarvam_cache', {}))
+        stack.enter_context(patch.object(agent.call_speech, 'sarvam_retry_after', 0))
         mock('cfg',SimpleNamespace(exotel_account_sid='test',exotel_stream_secret='x'*40,
              groq_api_key='fixture',groq_stt_model='fixture'))
         mock('fingerprint',lambda _,key:key)
