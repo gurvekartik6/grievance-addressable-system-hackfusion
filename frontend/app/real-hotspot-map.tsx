@@ -49,6 +49,7 @@ export default function RealHotspotMap({points,selectedId,emptyLabel='No publish
       }
       layer.current.clearLayers();
       const maximum=Math.max(1,...valid.map(p=>p.count));
+      let selectedMarker:any=null;
       valid.forEach(p=>{
         const intensity=p.count/maximum;
         const marker=L.circleMarker([p.lat,p.lon],{
@@ -63,7 +64,8 @@ export default function RealHotspotMap({points,selectedId,emptyLabel='No publish
         if(p.approximate){const note=document.createElement('small');note.textContent='Approximate public area reference — not an incident address.';popup.appendChild(note);}
         marker.bindPopup(popup);\n        if(p.id===selectedId){marker.openPopup();map.current.setView([p.lat,p.lon],Math.max(map.current.getZoom(),12),{animate:true});}
       });
-      if(valid.length===1)map.current.setView([valid[0].lat,valid[0].lon],11);
+      if(selectedMarker){const point=valid.find(p=>p.id===selectedId)!;map.current.setView([point.lat,point.lon],Math.max(map.current.getZoom(),12),{animate:true});selectedMarker.openPopup();}
+      else if(valid.length===1)map.current.setView([valid[0].lat,valid[0].lon],11);
       else if(valid.length>1)map.current.fitBounds(L.latLngBounds(valid.map(p=>[p.lat,p.lon])),{padding:[28,28],maxZoom:11});
       else map.current.setView([19.15,77.35],9);
       window.setTimeout(()=>map.current?.invalidateSize(),80);
