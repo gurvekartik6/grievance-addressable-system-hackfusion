@@ -94,6 +94,8 @@ def test_calling_agent_requires_sarvam_not_groq(monkeypatch):
         exotel_account_sid="account",
         stt_provider="sarvam",
         sarvam_api_key="sarvam-key",
+        sarvam_tts_model="bulbulv3",
+        sarvam_tts_speaker="shubh",
         tts_provider="sarvam",
         exotel_stream_secret="x" * 40,
         communication_binding_secret="y" * 40,
