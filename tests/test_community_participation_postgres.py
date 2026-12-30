@@ -73,10 +73,12 @@ async def test_activity_volunteer_and_rating_lifecycle():
             assert profile_b["counts"]["improvements_verified"] == 1
             visibility={"public":True,"resolved_grievances":True,"issues_supported":False,
                 "activities_joined":True,"improvements_verified":True}
+            await db.commit()
             await svc.set_profile_visibility(db,b,visibility)
             public_profile=await svc.public_contribution_profile(db,b_id)
             assert public_profile["counts"]["activities_joined"] == 1
             assert public_profile["counts"]["issues_supported"] is None
+            await db.commit()
             await svc.set_profile_visibility(db,b,{**visibility,"public":False})
             with pytest.raises(HTTPException) as hidden:
                 await svc.public_contribution_profile(db,b_id)
