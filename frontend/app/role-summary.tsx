@@ -8,6 +8,7 @@ import {
   type StaffCase,
 } from './workspace-shared';
 import { Feedback } from './feedback';
+import CaseActivityHistory from './case-activity-history';
 
 export default function Disputes(props: WorkspaceProps) {
   const c = useWorkspaceController(props, 'disputes');
@@ -77,6 +78,7 @@ export default function Disputes(props: WorkspaceProps) {
                 </label>
                 <button disabled={!reason.trim()}>{t('Return for fresh work')}</button>
               </form>
+              <CaseActivityHistory token={props.token} lang={props.lang} grievanceId={row.id} title='Reviewer case history'/>
             )}
           </article>
         ))}
