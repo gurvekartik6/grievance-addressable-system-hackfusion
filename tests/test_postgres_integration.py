@@ -3,6 +3,7 @@ import os
 import asyncio
 import pytest
 from sqlalchemy import select, func, text
+from datetime import datetime, timezone
 
 @pytest.mark.skipif(os.getenv('RUN_DB_INTEGRATION') != '1', reason='Requires disposable migrated PostgreSQL/pgvector database')
 def test_ingestion_twice():
@@ -46,7 +47,7 @@ def test_citizen_registration():
     from fastapi import HTTPException
     from backend.app.infrastructure.database.session import AsyncSessionFactory
     from backend.app.infrastructure.database.engine import dispose_database_engine
-    from backend.app.models.registry import User, GrievanceCategory, Grievance, OutboxEvent, GrievanceStatusHistory
+    from backend.app.models.registry import User, GrievanceCategory, Grievance, OutboxEvent, GrievanceStatusHistory, PolicyVersion
     from backend.app.services.citizen_service import CitizenService
     from backend.app.schemas.citizen import Profile, DraftCreate, Confirm
     from scripts.ingest import ingest
@@ -59,6 +60,9 @@ def test_citizen_registration():
                     user, other = User(id=uuid4(),display_name='Test'), User(id=uuid4(),display_name='Other')
                     db.add_all([user,other])
                     cat=await db.scalar(select(GrievanceCategory).where(GrievanceCategory.sla_days.is_not(None),GrievanceCategory.responsible_department_id.is_not(None)).limit(1))
+                    policy=await db.scalar(select(PolicyVersion).where(PolicyVersion.policy_key==f'category:{cat.id}',PolicyVersion.status=='active').limit(1))
+                    if policy is None:
+                        db.add(PolicyVersion(policy_key=f'category:{cat.id}',version=1,status='active',rules={'schema_version':1,'require_human_review':True},effective_from=datetime.now(timezone.utc)))
                 svc=CitizenService(db,user.id)
                 await svc.save_profile(Profile(full_name='Test Citizen'))
                 draft=await svc.create_draft(DraftCreate(draft_fields={'description':'Test issue','locality_reference':'Test locality','category_candidate':cat.id}))
