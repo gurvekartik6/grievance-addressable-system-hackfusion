@@ -1,7 +1,6 @@
 from typing import Literal
 from uuid import UUID
-
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator, StrictBool
 
 
 class Strict(BaseModel):
@@ -19,8 +18,6 @@ class DraftFields(Strict):
     category_candidate: UUID | None = None
     latitude: float | None = Field(None, ge=-90, le=90)
     longitude: float | None = Field(None, ge=-180, le=180)
-    # Versioned policy questions are stored by their stable field_id.
-    policy_answers: dict[str, object] = Field(default_factory=dict)
 
     @model_validator(mode="after")
     def coordinates_are_paired(self):
@@ -42,4 +39,14 @@ class DraftUpdate(Strict):
 
 
 class Confirm(Strict):
-    expected_draf¶»§q«^
+    expected_draft_version: int = Field(ge=1)
+    citizen_confirmed: Literal[True]
+    confirmed_fields: DraftFields
+    public_sharing_consent: StrictBool = False
+
+    @field_validator("citizen_confirmed", mode="before")
+    @classmethod
+    def explicit_true(cls, value):
+        if value is not True:
+            raise ValueError("Explicit boolean confirmation required")
+        return value
