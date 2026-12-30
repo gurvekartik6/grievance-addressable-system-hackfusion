@@ -48,7 +48,7 @@ def test_callback_terminal_audit_is_idempotent():
     provider_callbacks.record_terminal(db,n,'failed')
     assert n.status=='delivered' and len(records)==2
     assert records[0].actor_type=='AI_SYSTEM'
-    assert records[1].event_type=='n8n.delivery.status'
+    assert records[1].event_type=='communication.delivery_status'
 
 def test_invalid_production_flags_rejected():
     with pytest.raises(ValueError):
