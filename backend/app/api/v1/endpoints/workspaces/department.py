@@ -74,11 +74,13 @@ async def support_requests(actor=Depends(principal),db=Depends(get_db_session),o
         AuditLog.action=='execution.support_requested'
     ).order_by(AuditLog.created_at.desc(),AuditLog.id.desc()))).all() if case_ids else []
     request_details={}
+    requester_ids={event.actor_user_id for event in request_events if event.actor_user_id}
+    requesters={u.id:u.display_name for u in (await db.scalars(select(User).where(User.id.in_(requester_ids)))).all()} if requester_ids else {}
     for event in request_events:
         snapshot=event.after_snapshot or {}
         department_id=snapshot.get('department_id')
         if department_id:
-            request_details.setdefault((event.subject_id,department_id),snapshot)
+            request_details.setdefault((event.subject_id,department_id),{'snapshot':snapshot,'requested_at':event.created_at,'requested_by':requesters.get(event.actor_user_id)})
     assignments=(await db.scalars(select(Assignment).where(Assignment.grievance_id.in_(case_ids),Assignment.status=='assigned').order_by(Assignment.assigned_at.desc(),Assignment.id))).all() if case_ids else []
     by_case={}
     for assignment in assignments:by_case.setdefault((assignment.grievance_id,assignment.department_id),assignment)
@@ -87,7 +89,8 @@ async def support_requests(actor=Depends(principal),db=Depends(get_db_session),o
     visible=[]
     for route,g,c,name in rows:
         protected=bool(g.is_sensitive or g.identity_hidden or c.sensitive or c.identity_hiding)
-        details=request_details.get((g.id,str(route.department_id)),{})
+        request=request_details.get((g.id,str(route.department_id)),{})
+        details=request.get('snapshot',{}) if isinstance(request,dict) else {}
         justification=str(details.get('justification') or '').strip()
         required_action=str(details.get('required_action') or '').strip()
         legacy_unverified=len(justification)<15 or len(required_action)<10
@@ -127,5 +130,5 @@ async def support_requests(actor=Depends(principal),db=Depends(get_db_session),o
         if assignment and can_accept and route.confirmation_status=='confirmed':
             for o in orders_by_pair.get((g.id,route.department_id),[]):
                 own.append({'overdue_dependency':o.id in overdue,'id':str(o.id),'title':o.title,'instructions':o.instructions,'status':o.status,'version':o.version,'blocked':o.id in blocked})
-        result.append({'execution_ready':ready,'id':str(route.id),'case_id':str(g.id),'reference':g.public_reference,'category':c.name,'version':g.version,'department_id':str(route.department_id),'department':name,'status':route.confirmation_status,'can_accept':can_accept and not field_only(actor),'can_cancel':can_cancel,'legacy_unverified':legacy_unverified,'justification':justification or None,'required_action':required_action or None,'orders':own})
+        result.append({'execution_ready':ready,'id':str(route.id),'case_id':str(g.id),'reference':g.public_reference,'category':c.name,'version':g.version,'department_id':str(route.department_id),'department':name,'status':route.confirmation_status,'can_accept':can_accept and not field_only(actor),'can_cancel':can_cancel,'legacy_unverified':legacy_unverified,'justification':justification or None,'required_action':required_action or None,'requested_by':request.get('requested_by') if isinstance(request,dict) else None,'requested_at':request.get('requested_at') if isinstance(request,dict) else None,'orders':own})
     return result
