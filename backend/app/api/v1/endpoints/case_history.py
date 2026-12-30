@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy import select
 from backend.app.core.auth import principal
 from backend.app.infrastructure.database.session import get_db_session
-from backend.app.models.registry import Citizen, GrievanceStatusHistory, AuditLog, Assignment, HumanReview, IdempotencyRecord, Department, User
+from backend.app.models.registry import Citizen, GrievanceStatusHistory, AuditLog, Assignment, HumanReview, IdempotencyRecord, Department, User, GrievanceDepartment
 from backend.app.services.governance import context
 from backend.app.services.field_access import field_only
 router=APIRouter()
@@ -18,11 +18,19 @@ async def case_history(gid:UUID,response:Response,offset:int=Query(0,ge=0,le=100
     protected=bool(g.is_sensitive or g.identity_hidden or c.sensitive or c.identity_hiding)
     citizen=actor.allows('citizen:self')
     admin=actor.allows('intelligence:admin')
+    transfer_records=(await db.scalars(select(IdempotencyRecord).where(IdempotencyRecord.scope=='civic:jurisdiction_transfer',IdempotencyRecord.resource_type=='grievance',IdempotencyRecord.resource_id==gid).order_by(IdempotencyRecord.created_at,IdempotencyRecord.id))).all() if not citizen else []
     if citizen:
         owner=await db.scalar(select(Citizen.user_id).where(Citizen.id==g.citizen_id)) if g.citizen_id else None
         if owner!=actor.user_id: raise HTTPException(404,'Case unavailable')
     else:
-        if not (admin or actor.allows('review:decide',d) or actor.allows('execution:write',d)): raise HTTPException(404,'Case unavailable')
+        current_access=admin or actor.allows('review:decide',d) or actor.allows('execution:write',d)
+        historical_access=False
+        if not current_access and not field_only(actor):
+            for transfer in transfer_records:
+                snap=transfer.response_snapshot if isinstance(transfer.response_snapshot,dict) else {}
+                if any(actor.allows(cap,UUID(str(snap[key]))) for key in ('source_department','target_department') if snap.get(key) for cap in ('review:decide','execution:write')):
+                    historical_access=True;break
+        if not (current_access or historical_access): raise HTTPException(404,'Case unavailable')
         if protected and not actor.allows('review:sensitive',d): raise HTTPException(404,'Case unavailable')
         if field_only(actor) and not await db.scalar(select(Assignment.id).where(Assignment.grievance_id==gid,Assignment.assignee_user_id==actor.user_id,Assignment.status=='assigned').limit(1)):
             raise HTTPException(404,'Case unavailable')
@@ -49,6 +57,9 @@ async def case_history(gid:UUID,response:Response,offset:int=Query(0,ge=0,le=100
                     if key in after:details[key]=after[key]
             elif row.action=='execution.support_requested':
                 details={k:after[k] for k in ('department_id','justification','required_action') if k in after}
+                if after.get('department_id'):
+                    try:dids.add(UUID(str(after['department_id'])))
+                    except ValueError:pass
             events.append({'id':'audit:'+str(row.id),'type':row.action,'at':row.created_at,'actor_id':str(row.actor_user_id) if row.actor_user_id else None,'details':details,'correlation_id':row.correlation_id})
         assignments=(await db.scalars(select(Assignment).where(Assignment.grievance_id==gid).order_by(Assignment.assigned_at,Assignment.id))).all()
         for row in assignments:
@@ -57,12 +68,17 @@ async def case_history(gid:UUID,response:Response,offset:int=Query(0,ge=0,le=100
             for uid in (row.assignee_user_id,row.assigned_by_user_id):
                 if uid:uids.add(uid)
             events.append({'id':'assignment:'+str(row.id),'type':'assignment','at':row.assigned_at,'status':row.status,'department_id':str(row.department_id),'assignee_id':str(row.assignee_user_id) if row.assignee_user_id else None,'assigned_by_id':str(row.assigned_by_user_id) if row.assigned_by_user_id else None,'reason':row.assignment_reason,'accepted_at':row.accepted_at,'completed_at':row.completed_at})
+        routes=(await db.scalars(select(GrievanceDepartment).where(GrievanceDepartment.grievance_id==gid).order_by(GrievanceDepartment.created_at,GrievanceDepartment.id))).all()
+        for route in routes:
+            if dept_allowed(route.department_id):
+                dids.add(route.department_id)
+                events.append({'id':'route:'+str(route.id),'type':'support_route' if route.involvement_type=='supporting' else 'primary_route','at':route.created_at,'status':route.confirmation_status,'department_id':str(route.department_id)})
         if admin or actor.allows('review:decide',d):
             reviews=(await db.scalars(select(HumanReview).where(HumanReview.subject_type=='grievance',HumanReview.subject_id==gid).order_by(HumanReview.created_at,HumanReview.id))).all()
             for row in reviews:
                 if row.assigned_reviewer_id:uids.add(row.assigned_reviewer_id)
                 events.append({'id':'review:'+str(row.id),'type':'review','at':row.reviewed_at or row.created_at,'review_type':row.review_type,'status':row.status,'decision':row.decision,'reason':row.decision_reason,'reviewer_id':str(row.assigned_reviewer_id) if row.assigned_reviewer_id else None})
-        transfers=(await db.scalars(select(IdempotencyRecord).where(IdempotencyRecord.scope=='civic:jurisdiction_transfer',IdempotencyRecord.resource_type=='grievance',IdempotencyRecord.resource_id==gid).order_by(IdempotencyRecord.created_at,IdempotencyRecord.id))).all()
+        transfers=transfer_records
         for row in transfers:
             snap=row.response_snapshot if isinstance(row.response_snapshot,dict) else {}
             if not (dept_allowed(snap.get('source_department')) or dept_allowed(snap.get('target_department'))):continue
