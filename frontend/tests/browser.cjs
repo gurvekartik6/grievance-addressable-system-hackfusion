@@ -34,7 +34,8 @@ const assert = require('node:assert/strict');
    for(const mark of await wordmarks.all()){
     if(await mark.isVisible()) assert.ok(await mark.evaluate(el=>el.matches('summary')?el.offsetHeight<65:el.offsetHeight<100),label+' wordmark wrapped at '+width);
    }
-   const info=await page.evaluate(()=>({viewport:innerWidth,scroll:document.documentElement.scrollWidth}));
+   const info=await page.evaluate(()=>({viewport:innerWidth,scroll:document.documentElement.scrollWidth,offenders:[...document.querySelectorAll('body *')].map(el=>{const r=el.getBoundingClientRect();return {tag:el.tagName,cls:typeof el.className==='string'?el.className:'',text:(el.textContent||'').trim().slice(0,70),left:Math.round(r.left),right:Math.round(r.right),width:Math.round(r.width)}}).filter(x=>x.right>innerWidth+1||x.left< -1).sort((a,b)=>b.right-a.right).slice(0,12)}));
+   if(info.scroll>info.viewport+1)console.log(label+' overflow elements '+JSON.stringify(info.offenders));
    assert.ok(info.scroll<=info.viewport+1,`${label}: horizontal overflow at ${width}px (${info.scroll})`);
   }
  }
