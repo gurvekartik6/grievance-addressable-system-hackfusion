@@ -161,8 +161,8 @@ async def case_history(gid:UUID,response:Response,offset:int=Query(0,ge=0,le=100
 @router.get('/workspace/helpdesk/activity')
 async def helpdesk_activity(response:Response,offset:int=Query(0,ge=0,le=100000),limit:int=Query(50,ge=1,le=100),actor=Depends(principal),db=Depends(get_db_session)):
     response.headers['Cache-Control']='no-store, private'
-    admin=bool(actor.user_id and actor.allows('intelligence:admin'))
-    helper=bool(actor.user_id and actor.allows('helpdesk:assist'))
+    admin=bool(actor.user_id and actor.allows('intelligence:admin') and not field_only(actor))
+    helper=bool(actor.user_id and actor.allows('helpdesk:assist') and not field_only(actor))
     if not (admin or helper):raise HTTPException(403,'Helpdesk activity permission required')
     q=select(AuditLog).where(AuditLog.action.in_(['assisted.consent_issued','assisted.consent_revoked','assisted.draft_created']))
     if helper and not admin:q=q.where(AuditLog.actor_user_id==actor.user_id)
