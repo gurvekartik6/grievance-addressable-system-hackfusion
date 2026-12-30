@@ -274,48 +274,24 @@ async def public_listing(db, offset, locality=None, sort="recent", status="all",
         ))
     nearby = None
     if latitude is not None and longitude is not None:
-        lat_sql = "CASE WHEN COALESCE(Grievance.location_data->>'latitude','') ~ '^-?[0-9]+(\\.[0-9]+)?    if sort == "supported":
-        supporters = select(func.count()).select_from(CommunitySupport).where(
-            CommunitySupport.grievance_id == Grievance.id,
-            CommunitySupport.status == "supported",
-        ).correlate(Grievance).scalar_subquery()
-        query = query.order_by(supporters.desc(), Grievance.created_at.desc(), IdempotencyRecord.id)
-    else:
-        query = query.order_by(Grievance.created_at.desc(), IdempotencyRecord.id)
-    rows = (await db.scalars(query.offset(offset).limit(31))).all()
-    result = []
-    for row in rows[:30]:
-        view = await projection(db, row, nearby=nearby)
-        if view:
-            result.append(view)
-    return {"incidents": result, "has_more": len(rows) > 30}
- THEN (Grievance.location_data->>'latitude')::double precision END"
-        lon_sql = "CASE WHEN COALESCE(Grievance.location_data->>'longitude','') ~ '^-?[0-9]+(\\.[0-9]+)?    if sort == "supported":
-        supporters = select(func.count()).select_from(CommunitySupport).where(
-            CommunitySupport.grievance_id == Grievance.id,
-            CommunitySupport.status == "supported",
-        ).correlate(Grievance).scalar_subquery()
-        query = query.order_by(supporters.desc(), Grievance.created_at.desc(), IdempotencyRecord.id)
-    else:
-        query = query.order_by(Grievance.created_at.desc(), IdempotencyRecord.id)
-    rows = (await db.scalars(query.offset(offset).limit(31))).all()
-    result = []
-    for row in rows[:30]:
-        view = await projection(db, row, nearby=nearby)
-        if view:
-            result.append(view)
-    return {"incidents": result, "has_more": len(rows) > 30}
- THEN (Grievance.location_data->>'longitude')::double precision END"
-        distance_sql = f\"\"\"
+        # Coordinates remain server-side; only explicitly published point grievances qualify.
+        lat_sql = "CASE WHEN COALESCE(Grievance.location_data->>'latitude','') ~ '^-?[0-9]+(\\.[0-9]+)?$' THEN (Grievance.location_data->>'latitude')::double precision END"
+        lon_sql = "CASE WHEN COALESCE(Grievance.location_data->>'longitude','') ~ '^-?[0-9]+(\\.[0-9]+)?$' THEN (Grievance.location_data->>'longitude')::double precision END"
+        distance_sql = f"""
             {lat_sql} IS NOT NULL AND {lon_sql} IS NOT NULL AND
             (6371.0088 * 2 * asin(sqrt(least(1.0, greatest(0.0,
                 power(sin(radians(({lat_sql} - :near_latitude) / 2.0)), 2) +
                 cos(radians(:near_latitude)) * cos(radians({lat_sql})) *
                 power(sin(radians(({lon_sql} - :near_longitude) / 2.0)), 2)
             ))))) <= :radius_km
-        \"\"\"
-        query = query.where(Grievance.location_precision == "point", text(distance_sql)).params(
-            near_latitude=latitude, near_longitude=longitude, radius_km=radius_km
+        """
+        query = query.where(
+            Grievance.location_precision == "point",
+            text(distance_sql),
+        ).params(
+            near_latitude=latitude,
+            near_longitude=longitude,
+            radius_km=radius_km,
         )
         nearby = (latitude, longitude)
     if status == "resolved":
