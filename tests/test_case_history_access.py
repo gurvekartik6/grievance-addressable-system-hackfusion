@@ -58,7 +58,7 @@ async def test_helpdesk_activity_reports_citizen_submission_without_exposing_dra
     monkeypatch.setattr(case_history, "field_only", lambda _actor: False)
 
     response = Response()
-    result = await case_history.helpdesk_activity(response, actor=actor, db=db)
+    result = await case_history.helpdesk_activity(response, offset=0, limit=50, actor=actor, db=db)
     item = result["items"][0]
     assert item["operator"] == "Helpdesk operator"
     assert item["category"] == "Water leakage"
