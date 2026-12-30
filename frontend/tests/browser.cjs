@@ -417,7 +417,7 @@ const assert = require('node:assert/strict');
       await staffPage.getByRole('button',{name:'Activate staff account'}).click();
     }
     await staffPage.locator('.workspace-sidebar-heading strong').getByText(heading,{exact:true}).waitFor();
-    await staffPage.locator('.workspace-nav .workspace-nav-item').waitFor();
+    await staffPage.locator('.workspace-nav .workspace-nav-item').first().waitFor();
     if(portal==='admin'){
       await navTo(staffPage,'Overview');
       const board=staffPage.locator('.district-board');
