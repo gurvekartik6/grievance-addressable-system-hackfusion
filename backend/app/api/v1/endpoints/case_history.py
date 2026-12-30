@@ -52,8 +52,7 @@ async def case_history(gid:UUID,response:Response,offset:int=Query(0,ge=0,le=100
     elif protected:
         submitted_by='Protected citizen'
     else:
-        submitted_by=await db.scalar(select(Citizen.full_name).where(Citizen.id==g.citizen_id)) if g.citizen_id else None
-        submitted_by=submitted_by or 'Citizen'
+        submitted_by='Citizen'
     original_department=d.name
     if transfer_records:
         first_snapshot=transfer_records[0].response_snapshot if isinstance(transfer_records[0].response_snapshot,dict) else {}
