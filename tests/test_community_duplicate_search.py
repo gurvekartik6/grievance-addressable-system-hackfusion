@@ -2,6 +2,8 @@ import json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 import pytest
+from sqlalchemy import select
+from sqlalchemy.dialects import postgresql
 from backend.app.services import community_incidents as service
 
 
@@ -71,6 +73,17 @@ async def test_possible_duplicates_reports_embedding_failure_as_unavailable(monk
     result=await service.possible_duplicates(db,SimpleNamespace(user_id='citizen-1'),'Water pipeline leaking','Ward 3','Water Supply')
     assert result['matches']==[]
     assert result['semantic_search'] is False
+
+
+def test_radius_filter_builds_parameterized_postgres_distance_query():
+    query = service._radius_filter(select(service.Grievance), 19.0760, 72.8777, 5)
+    compiled = query.compile(dialect=postgresql.dialect())
+    sql = str(compiled)
+    assert "location_data" in sql
+    assert "location_precision" in sql
+    assert compiled.params["near_latitude"] == 19.0760
+    assert compiled.params["near_longitude"] == 72.8777
+    assert compiled.params["radius_km"] == 5
 
 
 def test_haversine_distance_is_accurate_and_rejects_invalid_coordinates():
