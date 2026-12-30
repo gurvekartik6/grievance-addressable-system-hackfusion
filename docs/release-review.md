@@ -106,3 +106,5 @@ The current case-details panel presents the tracking reference as a labeled stat
 ## Staff workspace browser assertion correction — 30 December 2026
 
 Staff role identity is rendered in the workspace sidebar as a strong label, while the page heading is the active task (for example, “My work” or “Department inbox”). The browser test now checks the visible sidebar role identity and uses the current role names “Officer workspace”, “Department workspace” and “District workspace”.
+
+The staff role check now passes. The browser assertion was waiting on a locator matching every navigation button, which Playwright correctly rejected in strict mode. It now waits for the first visible navigation item.
