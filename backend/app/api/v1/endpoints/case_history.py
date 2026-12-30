@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy import select, or_
 from backend.app.core.auth import principal
 from backend.app.infrastructure.database.session import get_db_session
-from backend.app.models.registry import Citizen, GrievanceStatusHistory, AuditLog, Assignment, HumanReview, IdempotencyRecord, Department, User, GrievanceDepartment, WorkOrder, EvidenceRecord, ResolutionRecord, GrievanceCategory, Notification
+from backend.app.models.registry import GrievanceDraft, Citizen, GrievanceStatusHistory, AuditLog, Assignment, HumanReview, IdempotencyRecord, Department, User, GrievanceDepartment, WorkOrder, EvidenceRecord, ResolutionRecord, GrievanceCategory, Notification
 from backend.app.services.governance import context
 from backend.app.services.field_access import field_only
 router=APIRouter()
@@ -194,4 +194,31 @@ async def helpdesk_activity(response:Response,offset:int=Query(0,ge=0,le=100000)
     rows=(await db.scalars(q.order_by(AuditLog.created_at.desc(),AuditLog.id.desc()).offset(offset).limit(limit))).all()
     ids={row.actor_user_id for row in rows if row.actor_user_id}
     names={u.id:u.display_name for u in (await db.scalars(select(User).where(User.id.in_(ids)))).all()} if ids else {}
-    return {'items':[{'id':str(row.id),'activity':{'assisted.draft_created':'draft_prepared','assisted.consent_issued':'consent_issued','assisted.consent_revoked':'consent_revoked'}[row.action],'at':row.created_at,'operator':names.get(row.actor_user_id) if row.action=='assisted.draft_created' else None,'consent_status':'revoked' if row.action=='assisted.consent_revoked' else 'verified' if row.action=='assisted.draft_created' else 'issued','consent_verified':row.action!='assisted.consent_revoked','submission_authorized':False} for row in rows],'offset':offset,'limit':limit}
+    draft_ids={row.subject_id for row in rows if row.action=='assisted.draft_created' and row.subject_id}
+    drafts={draft.id:draft for draft in (await db.scalars(select(GrievanceDraft).where(GrievanceDraft.id.in_(draft_ids)))).all()} if draft_ids else {}
+    category_ids=set()
+    for draft in drafts.values():
+        payload=draft.draft_payload if isinstance(draft.draft_payload,dict) else {}
+        fields=payload.get('fields') if isinstance(payload.get('fields'),dict) else {}
+        try:
+            if fields.get('category_candidate'):category_ids.add(UUID(str(fields['category_candidate'])))
+        except ValueError:pass
+    categories={row.id:row for row in (await db.scalars(select(GrievanceCategory).where(GrievanceCategory.id.in_(category_ids)))).all()} if category_ids else {}
+    department_ids={row.responsible_department_id for row in categories.values() if row.responsible_department_id}
+    departments={row.id:row.name for row in (await db.scalars(select(Department).where(Department.id.in_(department_ids)))).all()} if department_ids else {}
+    items=[]
+    for row in rows:
+        draft=drafts.get(row.subject_id) if row.action=='assisted.draft_created' else None
+        payload=draft.draft_payload if draft and isinstance(draft.draft_payload,dict) else {}
+        fields=payload.get('fields') if isinstance(payload.get('fields'),dict) else {}
+        try:category=categories.get(UUID(str(fields.get('category_candidate')))) if fields.get('category_candidate') else None
+        except ValueError:category=None
+        status=draft.draft_status if draft else None
+        submitted=status=='submitted'
+        items.append({'id':str(row.id),'activity':{'assisted.draft_created':'draft_prepared','assisted.consent_issued':'consent_issued','assisted.consent_revoked':'consent_revoked'}[row.action],
+            'at':row.created_at,'operator':names.get(row.actor_user_id) if row.action=='assisted.draft_created' else None,
+            'consent_status':'revoked' if row.action=='assisted.consent_revoked' else 'verified' if row.action=='assisted.draft_created' else 'issued',
+            'consent_verified':row.action!='assisted.consent_revoked','category':category.name if category else None,
+            'destination_department':departments.get(category.responsible_department_id) if category and category.responsible_department_id else None,
+            'draft_status':status,'citizen_reviewed':submitted,'submission_authorized':submitted})
+    return {'items':items,'offset':offset,'limit':limit}
