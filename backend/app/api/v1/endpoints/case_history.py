@@ -38,6 +38,7 @@ async def case_history(gid:UUID,response:Response,offset:int=Query(0,ge=0,le=100
         if not (current_access or historical_access): raise HTTPException(404,'Case unavailable')
         historical_only=bool(historical_access and not current_access)
         if protected and not sensitive_access: raise HTTPException(404,'Case unavailable')
+        historical_cutoff=min((transfer.created_at for transfer in transfer_records if transfer.status=='accepted' and isinstance(transfer.response_snapshot,dict) and any(actor.allows(cap,UUID(str(transfer.response_snapshot[key]))) for key in ('source_department','target_department') if transfer.response_snapshot.get(key) for cap in ('review:decide','execution:write'))),default=g.created_at)
         if field_only(actor) and not await db.scalar(select(Assignment.id).where(Assignment.grievance_id==gid,Assignment.assignee_user_id==actor.user_id,Assignment.status=='assigned').limit(1)):
             raise HTTPException(404,'Case unavailable')
     def dept_allowed(value):
@@ -46,7 +47,7 @@ async def case_history(gid:UUID,response:Response,offset:int=Query(0,ge=0,le=100
         except (ValueError,TypeError):return False
         return actor.allows('execution:write',dep) or actor.allows('review:decide',dep)
     events=[];uids=set();dids=set();category_ids=set()
-    history=(await db.scalars(select(GrievanceStatusHistory).where(GrievanceStatusHistory.grievance_id==gid,*([GrievanceStatusHistory.new_status.in_(PUBLIC_STATES)] if citizen else []),*([GrievanceStatusHistory.created_at < min((x.created_at for x in transfer_records), default=g.created_at)] if historical_only else [])).order_by(GrievanceStatusHistory.created_at,GrievanceStatusHistory.id))).all()
+    history=(await db.scalars(select(GrievanceStatusHistory).where(GrievanceStatusHistory.grievance_id==gid,*([GrievanceStatusHistory.new_status.in_(PUBLIC_STATES)] if citizen else []),*([GrievanceStatusHistory.created_at < historical_cutoff] if historical_only else [])).order_by(GrievanceStatusHistory.created_at,GrievanceStatusHistory.id))).all()
     for row in history:
         if row.changed_by_user_id:uids.add(row.changed_by_user_id)
         events.append({'id':'status:'+str(row.id),'type':'status_changed','at':row.created_at,'status':row.new_status,'previous_status':row.previous_status,'actor_id':None if citizen else str(row.changed_by_user_id) if row.changed_by_user_id else None,'reason':None if citizen else row.reason})
