@@ -98,3 +98,7 @@ The browser acceptance fixture used OTHER-2 as the non-matching reference, but t
 ## Case-detail browser acceptance correction — 30 December 2026
 
 The tracking-reference filter now passes its one-character and two-character visibility assertions. The next browser step was still attempting to select a role=option element from an older UI implementation; the current citizen tracking screen opens a case through its visible “Open grievance details” button. The browser test now uses that real user action. Rerun the complete foundation workflow.
+
+## Case-detail reference assertion update — 30 December 2026
+
+The current case-details panel presents the tracking reference as a labeled status line rather than a standalone exact-text node. The browser assertion now waits for that visible labeled reference after opening the case, then verifies the case-history heading. This aligns the assertion with the current accessible UI. Rerun the full foundation workflow.
