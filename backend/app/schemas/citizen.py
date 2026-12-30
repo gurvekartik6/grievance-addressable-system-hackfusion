@@ -54,3 +54,9 @@ class Confirm(Strict):
         if value is not True:
             raise ValueError("Explicit boolean confirmation required")
         return value
+
+    @model_validator(mode="after")
+    def public_photo_requires_public_summary(self):
+        if self.public_photos_consent and not self.public_sharing_consent:
+            raise ValueError("Public photo consent requires public summary consent")
+        return self
