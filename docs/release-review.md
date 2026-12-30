@@ -94,3 +94,7 @@ The backend and PostgreSQL jobs now pass. Browser acceptance next exposed that t
 ## Tracking-search browser fixture correction — 30 December 2026
 
 The browser acceptance fixture used OTHER-2 as the non-matching reference, but that reference itself contains the letter T. The one-character T search therefore correctly matched both references. The fixture now uses CASE-2 so the one-character search assertion tests a genuinely non-matching reference. No production tracking behavior was changed for this fixture correction. Rerun the full foundation workflow.
+
+## Case-detail browser acceptance correction — 30 December 2026
+
+The tracking-reference filter now passes its one-character and two-character visibility assertions. The next browser step was still attempting to select a role=option element from an older UI implementation; the current citizen tracking screen opens a case through its visible “Open grievance details” button. The browser test now uses that real user action. Rerun the complete foundation workflow.
