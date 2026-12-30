@@ -100,29 +100,32 @@ async def test_sarvam_cache_and_language_isolation(provider):
 
 
 @pytest.mark.asyncio
-async def test_sarvam_private_text_stays_local(provider):
+async def test_sarvam_dynamic_text_uses_configured_model(provider):
     _, remote, local, _ = provider
-    assert await speech.speak('Private reference', 'en') == b'local'
-    remote.assert_not_awaited()
-    local.assert_called_once_with('Private reference', 'en')
-    assert not speech.sarvam_cache
+    assert await speech.speak('Citizen-specific response', 'en') == PCM
+    remote.assert_awaited_once()
+    local.assert_not_called()
 
 
 @pytest.mark.asyncio
-async def test_sarvam_fallback_and_cooldown(provider):
-    _, remote, _, fixed_local = provider
+async def test_sarvam_failure_does_not_silently_fallback(provider):
+    _, remote, local, fixed_local = provider
     remote.side_effect = speech.SpeechUnavailable('mock failure')
-    assert await speech.speak('Prompt', 'en', fixed=True) == b'fixed-local'
-    assert await speech.speak('Other prompt', 'en', fixed=True) == b'fixed-local'
-    assert remote.await_count == 1
-    assert fixed_local.call_count == 2
+    with pytest.raises(speech.SpeechUnavailable):
+        await speech.speak('Public prompt', 'en', fixed=True)
+    remote.assert_awaited_once()
+    local.assert_not_called()
+    fixed_local.assert_not_called()
     assert not speech.sarvam_cache
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize('mode,key', [('espeak', 'fake-key'), ('sarvam', '')])
 async def test_sarvam_disabled_or_missing_key(provider, mode, key):
-    cfg, remote, _, _ = provider
+    cfg, remote, _, fixed_local = provider
     cfg.tts_provider, cfg.sarvam_api_key = mode, key
-    assert await speech.speak('Prompt', 'en', fixed=True) == b'fixed-local'
+    with pytest.raises(speech.SpeechUnavailable):
+        await speech.speak('Prompt', 'en', fixed=True)
     remote.assert_not_awaited()
+    fixed_local.assert_not_called()
+
