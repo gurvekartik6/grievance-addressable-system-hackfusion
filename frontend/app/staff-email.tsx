@@ -2,6 +2,7 @@
 import { useState, useEffect } from 'react';
 import { tr } from '../lib/i18n';
 import { Feedback } from './feedback';
+import DepartmentPolicy from './department-policy';
 import { useWorkspaceController, type WorkspaceProps } from './workspace-shared';
 
 type Dept = { id: string; name: string; code: string };
@@ -263,6 +264,7 @@ export default function StaffEmail(props: WorkspaceProps) {
                     <button>{t('Save department email')}</button>
                   </form>
                 )}
+                <DepartmentPolicy token={token} lang={lang} department={d} />
                 <div className="desk-title">
                   <div>
                     <strong>{t('Staff access')}</strong>
