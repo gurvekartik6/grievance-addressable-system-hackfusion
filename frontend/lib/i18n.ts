@@ -9,6 +9,7 @@ import {devopsCatalog} from './locales/devops.ts';
 import {pwaCatalog} from './locales/pwa.ts';
 import {civicAccessCatalog} from './locales/civic-access.ts';
 import {communityCatalog} from './locales/community.ts';
+import {caseHistoryCatalog} from './locales/case-history.ts';
 
 type SupportedLanguage = 'en'|'hi'|'mr'|'gu'|'te';
 type TranslationRow = readonly string[];
@@ -28,6 +29,7 @@ const allRegionalCatalogs:Record<string,TranslationRow> = {
   ...pwaCatalog,
   ...civicAccessCatalog,
   ...communityCatalog,
+  ...caseHistoryCatalog,
   ...staffCatalog,
   ...insightsCatalog,
   ...m45Catalog,
