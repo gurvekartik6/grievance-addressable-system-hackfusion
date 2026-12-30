@@ -130,3 +130,5 @@ The browser test now resets any retained horizontal scroll offset before evaluat
 The diagnostic identified the overflow source: the legacy mobile flex override left the full-width workspace content after the desktop 22px gap, positioning it at document x=22 with a 320px width (342px total). The responsive shell now remains a single-column CSS grid at tablet/mobile widths, with the main workspace explicitly in column 1 and bounded to the available width. This removes the phantom desktop gap while preserving the off-canvas mobile sidebar.
 
 The first grid correction did not yet clear the 320px check. The next browser run records computed display, grid placement, width and margins for the workspace layout, main panel and heading to verify which later CSS rule is winning in the production stylesheet order before applying another targeted adjustment.
+
+The detailed metrics narrowed the remaining overflow to the task heading: its intrinsic width was 320px inside a 276px mobile workspace panel. The heading and its inner content now explicitly use a shrinkable 100%-width box with `min-width: 0` and wrapping at narrow viewports.
