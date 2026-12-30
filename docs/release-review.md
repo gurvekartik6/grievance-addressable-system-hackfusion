@@ -50,3 +50,9 @@ Python 3.12 with development lock, PostgreSQL 17.12 and pgvector 0.8.0 in dispos
 | Chromium | Offline navigation, public cache, language, low-data, role isolation and session checks passed with synthetic identity and API fixtures |
 
 The suites overlap. Their counts should not be summed. Local Node used version 24. Browser scripts ran with an explicit Chromium executable and synthetic CI settings. No real citizen submission, staff provisioning or live provider dispatch occurred. These runs cannot attest to live Auth0 sessions or a current public judge trace. Verify the deployed revision and CI results separately.
+
+## Case information history release gate — 30 December 2026
+
+The role-aware case history endpoint and shared timeline are now part of the release candidate. The timeline includes case submission, status transitions, department routes, assignments, review decisions, jurisdiction transfer events, support requests, work orders, evidence metadata, resolution and citizen communication delivery state. Helpdesk activity is separately permission-gated and excludes field-only accounts.
+
+Regression coverage was added for anonymous case-history access and anonymous or field-only helpdesk access. Run the full backend foundation and disposable-PostgreSQL workflows before sign-off. This section records the required verification, not a claim that those checks have passed. Production data was not used for tests.
