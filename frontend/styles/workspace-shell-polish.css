@@ -4407,3 +4407,36 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+
+/* Mobile workspace shell: keep the content in the single explicit grid column.
+   The legacy flex override leaves a 22px gap before a full-width main panel,
+   which creates horizontal overflow at 320px. */
+@media (max-width: 900px) {
+  .civic-workspace .service-workspace.workspace-layout[data-portal] {
+    display: grid !important;
+    grid-template-columns: minmax(0, 1fr) !important;
+    align-items: start !important;
+    gap: 12px !important;
+    width: calc(100% - 32px) !important;
+    max-width: calc(100% - 32px) !important;
+    box-sizing: border-box !important;
+  }
+
+  .civic-workspace .service-workspace.workspace-layout[data-portal] > .workspace-main {
+    grid-column: 1 !important;
+    grid-row: 1 !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+    box-sizing: border-box !important;
+  }
+}
+
+@media (max-width: 540px) {
+  .civic-workspace .service-workspace.workspace-layout[data-portal] {
+    width: calc(100% - 24px) !important;
+    max-width: calc(100% - 24px) !important;
+  }
+}
