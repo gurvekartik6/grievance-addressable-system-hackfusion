@@ -42,4 +42,11 @@ class Confirm(Strict):
     expected_draft_version: int = Field(ge=1)
     citizen_confirmed: Literal[True]
     confirmed_fields: DraftFields
-    public_sharing_consent: StrictBool ¶»§q«^
+    public_sharing_consent: StrictBool = False
+
+    @field_validator("citizen_confirmed", mode="before")
+    @classmethod
+    def explicit_true(cls, value):
+        if value is not True:
+            raise ValueError("Explicit boolean confirmation required")
+        return value
