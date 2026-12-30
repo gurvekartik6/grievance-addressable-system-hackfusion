@@ -53,7 +53,8 @@ RECOVER={
 
 def ready():
     # Telephone AgentStream recognition calls Groq directly via call_speech.recognize();
-    # The site-wide STT provider setting controls browser voice and must not disable calls.\n    return bool(cfg.exotel_account_sid and cfg.groq_api_key and cfg.tts_provider in ("espeak", "sarvam") and len(cfg.exotel_stream_secret)>=32
+    # The site-wide STT provider setting controls browser voice and must not disable calls.
+    return bool(cfg.exotel_account_sid and cfg.groq_api_key and cfg.tts_provider in ("espeak", "sarvam") and len(cfg.exotel_stream_secret)>=32
                 and len(cfg.communication_binding_secret)>=32 and not cfg.isolated_demo_mode)
 
 
