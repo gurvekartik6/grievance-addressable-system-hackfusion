@@ -47,6 +47,23 @@ async def case_history(gid:UUID,response:Response,offset:int=Query(0,ge=0,le=100
         except (ValueError,TypeError):return False
         return actor.allows('execution:write',dep) or actor.allows('review:decide',dep)
     events=[];uids=set();dids=set();category_ids=set()
+    if citizen:
+        submitted_by='You'
+    elif protected:
+        submitted_by='Protected citizen'
+    else:
+        submitted_by=await db.scalar(select(Citizen.full_name).where(Citizen.id==g.citizen_id)) if g.citizen_id else None
+        submitted_by=submitted_by or 'Citizen'
+    original_department=d.name
+    if transfer_records:
+        first_snapshot=transfer_records[0].response_snapshot if isinstance(transfer_records[0].response_snapshot,dict) else {}
+        if first_snapshot.get('source_department'):
+            try:
+                original=await db.get(Department,UUID(str(first_snapshot['source_department'])))
+                if original:original_department=original.name
+            except ValueError:pass
+    if not historical_only:
+        events.append({'id':'case-submitted:'+str(gid),'type':'case_submitted','at':g.submitted_at or g.created_at,'submitted_by':submitted_by,'original_department':original_department,'current_department':d.name})
     history=(await db.scalars(select(GrievanceStatusHistory).where(GrievanceStatusHistory.grievance_id==gid,*([GrievanceStatusHistory.new_status.in_(PUBLIC_STATES)] if citizen else [])).order_by(GrievanceStatusHistory.created_at,GrievanceStatusHistory.id))).all()
     if historical_only:history=[]
     for row in history:
