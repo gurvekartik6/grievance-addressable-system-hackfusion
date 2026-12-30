@@ -521,7 +521,7 @@ const assert = require('node:assert/strict');
       assert.equal(await staffPage.getByLabel('Generated invitation code').count(),0);
     }
     if(portal!=='admin'){await navTo(staffPage,menu);await staffPage.getByText('TEST-STAFF-001',{exact:true}).waitFor();await staffPage.getByLabel('Search cases').fill('not-a-case');await staffPage.getByRole('button',{name:'Search',exact:true}).click();await staffPage.getByText('No matching cases.',{exact:true}).waitFor();await staffPage.getByLabel('Search cases').fill('TEST-STAFF');await staffPage.getByRole('button',{name:'Search',exact:true}).click();await staffPage.getByRole('button',{name:'Open case',exact:true}).click();
-     await staffPage.locator('.case-brief').waitFor();
+     try{await staffPage.locator('.case-brief').waitFor({timeout:8000})}catch(error){console.log('STAFF_CASE_DETAIL_DIAGNOSTICS',await staffPage.locator('body').innerText());throw error;}
      assert.equal(await staffPage.locator('.case-index').isVisible(),false);
      await assertResponsive(staffPage,'Case reader '+portal,[320,390,768,1280,1440]);
      await staffPage.locator('.case-reader .desk-title button').first().click();
