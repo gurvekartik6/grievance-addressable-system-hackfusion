@@ -55,6 +55,7 @@ export default function Disputes(props: WorkspaceProps) {
               </button>
             </div>
             {item?.id === row.id && (
+              <>
               <form
                 onSubmit={c.submit(async () => {
                   await c.api('/officer/grievances/' + row.id + '/resolution/dispute-review', 'POST', {
@@ -79,6 +80,7 @@ export default function Disputes(props: WorkspaceProps) {
                 <button disabled={!reason.trim()}>{t('Return for fresh work')}</button>
               </form>
               <CaseActivityHistory token={props.token} lang={props.lang} grievanceId={row.id} title='Reviewer case history'/>
+              </>
             )}
           </article>
         ))}
