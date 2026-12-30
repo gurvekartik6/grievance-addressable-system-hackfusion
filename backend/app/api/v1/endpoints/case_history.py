@@ -58,7 +58,9 @@ async def case_history(gid:UUID,response:Response,offset:int=Query(0,ge=0,le=100
         notices=(await db.scalars(select(Notification).where(or_(*owner_filter)).order_by(Notification.created_at.desc(),Notification.id.desc()).limit(200))).all()
         for notice in notices:
             payload=notice.payload if isinstance(notice.payload,dict) else {}
-            if payload.get('grievance_id')!=str(gid) and payload.get('reference')!=g.public_reference:continue
+            matches_id=payload.get('grievance_id')==str(gid)
+            matches_reference=bool(g.public_reference) and payload.get('reference')==g.public_reference
+            if not (matches_id or matches_reference):continue
             events.append({'id':'notification:'+str(notice.id),'type':'notification','at':notice.sent_at or notice.scheduled_at,'channel':notice.channel,'delivery_status':notice.status,'attempts':notice.attempt_count,'sent_at':notice.sent_at})
     resolution=await db.scalar(select(ResolutionRecord).where(ResolutionRecord.grievance_id==gid))
     if resolution and not historical_only:
