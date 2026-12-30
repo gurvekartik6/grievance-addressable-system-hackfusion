@@ -1,0 +1,1 @@
+# Python dependencies are maintained in root pyproject.toml and lock files. Frontend dependencies are maintained in Frontend/package-lock.json.

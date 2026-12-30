@@ -1,0 +1,38 @@
+groups:
+  - name: jansahayak-infrastructure
+    rules:
+      - alert: ApiScrapeUnavailable
+        expr: up{job="jansahayak"} == 0
+        for: 3m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Monitoring scrape unavailable; investigate service or scrape credentials"
+      - alert: ApiHighServerErrorRate
+        expr: (sum(rate(jansahayak_http_requests_total{status_class="5xx"}[5m])) / clamp_min(sum(rate(jansahayak_http_requests_total[5m])), 0.001)) > 0.05 and sum(increase(jansahayak_http_requests_total[5m])) >= 20
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "API server-error ratio exceeds five percent"
+      - alert: ApiHighLatency
+        expr: histogram_quantile(0.95, sum by (le) (rate(jansahayak_http_duration_seconds_bucket[5m]))) > 2 and sum(increase(jansahayak_http_requests_total[5m])) >= 20
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Estimated API p95 latency exceeds two seconds"
+      - alert: DatabaseProbeUnavailable
+        expr: jansahayak_database_probe_success == 0
+        for: 3m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Database observation unavailable"
+      - alert: WorkerHeartbeatUnhealthy
+        expr: jansahayak_worker_recent_healthy == 0
+        for: 3m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Recorded worker heartbeat is stale or unhealthy"

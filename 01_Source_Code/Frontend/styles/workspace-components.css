@@ -1,0 +1,2042 @@
+/* Consolidated from: workspace-final.css, staff-desk.css, insights.css, m45.css, refinement.css; source order intentionally preserved. */
+
+/* ===== Original source: workspace-final.css ===== */
+/* Task-first role workspaces; scoped to prevent public-page cascade regressions. */
+.civic-workspace .service-navigation .workspace-advanced {
+  border-top: 1px solid var(--service-line);
+  padding-top: 10px
+}
+
+.civic-workspace .workspace-advanced summary, .civic-workspace .workspace-detail summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--service-ink);
+  padding: 9px 4px;
+  line-height: 1.45;
+  overflow-wrap: anywhere
+}
+
+.civic-workspace .workspace-advanced .service-nav-items {
+  margin-top: 7px
+}
+
+.civic-workspace .workspace-detail {
+  border: 1px solid var(--service-line);
+  border-radius: 9px;
+  padding: 8px 12px;
+  margin: 12px 0;
+  background: var(--service-surface)
+}
+
+.civic-workspace .workspace-detail[open] {
+  padding-bottom: 12px
+}
+
+.civic-workspace .service-task-heading h2 {
+  font-size: 1.22rem;
+  line-height: 1.35;
+  margin: 2px 0;
+  color: var(--service-ink);
+  font-weight: 650
+}
+
+.civic-workspace .dashboard-content, .civic-workspace .dashboard-content>fieldset {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere
+}
+
+.civic-workspace .dashboard-content :is(input, select, textarea, table, svg, img) {
+  max-width: 100%
+}
+
+.civic-workspace .dashboard-content :is(.actions, .queue-filters, .service-case-list article) {
+  gap: 10px;
+  min-width: 0
+}
+
+.civic-workspace .dashboard-content .queue-result-count {
+  margin: 10px 0;
+  color: var(--service-muted)
+}
+
+.civic-workspace .dashboard-content .work-order-list article {
+  padding: 12px;
+  border: 1px solid var(--service-line);
+  border-radius: 8px;
+  margin: 8px 0;
+  background: var(--service-bg)
+}
+
+.civic-workspace .service-selected {
+  padding: 10px 12px;
+  background: var(--service-soft);
+  border-radius: 8px;
+  overflow-wrap: anywhere
+}
+
+.civic-workspace .dashboard-content :is(button, summary, a, input, textarea, select):focus-visible {
+  outline: 2px solid var(--service-accent);
+  outline-offset: 2px
+}
+
+.civic-workspace .dashboard-content button {
+  white-space: normal;
+  overflow-wrap: anywhere
+}
+
+.civic-workspace .dashboard-content .table-scroll {
+  overflow-x: auto;
+  max-width: 100%
+}
+
+@media(max-width:760px) {
+  .civic-workspace .service-navigation .service-nav-items {
+    grid-template-columns: repeat(2, minmax(0, 1fr))
+  }
+
+  .civic-workspace .service-navigation .service-nav-group {
+    margin-bottom: 10px
+  }
+
+  .civic-workspace .dashboard-content .queue-filters {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr)
+  }
+
+  .civic-workspace .dashboard-content .queue-filters>* {
+    min-width: 0
+  }
+
+  .civic-workspace .dashboard-content .work-order-list {
+    padding: 10px
+  }
+
+  .civic-workspace .civic-header-tools {
+    flex-wrap: wrap;
+    min-width: 0
+  }
+}
+
+@media(max-width:380px) {
+  .civic-workspace .service-navigation button {
+    font-size: .83rem
+  }
+
+  .civic-workspace .service-task-heading h2 {
+    font-size: 1.08rem
+  }
+}
+
+.intake-review .details {
+  display: grid;
+  gap: 10px;
+  min-width: 0
+}
+
+.intake-review dd {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 3px 0
+}
+
+.intake-review .actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px
+}
+
+.intake-review .actions button {
+  max-width: 100%
+}
+
+.incident-view .incident-links article .actions {
+  grid-column: 1/-1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0
+}
+
+.incident-view .workspace-detail {
+  overflow-wrap: anywhere
+}
+
+.incident-view .workspace-detail .details {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr))
+}
+
+.incident-view .workspace-detail dd {
+  margin: 3px 0
+}
+
+/* Live channel preferences: preserve readable controls at narrow widths. */
+.channel-consent-panel {
+  min-width: 0;
+  max-width: 100%;
+  margin-block: 1rem;
+  padding: 1rem;
+  border: 1px solid currentColor;
+  border-radius: .75rem;
+  overflow-wrap: anywhere
+}
+
+.channel-consent-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: .75rem;
+  padding-block: .75rem;
+  border-bottom: 1px solid currentColor
+}
+
+.channel-consent-row>div {
+  grid-column: 1/-1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem
+}
+
+.channel-consent-row button {
+  white-space: normal;
+  max-width: 100%
+}
+
+.channel-consent-panel code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: all
+}
+
+.table-scroll:focus-visible, .channel-consent-panel button:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px
+}
+
+@media(max-width:480px) {
+  .channel-consent-row {
+    grid-template-columns: minmax(0, 1fr)
+  }
+
+  .channel-consent-row>div>button {
+    flex: 1 1 100%
+  }
+}
+
+@media(prefers-reduced-motion:reduce) {
+  .channel-consent-panel * {
+    scroll-behavior: auto;
+    animation-duration: .01ms !important;
+    transition-duration: .01ms !important
+  }
+}
+
+/* M42: prevent long localized labels and external draft values expanding the grid. */
+.channel-consent-row>* {
+  min-width: 0;
+  max-width: 100%
+}
+
+.channel-consent-row>details {
+  grid-column: 1/-1
+}
+
+.channel-consent-row dl, .channel-consent-row dd {
+  margin-inline: 0;
+  overflow-wrap: anywhere
+}
+
+.channel-consent-panel :is(code, strong, dd) {
+  overflow-wrap: anywhere;
+  word-break: normal
+}
+
+.civic-workspace .table-scroll {
+  min-width: 0;
+  max-width: 100%;
+  overscroll-behavior-inline: contain
+}
+
+.civic-workspace .service-navigation button[aria-pressed=true]:focus-visible {
+  outline: 3px solid var(--service-accent);
+  outline-offset: 2px
+}
+
+@media(max-width:480px) {
+  .channel-consent-panel {
+    padding: .75rem
+  }
+
+  .channel-consent-row button {
+    width: 100%
+  }
+
+  .channel-consent-row>div {
+    min-width: 0
+  }
+}
+
+/* Administrator infrastructure dashboard: no external embeds or third-party scripts. */
+.devops-centre {
+  min-width: 0;
+  display: grid;
+  gap: 1rem
+}
+
+.devops-hero {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 1rem;
+  padding: 1.25rem;
+  border-radius: 12px;
+  background: var(--service-soft);
+  border: 1px solid var(--service-accent)
+}
+
+.devops-hero h2 {
+  margin: .25rem 0;
+  font-size: clamp(1.2rem, 2vw, 1.65rem)
+}
+
+.devops-hero p {
+  margin: 0;
+  max-width: 68ch
+}
+
+.devops-hero small {
+  font-weight: 700;
+  letter-spacing: .08em
+}
+
+.devops-kpis, .devops-grid {
+  display: grid;
+  gap: .8rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr))
+}
+
+.devops-kpis {
+  grid-template-columns: repeat(3, minmax(0, 1fr))
+}
+
+.devops-kpis article, .devops-panel {
+  min-width: 0;
+  padding: 1rem;
+  border: 1px solid var(--civic-border);
+  border-radius: 10px;
+  background: var(--service-surface, transparent);
+  overflow-wrap: anywhere
+}
+
+.devops-kpis article {
+  display: grid;
+  gap: .4rem
+}
+
+.devops-kpis strong {
+  font-size: clamp(1.25rem, 3vw, 1.85rem);
+  font-variant-numeric: tabular-nums
+}
+
+.devops-kpis span, .devops-time {
+  font-size: .85rem
+}
+
+.devops-panel h3 {
+  font-size: 1.03rem;
+  margin-top: 0
+}
+
+.devops-line, .devops-counts>div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .5rem;
+  border-bottom: 1px solid var(--civic-border);
+  padding: .45rem 0
+}
+
+.devops-counts dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums
+}
+
+.devops-counts dt {
+  min-width: 0
+}
+
+.devops-status {
+  display: inline-block;
+  max-width: 100%;
+  padding: .2rem .55rem;
+  border: 1px solid currentColor;
+  border-radius: 6px;
+  font-size: .8rem;
+  font-weight: 600
+}
+
+.devops-status.good {
+  color: #16704c
+}
+
+.devops-status.bad {
+  color: #a83636
+}
+
+.devops-status.neutral {
+  color: inherit
+}
+
+html[data-service-theme=dark] .devops-status.good {
+  color: #8fdfb8
+}
+
+html[data-service-theme=dark] .devops-status.bad {
+  color: #ffaaaa
+}
+
+.devops-chart {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 240px;
+  color: var(--service-accent)
+}
+
+.devops-workflow {
+  margin-block: .85rem;
+  padding: .75rem;
+  border: 1px solid var(--civic-border);
+  border-radius: 8px
+}
+
+@media(max-width:760px) {
+  .devops-grid {
+    grid-template-columns: minmax(0, 1fr)
+  }
+
+  .devops-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr))
+  }
+}
+
+@media(max-width:380px) {
+  .devops-kpis {
+    grid-template-columns: minmax(0, 1fr)
+  }
+}
+
+/* Final pre-acceptance layout review: prevent intrinsic-width and theme conflicts. */
+.devops-centre, .devops-centre>*, .devops-hero>div, .devops-grid>*, .devops-kpis>* {
+  min-width: 0;
+  max-width: 100%
+}
+
+.devops-hero, .devops-kpis article, .devops-panel, .devops-workflow, .devops-line, .devops-counts>div {
+  border-color: var(--service-line)
+}
+
+.devops-kpis article, .devops-panel {
+  color: var(--service-ink);
+  background: var(--service-surface)
+}
+
+.devops-counts {
+  margin-block: .5rem
+}
+
+.devops-line>*, .devops-counts>div>* {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere
+}
+
+.devops-hero button, .devops-panel button {
+  max-width: 100%;
+  white-space: normal
+}
+
+.devops-panel .table-scroll {
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: auto
+}
+
+.civic-workspace .dashboard-content .case-status {
+  white-space: normal;
+  max-width: 100%;
+  overflow-wrap: anywhere
+}
+
+.devops-centre a:focus-visible, .devops-centre summary:focus-visible, .devops-centre button:focus-visible {
+  outline: 2px solid var(--service-accent);
+  outline-offset: 3px
+}
+
+@media(max-width:480px) {
+  .devops-hero, .devops-panel, .devops-kpis article {
+    padding: .75rem
+  }
+
+  .devops-hero>button {
+    width: 100%
+  }
+
+  .devops-kpis {
+    gap: .5rem
+  }
+
+  .devops-line {
+    align-items: flex-start
+  }
+}
+
+@media(max-width:380px) {
+  .civic-workspace .service-navigation .service-nav-items {
+    grid-template-columns: minmax(0, 1fr)
+  }
+}
+
+/* Offline-first citizen experience. No cached private content or external fonts. */
+.pwa-conversation-container[hidden] {
+  display: none !important
+}
+
+.pwa-notice, .pwa-draft-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem 1rem;
+  padding: .7rem 1rem;
+  border: 1px solid var(--service-line);
+  background: var(--service-soft);
+  color: var(--service-ink);
+  border-radius: 8px;
+  overflow-wrap: anywhere
+}
+
+.pwa-notice {
+  margin: .5rem auto;
+  width: min(calc(100% - 1rem), 1240px);
+  box-sizing: border-box
+}
+
+.pwa-notice a, .pwa-guide-link a {
+  color: var(--service-brand);
+  text-decoration: underline
+}
+
+.pwa-guide-link {
+  margin: .35rem auto;
+  width: min(calc(100% - 1rem), 1240px);
+  font-size: .85rem;
+  text-align: end
+}
+
+.pwa-install-help {
+  flex-basis: 100%;
+  max-width: 40ch;
+  font-size: .85rem;
+  color: var(--service-ink);
+  overflow-wrap: anywhere
+}
+
+.pwa-draft-notice {
+  margin-block: .6rem;
+  align-items: flex-start;
+  flex-direction: column
+}
+
+.pwa-draft-notice button {
+  max-width: 100%;
+  white-space: normal
+}
+
+html[data-low-data=true] :is(.civic-service, .civic-workspace) * {
+  animation-duration: .01ms !important;
+  transition-duration: .01ms !important;
+  scroll-behavior: auto !important
+}
+
+html[data-low-data=true] :is(.civic-illustration, .hero-illustration, .public-illustration) {
+  display: none
+}
+
+@media(max-width:480px) {
+  .pwa-notice, .pwa-draft-notice {
+    padding: .65rem;
+    gap: .4rem
+  }
+
+  .pwa-notice>* {
+    max-width: 100%
+  }
+
+  .pwa-draft-notice button {
+    width: 100%
+  }
+
+  .pwa-guide-link {
+    text-align: start
+  }
+}
+
+/* Citizen assistance and accountable routing: compact, responsive forms. */
+.civic-access-panel {
+  display: grid;
+  gap: .75rem;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere
+}
+
+.civic-access-panel h3, .civic-access-panel p {
+  margin: 0
+}
+
+.civic-access-panel form, .civic-access-panel fieldset {
+  display: grid;
+  gap: .65rem;
+  min-width: 0
+}
+
+.civic-access-panel .civic-access-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+  align-items: center
+}
+
+.civic-access-panel .civic-access-row>* {
+  min-width: 0;
+  max-width: 100%
+}
+
+.civic-access-panel article {
+  border: 1px solid var(--service-line);
+  border-radius: 10px;
+  padding: .85rem;
+  display: grid;
+  gap: .55rem;
+  min-width: 0
+}
+
+.civic-access-panel img {
+  display: block;
+  max-width: 100%;
+  max-height: 300px;
+  object-fit: contain;
+  border-radius: 8px
+}
+
+.civic-access-panel code {
+  font-size: 1rem;
+  overflow-wrap: anywhere;
+  user-select: all
+}
+
+.civic-access-panel button {
+  max-width: 100%;
+  white-space: normal
+}
+
+.civic-access-panel .civic-access-coords {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .65rem
+}
+
+.civic-access-panel .civic-access-check {
+  display: flex;
+  align-items: flex-start;
+  gap: .5rem
+}
+
+.civic-access-panel .civic-access-check input {
+  width: 1rem;
+  flex: none;
+  margin: .25rem 0 0
+}
+
+@media(max-width:480px) {
+  .civic-access-panel .civic-access-coords {
+    grid-template-columns: minmax(0, 1fr)
+  }
+
+  .civic-access-panel article {
+    padding: .65rem
+  }
+
+  .civic-access-panel .civic-access-row>button {
+    flex: 1 1 100%
+  }
+}
+
+/* Final source-review: native form controls may have intrinsic widths beyond a narrow panel. */
+.civic-access-panel :is(form, fieldset, label, select, input, textarea, article, code) {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box
+}
+
+.civic-access-panel :is(select, input:not([type=checkbox]), textarea) {
+  width: 100%
+}
+
+.civic-access-panel fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0
+}
+
+.civic-access-panel :is(button, a, input, select, textarea):focus-visible {
+  outline: 2px solid var(--service-brand);
+  outline-offset: 3px
+}
+
+.civic-access-panel .civic-access-check {
+  line-height: 1.5
+}
+
+@media(max-width:480px) {
+  .civic-access-panel .civic-access-row>* {
+    flex: 1 1 100%
+  }
+
+  .civic-access-panel code {
+    font-size: .9rem
+  }
+
+  .civic-access-panel select {
+    width: 100%
+  }
+}
+
+
+/* ===== Original source: staff-desk.css ===== */
+/* Keep long tracking references, translated labels and email addresses inside the workspace. */
+.civic-workspace .desk {
+  --desk-divider: var(--line, #cfdedc);
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+}
+
+.civic-workspace .desk :is(fieldset, form, article, label, div, select, input, textarea) {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+.civic-workspace .desk :is(fieldset, form) {
+  display: grid;
+  gap: 0.9rem;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: stretch;
+}
+
+.civic-workspace .desk .desk-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.7rem;
+  flex-wrap: wrap;
+}
+
+.civic-workspace .desk .desk-row,
+.civic-workspace .desk .desk-card {
+  display: grid;
+  gap: 0.85rem;
+  border: 1px solid var(--desk-divider);
+  border-radius: 14px;
+  padding: clamp(0.8rem, 2vw, 1.25rem);
+  background: var(--surface, #fff);
+  margin: 0;
+}
+
+.civic-workspace .desk .desk-row {
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) auto;
+  align-items: center;
+}
+
+.civic-workspace .desk .desk-filter {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  align-items: end;
+}
+
+.civic-workspace .desk .desk-filter label {
+  margin: 0;
+}
+
+.civic-workspace .desk :is(h3, p, small, time) {
+  margin: 0;
+  line-height: 1.55;
+}
+
+.civic-workspace .desk :is(small, time) {
+  display: block;
+  font-size: 0.86rem;
+  margin-top: 0.3rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.civic-workspace .desk .desk-report {
+  white-space: pre-wrap;
+  max-width: 68ch;
+}
+
+.civic-workspace .desk .late {
+  color: #99400c;
+  font-weight: 650;
+}
+
+.civic-workspace .desk .desk-tag {
+  display: inline-block;
+  background: #def4eb;
+  color: #12493d;
+  text-transform: capitalize;
+  font-size: 0.84rem;
+  font-weight: 650;
+  padding: 0.25rem 0.65rem;
+  border-radius: 0.6rem;
+}
+
+.civic-workspace .desk button {
+  justify-self: start;
+  max-width: 100%;
+  white-space: normal;
+  width: fit-content;
+  line-height: 1.35;
+}
+
+.civic-workspace .desk button.secondary {
+  background: transparent;
+  color: inherit;
+  border: 1px solid var(--desk-divider);
+}
+
+.civic-workspace .desk button.secondary:hover {
+  background: #e8f3f0;
+  color: #15453e;
+}
+
+.civic-workspace .desk details>summary {
+  cursor: pointer;
+  font-weight: 650;
+  padding-block: 0.35rem;
+}
+
+.civic-workspace .desk :is(select, input:not([type='checkbox']), textarea) {
+  width: 100%;
+  text-overflow: ellipsis;
+}
+
+.civic-workspace .desk :is(select, input:not([type='checkbox'])) {
+  margin-bottom: 0;
+}
+
+.civic-workspace .desk textarea {
+  min-height: 6.5rem;
+  resize: vertical;
+}
+
+.civic-workspace .desk summary+form {
+  margin-top: 1rem;
+}
+
+@media (max-width: 850px) {
+  .civic-workspace .desk :is(.desk-filter, .desk-row) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .civic-workspace .desk .desk-row>div:nth-child(2) {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+}
+
+
+/* ===== Original source: insights.css ===== */
+.district-insights {
+  margin-block: 1.2rem;
+  padding-block: 1rem;
+  border-block: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+  overflow-wrap: anywhere;
+}
+
+.insight-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .75rem;
+  flex-wrap: wrap
+}
+
+.insight-heading h3 {
+  margin: 0
+}
+
+.insight-filters {
+  display: grid !important;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)) !important;
+  min-width: 0;
+  align-items: end;
+  gap: .9rem;
+  border: none;
+  padding: 0;
+  margin: 1rem 0;
+}
+
+.insight-filters label, .insight-filters select, .insight-filters input {
+  min-width: 0;
+  max-width: 100%
+}
+
+.insight-filters input[type=checkbox] {
+  width: auto;
+  margin-inline-end: .5rem
+}
+
+.decision-note {
+  border-inline-start: .24rem solid #11877b;
+  background: color-mix(in srgb, #138879 8%, transparent);
+  padding: .85rem 1rem;
+  margin-block: 1rem;
+  border-radius: .2rem .65rem .65rem .2rem;
+  overflow-wrap: anywhere;
+}
+
+.decision-note p {
+  margin: .25rem 0
+}
+
+@media (max-width:540px) {
+  .insight-filters {
+    grid-template-columns: 1fr !important
+  }
+}
+
+.table-scroll:focus-visible {
+  outline: 3px solid currentColor;
+  outline-offset: 2px
+}
+
+
+/* ===== Original source: m45.css ===== */
+:root {
+  --m45-radius: 14px
+}
+
+html:not([data-service-theme=dark]) {
+  --service-bg: #f4f8f7;
+  --service-brand: #00675e;
+  --service-deep: #064e49;
+  --service-ink: #142f36
+}
+
+.civic-service, .civic-workspace {
+  font-family: system-ui, "Noto Sans", sans-serif;
+  line-height: 1.5
+}
+
+.civic-service .public-header {
+  display: flex !important;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px clamp(12px, 3vw, 40px);
+  position: relative;
+  flex-wrap: wrap
+}
+
+.civic-service .public-header .site-brand {
+  font-size: 1.22rem;
+  flex: 1 1 auto
+}
+
+.civic-service .public-header .site-brand small {
+  font-size: .69rem
+}
+
+.civic-service .public-header select {
+  width: auto;
+  max-width: 130px;
+  min-height: 44px
+}
+
+.civic-service .public-header>.actions {
+  width: auto;
+  display: flex;
+  gap: 6px
+}
+
+.m45-public-menu, .m45-account-menu {
+  position: relative;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: none !important;
+  background: transparent !important
+}
+
+.m45-public-menu summary, .m45-account-menu summary, .m45-more summary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--service-line);
+  border-radius: 10px;
+  color: var(--service-ink);
+  font-weight: 600
+}
+
+.m45-public-menu[open], .m45-account-menu[open] {
+  z-index: 80
+}
+
+.m45-public-menu nav, .m45-public-menu .experience-preferences, .m45-menu-panel {
+  border: none;
+  border-radius: 10px;
+  background: var(--service-surface);
+  padding: 10px !important
+}
+
+.m45-public-menu:not([open])>*:not(summary), .m45-account-menu:not([open])>*:not(summary) {
+  display: none !important
+}
+
+.m45-public-menu[open] {
+  flex-basis: 100%;
+  order: 9
+}
+
+.m45-public-menu[open] nav {
+  display: flex !important;
+  flex-wrap: wrap;
+  gap: 6px 14px !important
+}
+
+.m45-menu-panel {
+  position: absolute;
+  right: 0;
+  top: 100%;
+  width: min(290px, 90vw);
+  display: grid;
+  gap: 10px;
+  box-shadow: 0 8px 30px #142f3626;
+  border: 1px solid var(--service-line)
+}
+
+.civic-workspace .civic-header-tools {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: nowrap
+}
+
+.civic-workspace .civic-header-tools select {
+  max-width: 125px;
+  min-height: 44px
+}
+
+.civic-workspace .civic-workspace-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 10px clamp(12px, 3vw, 40px)
+}
+
+.civic-workspace .civic-header-tools .experience-preferences {
+  display: grid;
+  gap: 6px
+}
+
+.civic-workspace .civic-header-tools .experience-preferences button {
+  width: 100%
+}
+
+.civic-workspace .civic-pagebar {
+  padding-block: 7px;
+  margin: 0 auto 8px
+}
+
+.civic-workspace .civic-pagebar h1 {
+  font-size: clamp(1.2rem, 2vw, 1.8rem);
+  margin: 2px 0
+}
+
+.civic-workspace .civic-breadcrumb {
+  font-size: .8rem
+}
+
+.civic-workspace .service-task-heading {
+  padding: 10px 14px !important;
+  margin: 0 0 8px;
+  box-shadow: none;
+  min-height: 0
+}
+
+.civic-workspace .service-task-heading h2 {
+  font-size: 1.15rem;
+  margin: 0
+}
+
+.civic-workspace .dashboard-content {
+  min-width: 0
+}
+
+.civic-workspace .service-workspace {
+  align-items: start;
+  gap: 18px
+}
+
+.m45-more {
+  display: none
+}
+
+.civic-service .service-landing {
+  padding: clamp(18px, 4vw, 48px);
+  min-height: 0;
+  gap: 24px;
+  align-items: center
+}
+
+.civic-service .service-intro h1 {
+  font-size: clamp(1.8rem, 4vw, 3rem);
+  letter-spacing: -.035em;
+  line-height: 1.12;
+  margin: 0 0 12px
+}
+
+.civic-service .service-landing .service-intro p {
+  margin-block: 8px;
+  max-width: 48ch
+}
+
+.civic-service .service-landing .actions {
+  margin: 16px 0 0
+}
+
+.civic-service .service-quick {
+  padding: 12px;
+  align-self: center
+}
+
+.civic-service .service-quick .civic-illustration {
+  max-height: 210px
+}
+
+.civic-service .service-landing .primary-link, .civic-service .service-landing .secondary-link {
+  min-height: 48px;
+  padding: 12px 16px;
+  font-weight: 700
+}
+
+.civic-service .civic-steps {
+  grid-template-columns: repeat(3, minmax(0, 1fr))
+}
+
+.civic-service .public-footer {
+  padding: 18px clamp(14px, 4vw, 44px)
+}
+
+.civic-workspace .experience-auth {
+  align-items: center;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr);
+  max-width: 830px;
+  margin: 12px auto;
+  gap: 12px
+}
+
+.civic-workspace .auth-intro {
+  padding: 18px;
+  min-height: 0
+}
+
+.civic-workspace .auth-intro .civic-illustration {
+  max-height: 170px
+}
+
+.civic-workspace .auth-form {
+  padding: 20px
+}
+
+.civic-workspace .citizen-conversation {
+  max-width: 750px;
+  margin: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 0
+}
+
+.civic-workspace .citizen-conversation>* {
+  margin-block: 0
+}
+
+.civic-workspace .conversation-heading {
+  gap: 8px;
+  padding: 0
+}
+
+.civic-workspace .conversation-heading p {
+  display: none
+}
+
+.civic-workspace .conversation-messages {
+  min-height: 0 !important;
+  max-height: 220px;
+  padding: 8px 0 !important
+}
+
+.civic-workspace .conversation-bubble {
+  padding: 10px 14px;
+  max-width: 96%
+}
+
+.civic-workspace .conversation-compose {
+  order: 10;
+  padding: 8px !important;
+  margin: 0 !important;
+  border-radius: 12px;
+  box-shadow: none
+}
+
+.civic-workspace .conversation-compose textarea {
+  min-height: 78px;
+  height: auto;
+  margin: 0
+}
+
+.civic-workspace .citizen-conversation>.civic-draft-recovery {
+  order: 20
+}
+
+.civic-workspace .citizen-conversation>.conversation-actions.secondary {
+  order: 21
+}
+
+.civic-workspace .civic-safety-note {
+  font-size: .78rem;
+  padding: 6px 9px;
+  margin: 0
+}
+
+.civic-workspace .conversation-compose button[type=submit] {
+  min-height: 44px;
+  background: var(--service-brand);
+  color: white
+}
+
+.m45-tabs, .m45-pagination {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 10px 0
+}
+
+.m45-tabs button {
+  background: var(--service-surface);
+  color: var(--service-ink);
+  border: 1px solid var(--service-line)
+}
+
+.m45-tabs button[aria-pressed=true] {
+  background: var(--service-brand);
+  color: white
+}
+
+.m45-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+  gap: 10px;
+  margin: 12px 0
+}
+
+.m45-kpis button {
+  display: grid;
+  gap: 5px;
+  text-align: start;
+  padding: 14px;
+  min-height: 70px;
+  border: 1px solid var(--service-line);
+  border-radius: var(--m45-radius);
+  background: var(--service-surface);
+  color: var(--service-ink)
+}
+
+.m45-kpis strong {
+  font-size: 1.8rem;
+  font-variant-numeric: tabular-nums
+}
+
+.m45-sync {
+  display: block;
+  color: var(--service-muted);
+  font-size: .75rem;
+  margin: 0 0 6px
+}
+
+.m45-case-more {
+  margin: 8px 0
+}
+
+.civic-workspace .desk-card, .civic-workspace .service-case, .civic-workspace .experience-card {
+  border-radius: var(--m45-radius);
+  box-shadow: none
+}
+
+@media(max-width:1000px) {
+  .civic-workspace .service-workspace {
+    display: block;
+    padding-bottom: 85px
+  }
+
+  .civic-workspace .service-navigation {
+    position: fixed;
+    z-index: 45;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    width: 100%;
+    max-width: none;
+    max-height: none;
+    overflow: visible;
+    border-radius: 12px 12px 0 0;
+    padding: 4px 8px max(4px, env(safe-area-inset-bottom)) !important;
+    background: var(--service-surface);
+    box-shadow: 0 -6px 24px #152f361a
+  }
+
+  .civic-workspace .service-navigation nav {
+    display: flex;
+    align-items: center;
+    gap: 4px
+  }
+
+  .civic-workspace .service-navigation .m45-desktop {
+    display: none !important
+  }
+
+  .civic-workspace .service-navigation .m45-primary {
+    flex: 1;
+    margin: 0;
+    padding: 0
+  }
+
+  .civic-workspace .service-navigation .m45-primary h2 {
+    display: none
+  }
+
+  .civic-workspace .service-navigation .m45-primary .service-nav-items {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 3px
+  }
+
+  .civic-workspace .service-navigation .m45-primary button {
+    flex-direction: column;
+    gap: 3px;
+    align-items: center;
+    text-align: center;
+    padding: 4px 2px;
+    min-height: 52px;
+    font-size: .73rem;
+    line-height: 1.15
+  }
+}
+
+@media(max-width:600px) {
+  .civic-service .public-header .site-brand small, .civic-workspace .civic-brand small {
+    display: none
+  }
+
+  .civic-service .public-header .site-brand {
+    flex: 1 1 140px
+  }
+
+  .civic-service .public-header .brand-mark {
+    width: 30px;
+    height: 30px
+  }
+
+  .civic-service .public-header>.actions {
+    order: 5;
+    flex-basis: 100%;
+    justify-content: flex-start
+  }
+
+  .civic-service .public-header>.actions button {
+    flex: 0 1 auto;
+    min-height: 42px
+  }
+
+  .civic-service .civic-top {
+    font-size: .75rem;
+    padding: 5px 10px;
+    text-align: center;
+    justify-content: center
+  }
+
+  .civic-service .service-landing {
+    display: block;
+    padding: 18px;
+    margin-top: 8px
+  }
+
+  .civic-service .service-landing .service-quick {
+    display: none
+  }
+
+  .civic-service .service-landing .actions {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 8px
+  }
+
+  .civic-service .civic-steps {
+    grid-template-columns: 1fr
+  }
+
+  .civic-workspace .civic-workspace-header {
+    align-items: center;
+    flex-wrap: nowrap
+  }
+
+  .civic-workspace .civic-brand {
+    flex: 1;
+    min-width: 0;
+    font-size: .95rem
+  }
+
+  .civic-workspace .civic-brand .brand {
+    font-size: 1rem;
+    line-height: 1.1
+  }
+
+  .civic-workspace .civic-header-tools select {
+    max-width: 100px;
+    width: 100px;
+    font-size: .85rem;
+    padding: 6px
+  }
+
+  .civic-workspace .civic-emblem {
+    display: none
+  }
+
+  .civic-workspace .civic-breadcrumb {
+    display: none
+  }
+
+  .civic-workspace .experience-auth {
+    display: flex;
+    flex-direction: column-reverse;
+    align-items: stretch
+  }
+
+  .civic-workspace .auth-intro .civic-illustration {
+    display: none
+  }
+
+  .civic-workspace .auth-intro {
+    background: var(--service-surface);
+    color: var(--service-ink);
+    padding: 10px
+  }
+
+  .civic-workspace .auth-intro small {
+    color: var(--service-ink)
+  }
+
+  .civic-workspace .auth-form {
+    padding: 16px
+  }
+
+  .civic-workspace .conversation-heading .assistant-mark {
+    display: none
+  }
+
+  .civic-workspace .experience-card {
+    padding: 10px !important
+  }
+
+  .civic-workspace .conversation-compose .voice-input {
+    gap: 4px
+  }
+}
+
+@media(prefers-reduced-motion:reduce) {
+  .civic-workspace *, .civic-service * {
+    scroll-behavior: auto !important;
+    animation-duration: .01ms !important;
+    transition-duration: .01ms !important
+  }
+}
+
+.m45-officer-list-hidden {
+  display: none
+}
+
+.m45-case-detail {
+  min-width: 0
+}
+
+@media(max-width:1000px) {
+  .civic-workspace .service-navigation {
+    display: block !important;
+    position: fixed !important;
+    top: auto !important;
+    bottom: 0 !important;
+    left: 0 !important;
+    right: 0 !important;
+    overflow: visible !important
+  }
+}
+
+.m45-kpis article {
+  display: grid;
+  gap: 5px;
+  padding: 14px;
+  border: 1px solid var(--service-line);
+  border-radius: var(--m45-radius);
+  background: var(--service-surface)
+}
+
+@media(max-width:1000px) {
+  .civic-workspace .service-workspace .service-navigation {
+    position: static !important;
+    max-height: none !important;
+    width: 100%;
+    box-shadow: none
+  }
+
+  .civic-workspace .service-navigation .m45-primary .service-nav-items {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 108px), 1fr)) !important
+  }
+
+  .civic-workspace .service-navigation .m45-primary button span {
+    white-space: normal;
+    overflow-wrap: anywhere
+  }
+}
+
+
+/* ===== Original source: refinement.css ===== */
+/* Shared daylight palette, comfortable reading and predictable focus. */
+html:not([data-service-theme=dark]) {
+  --service-bg: #f5f8f6;
+  --service-ink: #142f32;
+  --service-line: #cfdfdb;
+  --service-deep: #104c49;
+  --service-brand: #00665d;
+  --service-soft: #e1f2ec;
+}
+
+:is(.civic-workspace, .civic-service) :is(a, button, summary, select, input, textarea):focus-visible {
+  outline: 3px solid #b37515;
+  outline-offset: 3px;
+  scroll-margin-block: 96px
+}
+
+:is(.civic-workspace, .civic-service) :is(input, button, select, textarea) {
+  font-family: inherit
+}
+
+.civic-service .public-header {
+  padding-block: 9px
+}
+
+.civic-service .public-header>.actions {
+  align-items: center;
+  gap: 12px
+}
+
+.civic-service .public-header>.actions a {
+  font-weight: 650;
+  color: var(--service-deep);
+  font-size: .9rem
+}
+
+.civic-service .service-landing {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  padding: clamp(22px, 3.6vw, 56px);
+  border-radius: 24px;
+  background: var(--service-surface);
+  border: 1px solid var(--service-line);
+  box-shadow: 0 10px 36px #15373208
+}
+
+.civic-service .service-intro h1 {
+  font-weight: 760;
+  font-size: clamp(2rem, 4.25vw, 3.9rem);
+  max-width: 17ch;
+  line-height: 1.12;
+  text-wrap: balance
+}
+
+.civic-service .service-intro p {
+  color: var(--service-muted);
+  font-size: 1.04rem;
+  line-height: 1.6
+}
+
+.civic-service .service-landing .service-quick {
+  display: block;
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+  background: none
+}
+
+.civic-service .service-landing .civic-illustration {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 335px;
+  margin: 0
+}
+
+.civic-service .service-landing .actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 22px
+}
+
+.civic-service .civic-service-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 84px;
+  padding: 16px;
+  text-align: left;
+  border: 1px solid var(--service-line);
+  box-shadow: none
+}
+
+.civic-service .civic-service-card small {
+  display: none
+}
+
+.civic-service .civic-service-card strong {
+  margin: 0
+}
+
+.civic-service .civic-service-card .civic-service-icon {
+  margin: 0;
+  flex: none
+}
+
+.civic-service .civic-service-card:hover {
+  border-color: var(--service-brand);
+  background: var(--service-soft)
+}
+
+.civic-service .civic-section-heading {
+  margin: 30px 0 14px
+}
+
+.civic-service .civic-steps article {
+  box-shadow: none
+}
+
+.civic-workspace .dashboard-content fieldset {
+  min-inline-size: 0
+}
+
+.civic-workspace .citizen-conversation {
+  max-width: 900px;
+  gap: 10px
+}
+
+.civic-workspace .pwa-conversation-container>.experience-card>h2 {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%)
+}
+
+.civic-workspace .conversation-messages {
+  max-height: clamp(180px, 36dvh, 480px);
+  overscroll-behavior: contain;
+  scroll-padding: 8px
+}
+
+.civic-workspace .conversation-bubble {
+  border-radius: 18px 18px 18px 4px;
+  line-height: 1.55;
+  overflow-wrap: anywhere
+}
+
+.civic-workspace .conversation-bubble.citizen {
+  border-radius: 18px 18px 4px 18px
+}
+
+.civic-workspace .conversation-compose {
+  position: static;
+  z-index: auto;
+  flex-shrink: 0;
+  min-width: 0;
+  background: var(--service-surface);
+  border: 1px solid var(--service-line);
+  box-shadow: 0 4px 18px #18362c12
+}
+
+.civic-workspace .conversation-compose textarea {
+  min-height: 64px !important;
+  max-height: 160px
+}
+
+.civic-workspace .voice-control p {
+  font-size: .8rem;
+  margin: 4px 0
+}
+
+.citizen-conversation>.registration-site {
+  order: 12
+}
+
+.citizen-conversation>.private-copy {
+  order: 19
+}
+
+.citizen-conversation>.conversation-actions:not(.secondary) {
+  order: 16
+}
+
+.citizen-conversation>.registration-site, .citizen-conversation>.private-copy {
+  padding: 10px 12px;
+  border: 1px solid var(--service-line);
+  border-radius: 12px
+}
+
+.registration-site img {
+  max-width: min(100%, 310px);
+  max-height: 220px;
+  object-fit: contain
+}
+
+.civic-workspace summary {
+  cursor: pointer;
+  overflow-wrap: anywhere
+}
+
+.civic-workspace .status-timeline {
+  list-style: none;
+  padding-left: 16px
+}
+
+.civic-workspace .status-timeline li {
+  position: relative;
+  display: grid;
+  gap: 4px;
+  padding: 0 0 20px 20px;
+  border-left: 2px solid var(--service-line)
+}
+
+.civic-workspace .status-timeline li:before {
+  content: '';
+  position: absolute;
+  top: 4px;
+  left: -7px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--service-brand)
+}
+
+.civic-workspace .status-timeline li:last-child {
+  border-color: transparent
+}
+
+.civic-workspace .desk-row[data-attention=true] {
+  border-inline-start: 4px solid #b87514;
+  background: var(--service-soft)
+}
+
+.civic-workspace .desk-row .late {
+  display: block;
+  font-weight: 720
+}
+
+.civic-workspace .m45-case-detail {
+  scroll-margin-block: 16px
+}
+
+.civic-workspace .m45-case-detail:focus {
+  outline: none
+}
+
+.civic-workspace .desk-card meter, .officer-picks meter {
+  display: block;
+  width: 100%;
+  height: 16px
+}
+
+.officer-picks, .district-links {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 138px), 1fr));
+  gap: 8px;
+  margin: 12px 0
+}
+
+.civic-workspace .officer-picks button {
+  display: grid;
+  text-align: start;
+  padding: 12px;
+  gap: 4px;
+  white-space: normal;
+  overflow-wrap: anywhere
+}
+
+.civic-workspace .officer-picks button[aria-pressed=true] {
+  outline: 2px solid var(--service-brand);
+  background: var(--service-soft);
+  color: var(--service-ink)
+}
+
+.field-flow {
+  display: flex;
+  list-style: none;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 0
+}
+
+.field-flow li {
+  font-size: .84rem;
+  padding: 6px 10px;
+  border-radius: 9px;
+  background: var(--service-bg)
+}
+
+.field-flow li[aria-current=step] {
+  font-weight: bold;
+  background: #075e56;
+  color: white
+}
+
+.field-flow li[data-finished=true]::before {
+  content: '✓ ';
+  font-weight: bold
+}
+
+.civic-workspace .district-board {
+  padding: clamp(12px, 2vw, 26px)
+}
+
+.civic-workspace .district-board .m45-kpis button, .civic-workspace .m45-tabs button {
+  background: var(--service-surface);
+  color: var(--service-ink);
+  border: 1px solid var(--service-line);
+  white-space: normal;
+  overflow-wrap: anywhere
+}
+
+.civic-workspace .district-board .m45-kpis button[aria-pressed=true], .civic-workspace .m45-tabs button[aria-pressed=true] {
+  background: #075e56;
+  color: white;
+  border-color: #075e56
+}
+
+.district-board .m45-kpis strong {
+  color: inherit;
+  line-height: 1.25
+}
+
+.district-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 16px
+}
+
+.district-grid>article {
+  min-width: 0;
+  border: 1px solid var(--service-line);
+  border-radius: 16px;
+  background: var(--service-surface);
+  padding: 16px
+}
+
+.district-grid h3 {
+  margin: 6px 0 12px
+}
+
+.ranked-list {
+  max-height: 465px;
+  overflow: auto;
+  padding: 4px
+}
+
+.ranked-list details {
+  border: none;
+  border-bottom: 1px solid var(--service-line);
+  padding: 12px 4px
+}
+
+.ranked-list progress, .month-bar progress {
+  display: block;
+  width: 100%;
+  accent-color: #0a7667;
+  height: 12px;
+  margin-top: 6px
+}
+
+.month-bar {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 8px;
+  align-items: center;
+  font-variant-numeric: tabular-nums;
+  margin-block: 10px
+}
+
+.area-grid {
+  background: linear-gradient(90deg, #79a8a235 1px, transparent 1px), linear-gradient(#79a8a235 1px, transparent 1px), var(--service-soft);
+  background-size: 25px 25px;
+  position: relative;
+  height: 240px;
+  border-radius: 12px;
+  margin: 10px 6px
+}
+
+.civic-workspace .area-grid button {
+  position: absolute;
+  border-radius: 50%;
+  padding: 4px;
+  min-width: 38px;
+  min-height: 38px;
+  color: white;
+  transform: translate(-50%, -50%);
+  margin: 0
+}
+
+.area-grid button:is(:focus-visible, [aria-pressed=true]) {
+  z-index: 2;
+  outline: 3px solid #c48229;
+  outline-offset: 2px
+}
+
+.metric-note {
+  font-size: .85rem;
+  color: var(--service-muted)
+}
+
+@media(max-width:1000px) {
+  .service-toast-stack {
+    bottom: 94px
+  }
+
+  .civic-workspace .service-workspace {
+    padding-bottom: 110px
+  }
+}
+
+@media(max-width:760px) {
+  .civic-service .service-landing, .district-grid {
+    grid-template-columns: minmax(0, 1fr)
+  }
+
+  .civic-service .service-landing .service-quick {
+    display: block
+  }
+
+  .civic-service .service-landing .civic-illustration {
+    max-height: 155px
+  }
+
+  .civic-service .service-landing .actions {
+    display: grid;
+    grid-template-columns: 1fr;
+    margin-top: 14px
+  }
+
+  .civic-service .service-landing .actions a {
+    justify-content: center;
+    text-align: center
+  }
+
+  .civic-service .public-header>.actions {
+    gap: 8px;
+    flex-wrap: wrap
+  }
+
+  .civic-service .public-header>.actions a {
+    font-size: .8rem
+  }
+
+  .civic-workspace .service-task-heading {
+    padding: 6px 10px !important
+  }
+
+  .civic-workspace .conversation-messages {
+    max-height: 26dvh
+  }
+
+  .civic-workspace .conversation-compose :is(input, textarea) {
+    scroll-margin-bottom: 180px;
+    font-size: 1rem
+  }
+
+  .civic-workspace .district-board .m45-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr))
+  }
+
+  .civic-workspace .district-board .m45-kpis button {
+    padding: 10px
+  }
+
+  .district-grid>article {
+    padding: 10px
+  }
+}
+
+/* Keep the public tracking action readable on its white background. */
+.civic-service .service-landing .actions a.secondary-link,
+.civic-service .service-landing .actions a.secondary-link:hover,
+.civic-service .service-landing .actions a.secondary-link:focus-visible {
+  color: #000;
+  background: #fff
+}
+
+/* Security notice for instruction-like text inside citizen-provided complaint content. */
+.citizen-conversation .instruction-content-warning {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: .35rem;
+  margin: .65rem 0;
+  padding: .8rem 1rem;
+  border: 2px solid #b45309;
+  border-left-width: 5px;
+  border-radius: 8px;
+  background: #fffbeb;
+  color: #78350f;
+  font-size: .95rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.citizen-conversation .instruction-content-warning strong {
+  font-weight: 750;
+}
+html[data-service-theme=dark] .citizen-conversation .instruction-content-warning {
+  border-color: #fbbf24;
+  background: #422006;
+  color: #fef3c7;
+}

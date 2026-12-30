@@ -1,0 +1,8 @@
+# M17: staff login and citizen conversations
+The CSV contains 20 non-operational synthetic addresses. Startup imports references only, never grants or delivery targets. Under **Admin → Staff accounts**, each department has one separate contact-email field; saving it marks the address as the department's operational contact, but does not create a mailbox or grant login access. Staff access is managed separately: administrators may issue invitations for multiple officers in a department, while the department-administrator role remains limited to one active or pending invitation per department. Each single-use invitation is bound to the exact verified email, portal, and department, and is consumed transactionally after identity-provider sign-in. Department administrators cannot be provisioned by email approval alone. Existing accounts are not merged or converted.
+
+Configure Auth0 post-login Action to emit signed access token claims for email and a boolean verified flag. Set OIDC_EMAIL_CLAIM and OIDC_EMAIL_VERIFIED_CLAIM to the exact claim names in Render. Do this before the new staff member signs in. Manage staff accounts and invitation history in the same **Staff accounts** screen.
+
+Citizen chat saves and recovers private drafts using the existing server APIs. Speech synthesis is optional and device-dependent.
+
+WhatsApp, SMS and email delivery need actual provider credentials, approved sender configuration, identity binding and consent. No messages are dispatched by this change. Gemini external processing remains restricted to approved synthetic data. Persistent login and expanded agent execution are not included.

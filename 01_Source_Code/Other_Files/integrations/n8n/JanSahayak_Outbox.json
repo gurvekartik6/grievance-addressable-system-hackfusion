@@ -1,0 +1,216 @@
+{
+  "name": "JanSahayak — Lifecycle coordination with application outbox",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "jansahayak-lifecycle",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "7ee4b6d8-be00-5c08-b699-82568da90519",
+      "name": "Receive assignment event",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "f256410b-2729-4ad2-88de-9695214701af"
+    },
+    {
+      "parameters": {
+        "jsCode": "const item = $input.first().json;\nconst body = item.body;\nconst headers = item.headers || {};\nconst uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;\nconst eventTypes = new Set(['execution.officer_designated', 'execution.officer_reassigned','execution.assignment_acknowledged','execution.assignment_unavailable','execution.sla_alert','lifecycle.resolution_proposed','lifecycle.resolved','grievance.submitted','lifecycle.reopened','lifecycle.clarification_requested','lifecycle.closed','execution.sla_breached','execution.sla_escalated','offline.submitted','exotel.submitted']);\nconst stamp=headers['x-jansahayak-timestamp'];\nconst signature=headers['x-jansahayak-signature'];\nconst valid = /^\\d{10,12}$/.test(stamp) && /^sha256=[a-f0-9]{64}$/.test(signature)\n  && Math.abs(Date.now()/1000-Number(stamp))<300 && body !== null && typeof body === 'object' && !Array.isArray(body)\n  && Object.keys(body).sort().join(',') === 'dispatch_id,event_id,event_type'\n  && typeof body.dispatch_id === 'string' && uuid.test(body.dispatch_id)\n  && typeof body.event_id === 'string' && uuid.test(body.event_id)\n  && eventTypes.has(body.event_type)\n  && headers['idempotency-key'] === body.dispatch_id;\nreturn [{json: valid ? {valid: true, dispatch_id: body.dispatch_id, event_id: body.event_id,\n  event_type: body.event_type, stamp, signature,\n    body:JSON.stringify({dispatch_id:body.dispatch_id,event_id:body.event_id,status:'completed'})} : {valid: false}}];"
+      },
+      "id": "749e84e2-56dc-5e25-a971-a6466a4756c6",
+      "name": "Validate event contract",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "a7f0dd0f-a0e6-5736-95f6-ea9888d14ee5",
+              "leftValue": "={{ $json.valid }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "a289f543-53ee-5211-8af8-d8c91d115c78",
+      "name": "Valid event?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        480,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ {accepted:false,error:\"invalid_event\"} }}",
+        "options": {
+          "responseCode": 400
+        }
+      },
+      "id": "13ad2642-0754-5030-9672-328e65488c22",
+      "name": "Reject invalid event",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        720,
+        180
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json.statusCode === 200 && $json.body?.received === true ? {accepted:true,dispatch_id:$(\"Validate event contract\").first().json.dispatch_id} : {accepted:false} }}",
+        "options": {
+          "responseCode": "={{ $json.statusCode === 200 && $json.body?.received === true ? 200 : 502 }}"
+        }
+      },
+      "id": "ed6fc2a4-c765-5870-a1c4-9dad9327d063",
+      "name": "Acknowledge committed event",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        960,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://jansahayak-api-cm0q.onrender.com/api/v1/webhooks/n8n",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Jansahayak-Timestamp",
+              "value": "={{ $json.stamp }}"
+            },
+            {
+              "name": "X-Jansahayak-Signature",
+              "value": "={{ $json.signature }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.body }}",
+        "options": {
+          "timeout": 7500,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          },
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "id": "4a355e34-4455-5291-bd65-4b08b5b7d21a",
+      "name": "Send signed completion",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        720,
+        -100
+      ],
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "connections": {
+    "Receive assignment event": {
+      "main": [
+        [
+          {
+            "node": "Validate event contract",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate event contract": {
+      "main": [
+        [
+          {
+            "node": "Valid event?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Valid event?": {
+      "main": [
+        [
+          {
+            "node": "Send signed completion",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Reject invalid event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send signed completion": {
+      "main": [
+        [
+          {
+            "node": "Acknowledge committed event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Kolkata",
+    "executionTimeout": 90,
+    "saveDataErrorExecution": "none",
+    "saveDataSuccessExecution": "none",
+    "saveManualExecutions": false,
+    "saveExecutionProgress": false
+  },
+  "pinData": {},
+  "tags": []
+}

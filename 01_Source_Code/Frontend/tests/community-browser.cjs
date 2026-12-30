@@ -1,0 +1,27 @@
+const {chromium}=require('playwright');
+const assert=require('node:assert/strict');
+(async()=>{
+ const browser=await chromium.launch({headless:true});
+ const context=await browser.newContext({permissions:['geolocation'],geolocation:{latitude:20.9374,longitude:77.7796}});
+ const page=await context.newPage();await context.grantPermissions(['geolocation'],{origin:'http://127.0.0.1:3000'});const requests=[];
+ await page.route('**/reverse**',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({features:[{properties:{county:'Amravati',state:'Maharashtra'}}]})}));
+ await page.route('https://api.example.test/api/v1/community/public-incidents**',route=>{requests.push(new URL(route.request().url()));return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({has_more:false,incidents:[{id:'public-1',category:'Road damage',department:'Public Works',area:'Amravati',status:'in_progress',support_count:14,verification_status:'verified',reported_at:'2026-12-22T10:00:00Z',photos:[{data_url:'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////2wBDAf//////////////////////////////////////////////////////////////////////////////////////wAARCAABAAEDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAX/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIQAxAAAAF//8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABBQJ//8QAFBEBAAAAAAAAAAAAAAAAAAAAAP/aAAgBAwEBPwF//8QAFBEBAAAAAAAAAAAAAAAAAAAAAP/aAAgBAgEBPwF//8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQAGPwJ//8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPyF//9k=',phase:'before'}]}]})})});
+ await page.route('https://api.example.test/api/v1/community/activities**',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({activities:[]})}));
+ await page.goto('http://127.0.0.1:3000/community');
+ await page.getByRole('heading',{name:'JanSahayak Community'}).waitFor();
+ await page.getByText('Showing locality-level issues near Amravati').waitFor();
+ await page.getByText('Road damage',{exact:true}).waitFor();
+ await page.getByText('Field verified').waitFor();
+ assert.equal(await page.locator('.community-evidence-gallery img').count(),1);
+ await page.waitForFunction(()=>document.querySelectorAll('button[aria-pressed="true"]').length>0);
+ assert.ok(requests.some(u=>u.searchParams.get('locality')==='Amravati'));
+ await page.getByRole('button',{name:/Most Supported/}).click();
+ await page.waitForFunction(()=>location.href.includes('/community'));
+ assert.ok(requests.some(u=>u.searchParams.get('sort')==='supported'));
+ await page.getByRole('button',{name:'Resolved'}).click();
+ assert.ok(requests.some(u=>u.searchParams.get('status')==='resolved'));
+ await page.getByRole('button',{name:'Recently Reported'}).click();
+ assert.ok(requests.some(u=>u.searchParams.get('sort')==='recent'));
+ console.log('Community public browser acceptance passed: nearby default, feed photos, verification label and all filters.');
+ await browser.close();
+})().catch(e=>{console.error(e);process.exit(1)});

@@ -1,0 +1,174 @@
+{
+  "name": "JanSahayak — Live Communication Delivery Status",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "jansahayak-delivery-status",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "00000000-0000-4000-8000-000000000002",
+      "name": "Receive provider delivery status",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "00000000-0000-4000-8000-000000000001"
+    },
+    {
+      "parameters": {
+        "jsCode": "const item = $input.first().json;\nconst body = item.body;\nconst uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;\nconst valid = body && typeof body === 'object' && !Array.isArray(body)\n  && Object.keys(body).sort().join(',') === 'agent,channel,dispatch_id,event_id,event_type,occurred_at,status'\n  && body.event_type === 'communication.delivery_status'\n  && uuid.test(body.event_id) && uuid.test(body.dispatch_id)\n  && ['email','sms','whatsapp'].includes(body.channel)\n  && body.agent === body.channel + '_agent'\n  && ['SUCCEEDED','FAILED'].includes(body.status)\n  && typeof body.occurred_at === 'string' && !Number.isNaN(Date.parse(body.occurred_at));\nif (!valid) throw new Error('Invalid JanSahayak provider status event');\nreturn [{json: body}];"
+      },
+      "id": "00000000-0000-4000-8000-000000000003",
+      "name": "Validate provider status event",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        260,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ {received:true,event_id:$('Validate provider status event').first().json.event_id} }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "00000000-0000-4000-8000-000000000004",
+      "name": "Acknowledge status event",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        540,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "00000000-0000-4000-8000-000000000005",
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "SUCCEEDED",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "00000000-0000-4000-8000-000000000006",
+      "name": "Delivery succeeded?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        800,
+        0
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "00000000-0000-4000-8000-000000000007",
+      "name": "SUCCEEDED — provider confirmed delivery",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1080,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "errorMessage": "={{ 'JanSahayak '+$json.channel+' agent delivery FAILED (provider-confirmed)' }}"
+      },
+      "id": "00000000-0000-4000-8000-000000000008",
+      "name": "FAILED — provider confirmed non-delivery",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        1080,
+        140
+      ]
+    }
+  ],
+  "connections": {
+    "Receive provider delivery status": {
+      "main": [
+        [
+          {
+            "node": "Validate provider status event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate provider status event": {
+      "main": [
+        [
+          {
+            "node": "Acknowledge status event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Acknowledge status event": {
+      "main": [
+        [
+          {
+            "node": "Delivery succeeded?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Delivery succeeded?": {
+      "main": [
+        [
+          {
+            "node": "SUCCEEDED — provider confirmed delivery",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "FAILED — provider confirmed non-delivery",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Kolkata",
+    "saveDataErrorExecution": "none",
+    "saveDataSuccessExecution": "none",
+    "saveManualExecutions": false,
+    "saveExecutionProgress": false
+  },
+  "pinData": {},
+  "tags": []
+}

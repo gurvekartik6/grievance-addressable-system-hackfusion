@@ -1,0 +1,33 @@
+.geo-map-wrap{width:100%;min-width:0;margin:1rem 0}.geo-map-canvas{width:100%;height:clamp(320px,48vw,520px);min-height:320px;border:1px solid var(--border,#d5dfdc);border-radius:16px;overflow:hidden;background:#e8efed;z-index:0}.geo-map-wrap .leaflet-container{font:inherit;z-index:0}.geo-map-wrap .leaflet-control-attribution{font-size:10px}.geo-map-attribution-note{font-size:.75rem;color:var(--muted,#64748b);margin-top:.45rem}.geo-map-error,.geo-map-empty{padding:.75rem;border-radius:10px;background:var(--surface-muted,#f1f5f4);color:var(--text,#263b36)}.geo-map-popup{min-width:150px;color:#172b25}.geo-map-popup p{margin:.35rem 0}.geo-map-popup small{display:block;max-width:220px}.geo-map-wrap .leaflet-popup-content-wrapper{border-radius:12px}.geo-map-wrap .leaflet-control-zoom a{color:#173d32}.hotspot-map .geo-map-canvas{height:clamp(300px,42vw,460px)}@media(max-width:640px){.geo-map-canvas,.hotspot-map .geo-map-canvas{height:340px;min-height:300px}.geo-map-wrap .leaflet-control-attribution{max-width:175px;white-space:normal}}
+
+/* Geographic hotspots: give the interactive map a full-width analysis canvas. */
+.civic-workspace .district-performance-grid{grid-template-columns:minmax(0,1.55fr) minmax(260px,.75fr);align-items:start}
+.civic-workspace .district-side-panels{display:grid;grid-template-columns:minmax(0,1fr);align-content:start;gap:16px;min-width:0}
+.civic-workspace .district-hotspots-wide{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;margin-top:20px;padding:clamp(16px,2vw,24px);border:1px solid var(--service-line);border-radius:16px;background:var(--service-surface);min-width:0}
+.civic-workspace .district-hotspots-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}
+.civic-workspace .district-hotspots-heading h3{margin:0 0 5px;font-size:1.2rem}
+.civic-workspace .district-hotspots-heading p{margin:0;color:var(--service-muted);line-height:1.55}
+.civic-workspace .district-hotspots-content{display:grid;grid-template-columns:minmax(0,1fr);gap:18px;min-width:0}
+.civic-workspace .district-hotspot-history{min-width:0}
+.civic-workspace .district-hotspots-wide .hotspot-map{width:100%;min-width:0}
+.civic-workspace .district-hotspots-wide .geo-map-canvas{height:clamp(380px,42vw,560px);min-height:360px}
+.civic-workspace .district-hotspots-wide .district-panel-heading{margin-bottom:12px}
+.civic-workspace .district-hotspots-wide .district-panel-heading p{margin:0}
+.civic-workspace .district-live-hotspots{min-width:0;padding:14px 16px;border:1px solid var(--service-line);border-radius:12px;background:var(--service-bg)}
+.civic-workspace .district-live-hotspots>summary{cursor:pointer;font-weight:700;color:var(--service-ink)}
+.civic-workspace .district-live-hotspots>p{max-width:90ch;line-height:1.6}
+.civic-workspace .district-live-hotspots .geo-map-canvas{height:clamp(340px,36vw,480px)}
+.civic-workspace .district-hotspots-wide .hotspot-area-list{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.civic-workspace .district-hotspots-wide .hotspot-area-list button{max-width:100%;white-space:normal;text-align:left}
+@media(max-width:980px){.civic-workspace .district-performance-grid{grid-template-columns:minmax(0,1fr)}.civic-workspace .district-side-panels{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:640px){.civic-workspace .district-hotspots-wide{padding:14px}.civic-workspace .district-hotspots-wide .geo-map-canvas{height:340px;min-height:300px}.civic-workspace .district-live-hotspots .geo-map-canvas{height:320px;min-height:280px}}
+
+/* District overview reading order: SLA, department performance, then full-width map. */
+.civic-workspace .district-overview-sections{display:grid;grid-template-columns:minmax(0,1fr);gap:20px;width:100%;min-width:0}
+.civic-workspace .district-sla-first,.civic-workspace .district-departments-section{width:100%;min-width:0}
+.civic-workspace .district-sla-first .sla-panel,.civic-workspace .district-departments-section .district-performance-panel{width:100%;min-width:0;box-sizing:border-box}
+.civic-workspace .district-hotspots-wide{width:100%;box-sizing:border-box;margin-top:0}
+.civic-workspace .district-hotspots-wide .geo-map-canvas{height:clamp(420px,48vw,620px);min-height:400px}
+.civic-workspace .hotspot-area-list button[aria-pressed="true"],.civic-workspace .hotspot-area-list button[data-selected="true"]{background:var(--service-deep)!important;border-color:var(--service-deep)!important;color:#fff!important;box-shadow:0 0 0 3px color-mix(in srgb,var(--service-brand) 24%,transparent),0 8px 18px #102a221f;transform:translateY(-1px)}
+.civic-workspace .hotspot-area-list button[aria-pressed="true"]:after{content:" ✓";font-weight:900}
+@media(max-width:640px){.civic-workspace .district-overview-sections{gap:14px}.civic-workspace .district-hotspots-wide .geo-map-canvas{height:380px;min-height:340px}}

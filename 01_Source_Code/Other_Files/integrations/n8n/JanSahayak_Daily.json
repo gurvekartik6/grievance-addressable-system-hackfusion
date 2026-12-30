@@ -1,0 +1,10 @@
+{
+  "name": "JanSahayak daily department reports, reminders and SLA escalation",
+  "active": false,
+  "settings": {"timezone":"Asia/Kolkata","executionOrder":"v1","saveDataSuccessExecution":"none","saveDataErrorExecution":"none","saveManualExecutions":false,"saveExecutionProgress":false},
+  "nodes": [
+    {"name":"Daily at 09 IST","id":"554170c7-9fc2-49e1-9e77-69b62e632959","type":"n8n-nodes-base.scheduleTrigger","typeVersion":1.2,"position":[0,0],"parameters":{"rule":{"interval":[{"field":"cronExpression","expression":"0 9 * * *"}]}}},
+    {"name":"Create staff notices","id":"6a2641fa-32d3-44bd-86b7-9e24b27896ad","type":"n8n-nodes-base.httpRequest","typeVersion":4.2,"position":[250,0],"retryOnFail":true,"maxTries":3,"waitBetweenTries":5000,"parameters":{"method":"POST","url":"https://jansahayak-api-cm0q.onrender.com/api/v1/webhooks/n8n/operations","authentication":"genericCredentialType","genericAuthType":"httpHeaderAuth","options":{"timeout":30000,"redirect":{"redirect":{"followRedirects":false}}}}}
+  ],
+  "connections":{"Daily at 09 IST":{"main":[[{"node":"Create staff notices","type":"main","index":0}]]}}
+}
