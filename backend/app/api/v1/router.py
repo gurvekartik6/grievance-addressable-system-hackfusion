@@ -75,3 +75,6 @@ from backend.app.api.v1.endpoints import offline_attachments
 router.include_router(offline_attachments.router, tags=['Offline attachments'])
 from backend.app.api.v1.endpoints import policy_releases
 router.include_router(policy_releases.router, tags=["Policy releases"])
+
+from backend.app.api.v1.endpoints import voice
+router.include_router(voice.router, prefix="/voice", tags=["Voice"])
