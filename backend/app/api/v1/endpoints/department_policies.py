@@ -5,11 +5,12 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select, text
-from sqlalchemy.exc import IntegrityError
 
 from backend.app.core.auth import Principal, principal
 from backend.app.infrastructure.database.session import get_db_session
-from backend.app.models.registry import AuditLog, Department, Grievance, GrievanceCategory, PolicyVersion, SLARecord
+from backend.app.models.registry import (
+    AuditLog, Department, Grievance, GrievanceCategory, PolicyVersion, SLARecord,
+)
 
 router = APIRouter()
 
