@@ -133,7 +133,7 @@ export default function CitizenWorkspace(props:WorkspaceProps){
   const timer=setTimeout(()=>{
    RegistrationDuplicateLoading(true);RegistrationDuplicateUnavailable(false);
    void registrationApi.current<{matches:Array<{public_id:string;category:string;locality:string;summary:string;similarity?:number}>;semantic_search:boolean}>('/citizen/grievances/possible-duplicates','POST',{description:fields.description,locality:fields.locality_reference,category:registrationCategory.name})
-    .then(result=>{if(active){if(result.semantic_search!==true)throw new Error('Duplicate search unavailable');RegistrationMatches(result.matches||[])}})
+    .then(result=>{if(active){const matches=result.matches||[];RegistrationMatches(matches);RegistrationDuplicateUnavailable(result.semantic_search!==true&&matches.length===0)}})
     .catch(()=>{if(active){RegistrationMatches([]);RegistrationDuplicateUnavailable(true)}})
     .finally(()=>{if(active)RegistrationDuplicateLoading(false)});
   },500);
