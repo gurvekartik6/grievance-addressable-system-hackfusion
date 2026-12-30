@@ -1,7 +1,7 @@
 """Transactional SLA warning, breach and policy-configured escalation monitoring."""
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import select
+from sqlalchemy import Integer, and_, cast, func, or_, select
 
 from backend.app.models.registry import AuditLog, Grievance, OutboxEvent, SLARecord
 from backend.app.services.worker_isolation import case_filter
@@ -17,13 +17,31 @@ async def monitor_one(db):
     """Process one due warning, breach or escalation with an idempotent DB marker."""
     now = datetime.now(timezone.utc)
     async with db.begin():
+        escalation_days = func.coalesce(
+            cast(SLARecord.calculation_snapshot["escalation_after_days"].astext, Integer), 0
+        )
+        escalation_sent_at = SLARecord.calculation_snapshot["escalation_sent_at"].astext
+        escalation_due = and_(
+            SLARecord.status == "breached",
+            escalation_days > 0,
+            escalation_sent_at.is_(None),
+            SLARecord.target_at + func.make_interval(0, 0, 0, escalation_days, 0, 0, 0) <= now,
+        )
+        warning_due = or_(
+            SLARecord.target_at <= now,
+            func.coalesce(SLARecord.warning_at, SLARecord.target_at - timedelta(hours=24)) <= now,
+        )
         rows = (await db.execute(
             select(Grievance, SLARecord)
             .join(SLARecord, SLARecord.grievance_id == Grievance.id)
             .where(
                 case_filter(),
                 Grievance.status.in_(ACTIVE_STATUSES),
-                SLARecord.status.in_(("on_track", "warning", "breached")),
+                or_(
+                    and_(SLARecord.status == "on_track", warning_due),
+                    and_(SLARecord.status == "warning", SLARecord.target_at <= now),
+                    escalation_due,
+                ),
             )
             .order_by(SLARecord.target_at, Grievance.id)
             .limit(100)
