@@ -339,7 +339,7 @@ const assert = require('node:assert/strict');
   assert.equal(await page.getByRole('button',{name:'Sign out'}).count(),0);
 
   // Each staff portal uses a separate account and only unlocks after enrollment.
-  for(const [portal,title,heading,menu] of [['officer','Officer','Officer workspace','My work'],['department','Department administrator','Department coordination','Department inbox'],['admin','Administrator','District analytics','Staff accounts']]){
+  for(const [portal,title,heading,menu] of [['officer','Officer','Officer workspace','My work'],['department','Department administrator','Department workspace','Department inbox'],['admin','Administrator','District workspace','Staff accounts']]){
    const context=await browser.newContext();
    try{
     const staffPage=await context.newPage();
@@ -416,7 +416,7 @@ const assert = require('node:assert/strict');
       await staffPage.getByText('Sign in with the verified email used for this invitation.',{exact:true}).waitFor();
       await staffPage.getByRole('button',{name:'Activate staff account'}).click();
     }
-    await staffPage.getByRole('heading',{name:heading,exact:true}).waitFor();
+    await staffPage.locator('.workspace-sidebar-heading strong').getByText(heading,{exact:true}).waitFor();
     await staffPage.locator('.workspace-nav .workspace-nav-item').waitFor();
     if(portal==='admin'){
       await navTo(staffPage,'Overview');
