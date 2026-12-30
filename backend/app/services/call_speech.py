@@ -96,7 +96,7 @@ async def speak(text, lang, *, fixed=False):
         # Fixed public prompts use Sarvam. Dynamic citizen content stays local
         # so grievance details and tracking references are not sent externally.
         if fixed:
-            if settings.tts_provider.strip().lower() != 'sarvam' or not settings.sarvam_api_key:
+            if not settings.sarvam_api_key:
                 raise SpeechUnavailable('Sarvam synthesis is not configured')
             cache_key = (configured_tts_model(), settings.sarvam_tts_speaker, lang, text)
             async with sarvam_lock:
@@ -144,8 +144,7 @@ async def recognize(client, pcm, lang):
     """Transcribe an 8 kHz telephone utterance with Sarvam Saaras."""
     global cooldown_until
     key = settings.sarvam_api_key
-    if (not key or settings.stt_provider.strip().lower() != 'sarvam'
-            or lang not in LANGUAGES or time.monotonic() < cooldown_until):
+    if (not key or lang not in LANGUAGES or time.monotonic() < cooldown_until):
         raise SpeechUnavailable('Sarvam recognition unavailable')
     try:
         async with asyncio.timeout(12):
