@@ -20,6 +20,7 @@ import {SiteLocation} from './site-location';
 import VoiceInput from './voice-input';
 import {CitizenAssistant,CitizenProgress} from './agent-experience';
 import {CaseFacts,CaseHistory} from './case-presentation';
+import CaseActivityHistory from './case-activity-history';
 export default function CitizenWorkspace(props:WorkspaceProps){
  const {token,lang,w,logout}=props;
  const {online,lowData}=usePwa();
@@ -197,7 +198,7 @@ DraftOperationId('');D(next);F(next.draft_fields);CF(false);PublicSharingConsent
  {trackingLoading&&<Skeleton/>}
  {trackingError&&<p role="alert">{tr(lang,'Request failed.')} {selected&&<button type="button" onClick={()=>run(()=>openDetails(selected),true)}>{tr(lang,'Retry')}</button>}</p>}
  {selected&&<><CaseFacts lang={lang} grievance={selected}/><button type="button" onClick={()=>downloadReceipt(selected,lang)}>{tr(lang,'Download receipt')}</button><button type="button" onClick={()=>ProgressId(old=>old===lifeId?'':lifeId)}>{tr(lang,'View agent progress')}</button></>}
- {timelineId&&<CaseHistory lang={lang} events={timeline}/>}
+ {timelineId&&<CaseHistory lang={lang} events={timeline}/>}{(lifeId||timelineId)&&<CaseActivityHistory token={token} lang={lang} grievanceId={lifeId||timelineId}/>}
  {progressId&&<CitizenProgress key={progressId} token={token} id={progressId} lang={lang} logout={logout}/>}
  <p className="service-selected">{tr(lang,'Tracking reference')}: {cases.find(c=>c.grievance_id===lifeId)?.tracking_reference||'—'}</p>{life&&<><p className="service-selected">{citizenStatus(lang,life.status)}</p>{life.updates&&<CitizenUpdates lang={lang} data={life.updates}/>}{life.resolution&&<div><p>{tr(lang,'Resolution')}: {life.resolution}</p><button type="button" onClick={()=>{const c=cases.find(x=>x.grievance_id===lifeId);downloadResolution(c?.tracking_reference||'',life.resolution||'',life.status,lang)}}>{tr(lang,'Download resolution summary')}</button></div>}{life.question&&<p>{tr(lang,'Clarification')}: {life.question}</p>}{life.dispute&&<p>{tr(lang,'Dispute')}: {life.dispute}</p>}
  {['resolved','awaiting_clarification'].includes(life.status)&&<label>{tr(lang,'Response or decision reason')}<textarea maxLength={4000} value={lifeText} onChange={e=>LifeText(e.target.value)}/></label>}
