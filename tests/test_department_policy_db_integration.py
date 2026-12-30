@@ -63,6 +63,9 @@ async def test_department_policy_activation_revises_existing_grievance_and_sla()
                         responsible_department_id=department_id, sla_days=7,
                         policy_metadata={"record": imported_record},
                     ),
+                ])
+                await db.flush()
+                db.add_all([
                     Grievance(
                         id=grievance_id, public_reference="TEST-" + suffix,
                         category_id=category_id, title="Policy integration test",

@@ -1,10 +1,13 @@
 from types import SimpleNamespace as NS
+from unittest.mock import AsyncMock
+from uuid import uuid4
 
 import pytest
 from fastapi import HTTPException
 
 from backend.app.api.v1.endpoints.department_policies import CategoryPolicy, validate_policy
 from backend.app.domain.policy import category_policy, evaluate, routine_gate, supported
+from backend.app.services.governance import require_policy_evidence
 
 
 def category_config(**overrides):
@@ -87,6 +90,20 @@ def test_department_policy_only_allows_isolated_mock_routine_gate_when_explicitl
     }
     assert routine_gate(rules, grievance, category, signal, isolated=True, missing_fields=[])
     assert not routine_gate(rules, grievance, category, signal, isolated=False, missing_fields=[])
+
+@pytest.mark.asyncio
+async def test_required_evidence_gate_blocks_missing_types_and_accepts_uploaded_types():
+    grievance = NS(id=uuid4())
+    category = NS(code="C001")
+    policy = NS(rules=policy_rules([category_config(required_documents=["Before photo", "Location proof"])]))
+    missing_db = NS(scalars=AsyncMock(return_value=NS(all=lambda: ["Before photo"])))
+    with pytest.raises(HTTPException) as error:
+        await require_policy_evidence(missing_db, grievance, category, policy)
+    assert error.value.status_code == 409
+    assert "location proof" in str(error.value.detail).lower()
+
+    complete_db = NS(scalars=AsyncMock(return_value=NS(all=lambda: ["Before photo", "Location proof"])))
+    await require_policy_evidence(complete_db, grievance, category, policy)
 
 def test_warning_period_cannot_exceed_the_sla():
     with pytest.raises(HTTPException):
