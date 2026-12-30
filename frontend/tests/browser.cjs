@@ -3,8 +3,13 @@ const assert = require('node:assert/strict');
 (async () => {
  const browser = await chromium.launch({headless:true});
  async function navTo(page,name){
-   let nav=page.locator('.workspace-top-navigation .workspace-nav:visible').first();
-   if(await nav.count()===0)nav=page.locator('.workspace-nav:visible').first();
+   const mobileMenu=page.locator('.workspace-mobile-menu-trigger:visible').first();
+   const mobile=await mobileMenu.count()>0;
+   if(mobile&&await mobileMenu.getAttribute('aria-expanded')!=='true')await mobileMenu.click();
+   let nav=mobile
+     ?page.locator('.workspace-sidebar.is-mobile-open .workspace-nav')
+     :page.locator('.workspace-top-navigation .workspace-nav:visible').first();
+   if(!mobile&&await nav.count()===0)nav=page.locator('.workspace-nav:visible').first();
    const item=nav.locator('.workspace-nav-item').filter({hasText:name}).first();
    await item.scrollIntoViewIfNeeded();
    await item.click();
