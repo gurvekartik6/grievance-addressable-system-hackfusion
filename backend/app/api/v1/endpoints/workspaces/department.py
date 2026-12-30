@@ -59,7 +59,7 @@ async def support_requests(actor=Depends(principal),db=Depends(get_db_session),o
     from backend.app.models.registry import GrievanceDepartment
     # Scoped field officers may read support requests for their assigned cases only.
     # The query below applies both department scope and the assigned-case restriction.
-    if not actor.user_id or not actor.allows('execution:write'): raise HTTPException(403,'Forbidden')
+    if not actor.user_id or not any(code=='execution:write' for code, _scope in actor.grants): raise HTTPException(403,'Forbidden')
     target=GrievanceDepartment.department_id
     primary=GrievanceCategory.responsible_department_id
     ordinary=and_(Grievance.is_sensitive.is_(False),Grievance.identity_hidden.is_(False),GrievanceCategory.sensitive.is_(False),GrievanceCategory.identity_hiding.is_(False))
