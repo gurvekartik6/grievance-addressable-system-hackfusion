@@ -377,6 +377,7 @@ const assert = require('node:assert/strict');
      if(path.endsWith('/assignee-options'))return route.fulfill({json:[{id:'off1',name:'Assigned officer',email:'assigned@staff.local.org',active:true,available:true,active_workload:0,capacity:20},{id:'off2',name:'Unavailable',email:'inactive@staff.local.org',active:false,available:false,active_workload:0,capacity:20}]});
      if(path.endsWith('/department/officers'))return route.fulfill({json:{department_id:'synthetic-dept',department_name:'Water',officers:[{id:'off1',name:'First',email:'assigned@staff.local.org',active:true,active_workload:1,capacity:20}],pending:[]}});
      if(path.endsWith('/lifecycle'))return route.fulfill({json:{status:'triage',version:2}});
+     if(path.endsWith('/history'))return route.fulfill({json:{total:0,events:[]}});
      if(path.endsWith('/admin/civic-intelligence'))return route.fulfill({json:{hotspots:[],graph:[],limitations:[],historical_unresolved_workload:{},recommendations:[]}});
      if(path.endsWith('/admin/staff-departments')&&route.request().method()==='POST'){
        const body=route.request().postDataJSON();
