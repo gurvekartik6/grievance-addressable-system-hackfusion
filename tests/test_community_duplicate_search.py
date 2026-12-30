@@ -73,6 +73,13 @@ async def test_possible_duplicates_reports_embedding_failure_as_unavailable(monk
     assert result['semantic_search'] is False
 
 
+def test_haversine_distance_is_accurate_and_rejects_invalid_coordinates():
+    assert service._distance_km(0, 0, 0, 0) == 0
+    assert service._distance_km(0, 0, 0, 1) == pytest.approx(111.195, rel=0.002)
+    assert service._distance_km(91, 0, 0, 0) is None
+    assert service._distance_km(0, 181, 0, 0) is None
+
+
 def test_hybrid_duplicate_similarity_uses_unicode_token_overlap():
     assert service._lexical_similarity("पानी की पाइपलाइन लीक", "पाइपलाइन में पानी लीक") > 0
     assert service._lexical_similarity("street light broken", "street light broken") == 1

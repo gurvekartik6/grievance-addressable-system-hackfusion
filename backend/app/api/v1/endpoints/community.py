@@ -126,10 +126,15 @@ async def public_listing(
     locality: str | None = Query(None, min_length=2, max_length=100),
     sort: Literal["recent", "supported"] = Query("recent"),
     status: Literal["all", "resolved"] = Query("all"),
+    latitude: float | None = Query(None, ge=-90, le=90),
+    longitude: float | None = Query(None, ge=-180, le=180),
+    radius_km: float = Query(5, ge=1, le=50),
     db=Depends(get_db_session),
 ):
+    if (latitude is None) != (longitude is None):
+        raise HTTPException(422, "Latitude and longitude must be provided together")
     response.headers["Cache-Control"] = "no-store"
-    return await svc.public_listing(db, offset, locality, sort, status)
+    return await svc.public_listing(db, offset, locality, sort, status, latitude, longitude, radius_km)
 
 
 @router.get("/citizen/community-consents")

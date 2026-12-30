@@ -43,6 +43,7 @@ from backend.app.services.civic_access import (
 )
 from backend.app.core.rate_limits import take_quota
 from hashlib import sha256
+from math import radians, sin, cos, asin, sqrt, isfinite
 from backend.app.agents.locality_catalog import locality_key, match_locality
 from backend.app.agents.active_history import history_rows
 
@@ -242,7 +243,19 @@ async def consent_list(db, actor):
     return result
 
 
-async def public_listing(db, offset, locality=None, sort="recent", status="all"):
+def _distance_km(latitude_a, longitude_a, latitude_b, longitude_b):
+    values = (latitude_a, longitude_a, latitude_b, longitude_b)
+    if not all(isinstance(value, (int, float)) and isfinite(float(value)) for value in values):
+        return None
+    if not (-90 <= latitude_a <= 90 and -180 <= longitude_a <= 180 and -90 <= latitude_b <= 90 and -180 <= longitude_b <= 180):
+        return None
+    lat1, lat2 = radians(latitude_a), radians(latitude_b)
+    dlat, dlon = radians(latitude_b - latitude_a), radians(longitude_b - longitude_a)
+    value = sin(dlat / 2) ** 2 + cos(lat1) * cos(lat2) * sin(dlon / 2) ** 2
+    return 6371.0088 * 2 * asin(sqrt(min(1.0, max(0.0, value))))
+
+
+async def public_listing(db, offset, locality=None, sort="recent", status="all", latitude=None, longitude=None, radius_km=5):
     query = select(IdempotencyRecord).join(
         Grievance, Grievance.id == IdempotencyRecord.resource_id
     ).where(
@@ -259,6 +272,52 @@ async def public_listing(db, offset, locality=None, sort="recent", status="all")
             IdempotencyRecord.response_snapshot["area"].astext.ilike(term, escape="\\"),
             Grievance.locality_code.ilike(term, escape="\\"),
         ))
+    nearby = None
+    if latitude is not None and longitude is not None:
+        lat_sql = "CASE WHEN COALESCE(Grievance.location_data->>'latitude','') ~ '^-?[0-9]+(\\.[0-9]+)?    if sort == "supported":
+        supporters = select(func.count()).select_from(CommunitySupport).where(
+            CommunitySupport.grievance_id == Grievance.id,
+            CommunitySupport.status == "supported",
+        ).correlate(Grievance).scalar_subquery()
+        query = query.order_by(supporters.desc(), Grievance.created_at.desc(), IdempotencyRecord.id)
+    else:
+        query = query.order_by(Grievance.created_at.desc(), IdempotencyRecord.id)
+    rows = (await db.scalars(query.offset(offset).limit(31))).all()
+    result = []
+    for row in rows[:30]:
+        view = await projection(db, row, nearby=nearby)
+        if view:
+            result.append(view)
+    return {"incidents": result, "has_more": len(rows) > 30}
+ THEN (Grievance.location_data->>'latitude')::double precision END"
+        lon_sql = "CASE WHEN COALESCE(Grievance.location_data->>'longitude','') ~ '^-?[0-9]+(\\.[0-9]+)?    if sort == "supported":
+        supporters = select(func.count()).select_from(CommunitySupport).where(
+            CommunitySupport.grievance_id == Grievance.id,
+            CommunitySupport.status == "supported",
+        ).correlate(Grievance).scalar_subquery()
+        query = query.order_by(supporters.desc(), Grievance.created_at.desc(), IdempotencyRecord.id)
+    else:
+        query = query.order_by(Grievance.created_at.desc(), IdempotencyRecord.id)
+    rows = (await db.scalars(query.offset(offset).limit(31))).all()
+    result = []
+    for row in rows[:30]:
+        view = await projection(db, row, nearby=nearby)
+        if view:
+            result.append(view)
+    return {"incidents": result, "has_more": len(rows) > 30}
+ THEN (Grievance.location_data->>'longitude')::double precision END"
+        distance_sql = f\"\"\"
+            {lat_sql} IS NOT NULL AND {lon_sql} IS NOT NULL AND
+            (6371.0088 * 2 * asin(sqrt(least(1.0, greatest(0.0,
+                power(sin(radians(({lat_sql} - :near_latitude) / 2.0)), 2) +
+                cos(radians(:near_latitude)) * cos(radians({lat_sql})) *
+                power(sin(radians(({lon_sql} - :near_longitude) / 2.0)), 2)
+            ))))) <= :radius_km
+        \"\"\"
+        query = query.where(Grievance.location_precision == "point", text(distance_sql)).params(
+            near_latitude=latitude, near_longitude=longitude, radius_km=radius_km
+        )
+        nearby = (latitude, longitude)
     if status == "resolved":
         query = query.where(Grievance.status == "resolved")
     if sort == "supported":
@@ -272,7 +331,7 @@ async def public_listing(db, offset, locality=None, sort="recent", status="all")
     rows = (await db.scalars(query.offset(offset).limit(31))).all()
     result = []
     for row in rows[:30]:
-        view = await projection(db, row)
+        view = await projection(db, row, nearby=nearby)
         if view:
             result.append(view)
     return {"incidents": result, "has_more": len(rows) > 30}
@@ -310,7 +369,7 @@ async def _verified_public_photos(db, grievance_id):
     return photos
 
 
-async def projection(db, row):
+async def projection(db, row, nearby=None):
     if (
         row.status != "published"
         or not row.resource_id
@@ -376,7 +435,7 @@ async def projection(db, row):
         .select_from(CommunitySupport)
         .where(CommunitySupport.grievance_id == root.id, CommunitySupport.status == "supported")
     )
-    return {
+    result = {
         "id": str(row.id),
         "category": c.name,
         "department": d.name,
@@ -389,6 +448,12 @@ async def projection(db, row):
         "summary": approved_summary if isinstance(approved_summary, str) and approved_summary.strip() else f"A public {c.name} issue has been reported.",
         "photos": photos,
     }
+    if nearby:
+        location = root.location_data if isinstance(root.location_data, dict) else {}
+        distance = _distance_km(nearby[0], nearby[1], location.get("latitude"), location.get("longitude"))
+        if distance is not None:
+            result["distance_km"] = round(distance, 1)
+    return result
 
 
 async def publish(db, gid, actor, enabled, public_summary=None):
